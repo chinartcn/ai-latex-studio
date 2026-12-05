@@ -127,6 +127,12 @@ $$
 - `\begin{tikzpicture}` 里**不要**再嵌套一层 `\begin{document}`。
 - 一个代码块放**一张图**。多张图请分成多个语言标签为 `LaTeX` 的围栏代码块，各自独立编译、各自缓存。
 - 节点文字里用 `\\` 换行时，节点样式需带 `align=center`。
+- **`of` 后面只能接节点名，不能接坐标**：`above=3mm of b`、`right=of a` 是合法的；`above=3mm of (0,1)`、`left=20mm of (0,0)` 会报 `No shape named '(0' is known`。需要绝对坐标时改用 `at (x,y)`，或先把坐标命名成节点：
+  ```LaTeX
+  \node[box] (a) at (0,0) {A};
+  \node[above=3mm of a] {label};
+  ```
+  不要写成 `\node[above=3mm of (0,1)] {label};`。
 - 不要用 `#1`、`#2` 之类宏参数写法（会与参数编号冲突），除非你在块内自己 `\newcommand`。
 
 ---
@@ -236,6 +242,7 @@ $$
 - [ ] 公式在 `$$...$$` 里，图形在语言标签为 `LaTeX` 的围栏代码块里，没有裸奔的 `\frac` 或 `\begin{tikzpicture}`。
 - [ ] 代码块里没有 `\documentclass` / `\usepackage` / `\begin{document}` / `\usetikzlibrary`。
 - [ ] 一张图一个代码块，图的文字用英文或数学符号。
+- [ ] 相对定位的 `of` 后面是节点名（如 `of b`），没有写成 `of (0,1)` 这种坐标。
 - [ ] `neuralnetwork` 图里层与 `\linklayers` 的顺序正确，且给了 `height`。
 - [ ] 解释性文字放在公式/代码块**外面**，用标准 Markdown 写，不要塞进 LaTeX 里当注释（`%` 注释不会被渲染，但也没必要）。
 - [ ] 公式没有嵌在 Markdown 表格单元格里；没有给公式再套反引号或代码块。
