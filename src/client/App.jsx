@@ -154,7 +154,13 @@ export default function App() {
         } else if (ev.type === 'done') {
           setMessages((prev) => prev.map((m, i) =>
             i === prev.length - 1
-              ? { ...m, id: ev.message?.id || m.id, content: ev.message?.content || m.content, streaming: false }
+              ? {
+                  ...m,
+                  id: ev.message?.id || m.id,
+                  content: ev.message?.content || m.content,
+                  reasoning: ev.message?.reasoning || m.reasoning || '',
+                  streaming: false,
+                }
               : m));
         } else if (ev.type === 'error') {
           throw new Error(ev.error);

@@ -102,18 +102,19 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   res.flushHeaders?.();
 
   let full = '';
+  let reasoning = '';
   const send = (obj) => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch { /* client gone */ } };
   send({ type: 'start', user: userMsg });
   try {
     full = await chat({
       messages,
       onDelta: (d) => send({ type: 'delta', delta: d }),
-      onReasoning: (d) => send({ type: 'reasoning', delta: d }),
+      onReasoning: (d) => { reasoning += d; send({ type: 'reasoning', delta: d }); },
     });
-    const assistant = store.appendMessage(c.id, 'assistant', full);
+    const assistant = store.appendMessage(c.id, 'assistant', full, reasoning ? { reasoning } : {});
     send({ type: 'done', message: assistant });
   } catch (e) {
-    if (full) store.appendMessage(c.id, 'assistant', full);
+    if (full) store.appendMessage(c.id, 'assistant', full, reasoning ? { reasoning } : {});
     send({ type: 'error', error: e?.message || String(e) });
   } finally {
     try { res.end(); } catch { /* ignore */ }

@@ -56,10 +56,10 @@ export function createConversation(title) {
   return c;
 }
 
-export function appendMessage(id, role, content) {
+export function appendMessage(id, role, content, extra = {}) {
   const c = getConversation(id);
   if (!c) return null;
-  const m = { id: uid(), role, content, createdAt: now() };
+  const m = { id: uid(), role, content, createdAt: now(), ...extra };
   c.messages.push(m);
   c.updatedAt = now();
   if (role === 'user' && c.messages.filter((x) => x.role === 'user').length === 1) {

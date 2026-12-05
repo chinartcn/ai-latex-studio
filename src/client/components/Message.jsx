@@ -184,6 +184,12 @@ export function MessageContent({ content, reasoning = '', streaming = false, toa
   }
   return (
     <div className="msg-content">
+      {reasoning && (
+        <details className="reasoning">
+          <summary>思考过程</summary>
+          <pre>{reasoning}</pre>
+        </details>
+      )}
       {blocks === null ? (
         <div className="typing"><OreSpinner /> 正在排版公式与图形…</div>
       ) : (
