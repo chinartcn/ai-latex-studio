@@ -149,14 +149,15 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'remember',
-      description: '把用户明确要求长期记住的信息写入长期记忆。只保存稳定、可复用的事实或偏好，不要保存一次性内容。',
+      description: '把用户明确要求长期记住的信息写入长期记忆。必须提供简短标题。只保存稳定、可复用的事实或偏好，不要保存一次性内容。',
       parameters: {
         type: 'object',
         properties: {
+          title: { type: 'string', description: '记忆标题，简短概括（必填，不能为空）' },
           content: { type: 'string', description: '要记住的完整内容' },
           tags: { type: 'array', items: { type: 'string' }, description: '可选标签' },
         },
-        required: ['content'],
+        required: ['title', 'content'],
       },
     },
   },
@@ -164,11 +165,11 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'recall',
-      description: '从长期记忆中检索与当前问题相关的内容。回答涉及用户偏好、历史约定或个人信息时先调用。',
+      description: '从长期记忆中检索完整内容。系统只自动提供记忆标题；需要正文、细节或用户偏好时调用此工具。',
       parameters: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: '检索关键词；留空则返回最近的记忆' },
+          query: { type: 'string', description: '检索关键词（会匹配标题和正文）；留空则返回最近的记忆' },
         },
       },
     },
@@ -295,13 +296,13 @@ function execListUi(ctx, args) {
 export async function executeTool(name, args, ctx = {}) {
   try {
     if (name === 'remember') {
-      const m = memory.addMemory(args?.content, args?.tags);
-      return m ? `已记住：${m.content}` : '记忆内容为空，未保存';
+      const m = memory.addMemory(args?.title, args?.content, args?.tags);
+      return m ? `已记住「${m.title}」：${m.content}` : '标题和内容都不能为空，未保存';
     }
     if (name === 'recall') {
       const list = memory.searchMemories(args?.query || '', 8);
       if (!list.length) return '没有找到相关记忆';
-      return list.map((m, i) => `${i + 1}. ${m.content}`).join('\n');
+      return list.map((m, i) => `${i + 1}. 【${m.title}】${m.content}`).join('\n');
     }
     if (name === 'node_run') {
       if (!String(args?.code || '').trim()) return '代码不能为空';

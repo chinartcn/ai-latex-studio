@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { getSettings, loadSkill, PATHS } from './config.js';
+import * as memory from './memory.js';
 
 /** 把 baseURL 归一成 /chat/completions 完整地址 */
 export function completionURL(baseURL) {
@@ -78,7 +79,7 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       'mode=blocking 会暂停本轮等待用户操作并拿到结果，mode=nonblocking 界面常驻、回调稍后送达；' +
       '可用 file 从 workspace/ 加载 .html/.js/.json 界面文件；每次渲染都会返回 widget_id；\n' +
       '- list_ui：列出本会话所有交互组件的 id、状态与最近回调；修改或再次展示已有组件时，先 list_ui 拿到 id，再用 render_ui 传 widget_id；\n' +
-      '- remember / recall：写入或检索长期记忆。\n' +
+      '- remember / recall：写入或检索长期记忆。remember 必须提供 title（简短标题）和 content；系统只自动提供记忆标题，需要正文时调用 recall。\n' +
       '需要用户填写表单、点选或在页面里操作时，优先使用 render_ui，而不是让用户用文字回答。',
     );
   }
@@ -99,6 +100,18 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       }
     }
     if (lines.length) parts.push(lines.join('\n'));
+  }
+  if (!history.length) {
+    // 新对话只注入记忆标题，避免一次性塞入全部正文；需要正文时由模型调用 recall
+    const mems = memory.listMemories();
+    if (mems.length) {
+      const titles = mems.slice(0, 80).map((m, i) => `${i + 1}. ${m.title}`);
+      parts.push(
+        `当前记忆区（共 ${mems.length} 条，这里只列出标题；需要查看完整内容时调用 recall 工具）：\n` +
+        titles.join('\n') +
+        (mems.length > 80 ? `\n…还有 ${mems.length - 80} 条` : ''),
+      );
+    }
   }
   if (extra) parts.push(`\n附加要求：\n${extra}`);
   if (parts.length) messages.push({ role: 'system', content: parts.join('\n\n') });

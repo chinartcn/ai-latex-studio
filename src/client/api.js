@@ -29,8 +29,8 @@ export const renderSource = (source, force = false) =>
 export const uploadFile = (payload) =>
   api('/api/upload', { method: 'POST', body: JSON.stringify(payload) });
 export const listMemories = () => api('/api/memories');
-export const addMemory = (content, tags) =>
-  api('/api/memories', { method: 'POST', body: JSON.stringify({ content, tags }) });
+export const addMemory = (title, content, tags) =>
+  api('/api/memories', { method: 'POST', body: JSON.stringify({ title, content, tags }) });
 export const deleteMemory = (id) => api(`/api/memories/${id}`, { method: 'DELETE' });
 export const postUiCallback = (widgetId, action, payload) =>
   api('/api/ui/callback', { method: 'POST', body: JSON.stringify({ widgetId, action, payload }) });

@@ -5,6 +5,7 @@ import { OreButton, OreSpinner, OreTag } from './Ore.jsx';
 export function MemoryModal({ open, onClose, toast }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('');
   const [saving, setSaving] = useState(false);
@@ -21,11 +22,14 @@ export function MemoryModal({ open, onClose, toast }) {
   if (!open) return null;
 
   const submit = async () => {
+    const name = title.trim();
     const text = content.trim();
-    if (!text) return;
+    if (!name) { toast?.('标题不能为空'); return; }
+    if (!text) { toast?.('记忆内容不能为空'); return; }
     setSaving(true);
     try {
-      await addMemory(text, tags.split(/[,，\s]+/).filter(Boolean));
+      await addMemory(name, text, tags.split(/[,，\s]+/).filter(Boolean));
+      setTitle('');
       setContent('');
       setTags('');
       await load();
@@ -54,11 +58,14 @@ export function MemoryModal({ open, onClose, toast }) {
         </div>
 
         <div className="memory-form">
+          <input className="memory-title-input" value={title} onChange={(e) => setTitle(e.target.value)}
+                 placeholder="标题（必填），例如：回答语言偏好" maxLength={80} />
           <textarea value={content} onChange={(e) => setContent(e.target.value)}
                     placeholder="写一条希望 AI 长期记住的信息，例如：我习惯用中文回答，图表优先用 TikZ。" />
           <div className="memory-form-bar">
             <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="标签，逗号分隔（可选）" />
-            <OreButton variant="hero" onClick={submit} loading={saving} disabled={saving || !content.trim()}>
+            <OreButton variant="hero" onClick={submit} loading={saving}
+                       disabled={saving || !title.trim() || !content.trim()}>
               保存记忆
             </OreButton>
           </div>
@@ -71,6 +78,7 @@ export function MemoryModal({ open, onClose, toast }) {
             <div className="editor-empty">还没有长期记忆。模型也可以通过 remember 工具写入。</div>
           ) : items.map((m) => (
             <div className="memory-item" key={m.id}>
+              <div className="memory-title">{m.title}</div>
               <div className="memory-content">{m.content}</div>
               <div className="memory-meta">
                 <span>{new Date(m.updatedAt || m.createdAt).toLocaleString('zh-CN')}</span>

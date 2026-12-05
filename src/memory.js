@@ -10,7 +10,13 @@ const now = () => new Date().toISOString();
 function load() {
   try {
     const list = JSON.parse(fs.readFileSync(PATHS.memories, 'utf8'));
-    return Array.isArray(list) ? list.filter((m) => m && m.content) : [];
+    return Array.isArray(list)
+      ? list.filter((m) => m && m.content).map((m) => ({
+        ...m,
+        title: String(m.title || '').trim() || '未命名记忆',
+        tags: Array.isArray(m.tags) ? m.tags : [],
+      }))
+      : [];
   } catch {
     return [];
   }
@@ -29,18 +35,20 @@ export function listMemories() {
   return [...items].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 }
 
-export function addMemory(content, tags = []) {
+export function addMemory(title, content, tags = []) {
+  const name = String(title || '').trim().slice(0, 80);
   const text = String(content || '').trim().slice(0, 4000);
-  if (!text) return null;
+  if (!name || !text) return null;
   const tagList = (Array.isArray(tags) ? tags : []).map((t) => String(t).slice(0, 40)).slice(0, 12);
   const existing = items.find((m) => m.content === text);
   if (existing) {
+    existing.title = name;
     existing.updatedAt = now();
     if (tagList.length) existing.tags = tagList;
     persist();
     return existing;
   }
-  const m = { id: uid(), content: text, tags: tagList, createdAt: now(), updatedAt: now() };
+  const m = { id: uid(), title: name, content: text, tags: tagList, createdAt: now(), updatedAt: now() };
   items.unshift(m);
   items = items.slice(0, MAX_ITEMS);
   persist();
@@ -61,7 +69,7 @@ export function searchMemories(query, limit = 5) {
   const words = q.split(/\s+/).filter(Boolean);
   return listMemories()
     .map((m) => {
-      const text = `${m.content} ${(m.tags || []).join(' ')}`.toLowerCase();
+      const text = `${m.title} ${m.content} ${(m.tags || []).join(' ')}`.toLowerCase();
       const score = words.reduce((n, w) => n + (text.includes(w) ? 1 : 0), 0);
       return { m, score };
     })

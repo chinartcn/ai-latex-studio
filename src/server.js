@@ -122,8 +122,12 @@ app.post('/api/upload', asyncRoute(async (req, res) => {
 /* ----------------------------- 记忆 ----------------------------- */
 app.get('/api/memories', (req, res) => res.json(memory.listMemories()));
 app.post('/api/memories', (req, res) => {
-  const m = memory.addMemory(req.body?.content, req.body?.tags);
-  if (!m) return res.status(400).json({ error: '记忆内容不能为空' });
+  const title = String(req.body?.title || '').trim();
+  const content = String(req.body?.content || '').trim();
+  if (!title) return res.status(400).json({ error: '标题不能为空' });
+  if (!content) return res.status(400).json({ error: '记忆内容不能为空' });
+  const m = memory.addMemory(title, content, req.body?.tags);
+  if (!m) return res.status(400).json({ error: '标题和内容不能为空' });
   res.status(201).json(m);
 });
 app.delete('/api/memories/:id', (req, res) => res.json({ ok: memory.deleteMemory(req.params.id) }));

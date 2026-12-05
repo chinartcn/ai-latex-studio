@@ -269,8 +269,8 @@ $$
 | `fs_list` | 列出 `workspace/` 目录 | `path?`；`recursive?` | 文件列表 |
 | `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`file?`；`html_file?`；`js_file?`；`widget_id?` | `widget_id` 与用户操作回调 |
 | `list_ui` | 列出本会话所有 UI 组件 | `limit?` | 组件 id、状态、最近回调 |
-| `remember` | 写入长期记忆 | `content`；`tags?` | 确认信息 |
-| `recall` | 检索长期记忆 | `query?` | 相关记忆列表 |
+| `remember` | 写入长期记忆 | `title`（必填）；`content`；`tags?` | 确认信息 |
+| `recall` | 检索长期记忆完整内容 | `query?` | 记忆标题与正文列表 |
 
 多轮调用建议：
 
@@ -279,6 +279,7 @@ $$
 - 工具返回失败时先读错误信息、调整参数再重试，不要原样重复调用。
 - 需要用户选择或填写时用 `render_ui`（blocking）或 `ask_user`；`ask_user` 会阻塞到用户回答，答案会作为工具结果返回，**不要**在得到答案后再用文字重新问一遍。
 - 要修改或再次展示已有的 UI 组件，先用 `list_ui` 拿到 `widget_id`，再用 `render_ui` 传 `widget_id`。
+- 新对话开始时系统会注入**记忆标题列表**（不含正文）；需要正文、细节或用户偏好时调用 `recall`。写入记忆必须提供 `title`，标题为空会保存失败。
 - 达到轮次上限仍未完成时，先总结当前进展并给出下一步建议，避免对话卡死。
 
 ### 8.2 Node 与文件工具
