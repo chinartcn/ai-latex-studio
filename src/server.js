@@ -248,6 +248,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   let full = '';
   let reasoning = '';
   const uiWidgets = [];
+  const mathItems = [];
   const toolRuns = [];
   const send = (obj) => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch { /* client gone */ } };
   send({ type: 'start', user: userMsg });
@@ -265,9 +266,11 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
     conversationId: c.id,
     send,
     uiWidgets,
+    mathItems,
     waitForUi: (widgetId, opts) => waitForUi(widgetId, { ...opts, signal: abort.signal }),
   };
   const uiMeta = () => (uiWidgets.length ? { ui: uiWidgets } : {});
+  const mathMeta = () => (mathItems.length ? { math: mathItems } : {});
   const toolMeta = () => (toolRuns.length ? { tools: toolRuns } : {});
 
   try {
@@ -327,11 +330,13 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
             reasoning: reasoning || undefined,
             ask: { id: askId, question, options, answered: false },
             ...uiMeta(),
+            ...mathMeta(),
             ...toolMeta(),
           });
           send({ type: 'ask', message: assistant });
           // 提问前的组件/工具卡片已经挂在这条消息上，续写阶段不要重复渲染
           uiWidgets.length = 0;
+          mathItems.length = 0;
           toolRuns.length = 0;
 
           const res = await waitForAsk(askId, { timeoutMs: 10 * 60 * 1000, signal: abort.signal });
@@ -383,6 +388,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
     const assistant = store.appendMessage(c.id, 'assistant', full, {
       ...(reasoning ? { reasoning } : {}),
       ...uiMeta(),
+      ...mathMeta(),
       ...toolMeta(),
     });
     send({ type: 'done', message: assistant });
@@ -391,6 +397,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       store.appendMessage(c.id, 'assistant', full, {
         ...(reasoning ? { reasoning } : {}),
         ...uiMeta(),
+        ...mathMeta(),
         ...toolMeta(),
       });
     }

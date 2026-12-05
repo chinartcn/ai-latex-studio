@@ -75,6 +75,9 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       '- ask_user：需要用户补充信息或确认时提问。这是阻塞式提问：用户回答后本轮会继续，把答案作为工具结果返回给你，不要重复提问；\n' +
       '- node_run：编写并运行 Node.js 代码；读写文件被 Node 权限模型限制在 workspace/ 目录内；\n' +
       '- fs_read / fs_write / fs_list：读取、写入、列出 workspace/ 内的文件（路径一律为 workspace/ 内的相对路径）；\n' +
+      '- math_eval：安全计算数学表达式（支持变量、函数、幂、阶乘），用于精确核算；\n' +
+      '- latex_render：本地编译 LaTeX（公式、TikZ、表格或完整文档）并把结果图直接显示在对话里；\n' +
+      '- math_plot：本地用 pgfplots 绘制一元函数图像并显示在对话里；\n' +
       '- render_ui：在聊天页面渲染可交互界面。template 可选 survey（问卷）/ todo（待办）/ custom（自定义 html+js）；' +
       'mode=blocking 会暂停本轮等待用户操作并拿到结果，mode=nonblocking 界面常驻、回调稍后送达；' +
       '可用 file 从 workspace/ 加载 .html/.js/.json 界面文件；每次渲染都会返回 widget_id；\n' +

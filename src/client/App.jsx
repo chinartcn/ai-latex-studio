@@ -223,6 +223,9 @@ export default function App() {
         } else if (ev.type === 'ui') {
           setMessages((prev) => prev.map((m, i) =>
             i === prev.length - 1 ? { ...m, ui: [...(m.ui || []), ev.widget] } : m));
+        } else if (ev.type === 'math') {
+          setMessages((prev) => prev.map((m, i) =>
+            i === prev.length - 1 ? { ...m, math: [...(m.math || []), ev.math] } : m));
         } else if (ev.type === 'tool') {
           setMessages((prev) => prev.map((m, i) =>
             i === prev.length - 1 ? { ...m, tools: [...(m.tools || []), ev.tool] } : m));
@@ -274,6 +277,7 @@ export default function App() {
                   content: ev.message?.content || m.content,
                   reasoning: ev.message?.reasoning || m.reasoning || '',
                   ui: ev.message?.ui || m.ui || [],
+                  math: ev.message?.math || m.math || [],
                   tools: ev.message?.tools || m.tools || [],
                   streaming: false,
                 }

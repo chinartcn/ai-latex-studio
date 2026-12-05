@@ -181,8 +181,7 @@ function SvgBlock({ block, toast }) {
   );
 }
 
-function SvgErrorBlock({ block, toast }) {
-  return (
+function SvgErrorBlock({ block, toast }) {  return (
     <div className="figure">
       <div className="figure-head">
         <div className="figure-title">
@@ -196,6 +195,43 @@ function SvgErrorBlock({ block, toast }) {
       </div>
       <div className="figure-note figure-error">{block.reason || '这不是有效的 SVG'}</div>
       <pre className="figure-source">{block.svg}</pre>
+    </div>
+  );
+}
+
+function MathFigure({ item, toast }) {
+  const [fullscreen, setFullscreen] = useState(false);
+  const src = useMemo(() => (item.svg ? svgDataUrl(item.svg) : ''), [item.svg]);
+  if (!item.svg) return null;
+  return (
+    <div className="figure math-figure">
+      <div className="figure-head">
+        <div className="figure-title">
+          <OreTag variant="primary" outlined>MATH</OreTag>
+          <span className="figure-status status-svg">本地编译</span>
+          {item.title && <span className="math-title" title={item.title}>{item.title}</span>}
+        </div>
+        <div className="figure-actions">
+          <OreButton variant="default" color="secondary"
+                     onClick={() => copyText(item.tex || '', toast, 'LaTeX 源码已复制')}>复制源码</OreButton>
+          <OreButton variant="default" color="secondary" onClick={() => setFullscreen(true)}>全屏</OreButton>
+          <OreButton variant="default" color="secondary"
+                     onClick={() => downloadSvg(item.svg, toast)}>下载 SVG</OreButton>
+        </div>
+      </div>
+      <div className="figure-canvas">
+        <SvgImage src={src} alt={item.title || '数学图形'} />
+      </div>
+      {fullscreen && <SvgFullscreen src={src} alt={item.title || '数学图形'} onClose={() => setFullscreen(false)} />}
+    </div>
+  );
+}
+
+function MathList({ items, toast }) {
+  if (!Array.isArray(items) || !items.length) return null;
+  return (
+    <div className="math-list">
+      {items.map((m) => <MathFigure key={m.id} item={m} toast={toast} />)}
     </div>
   );
 }
@@ -433,7 +469,7 @@ export function WidgetCard({ widget, theme, onCallback }) {
   );
 }
 
-export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast, ui = [], onUiCallback, theme = 'dark', tools = [] }) {
+export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast, ui = [], math = [], onUiCallback, theme = 'dark', tools = [] }) {
   const [blocks, setBlocks] = useState(() => cache.get(keyOf(content, false)) || null);
   const [force, setForce] = useState(0);
   const toastRef = useRef(toast);
@@ -507,6 +543,7 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
         )}
         {content && <div dangerouslySetInnerHTML={{ __html: html }} />}
         <ToolCalls tools={tools} />
+        <MathList items={math} toast={toast} />
         {widgetList}
         <div className="typing">
           <OreSpinner /> {content ? '正在生成…' : reasoning ? '正在思考…' : '正在生成…'}
@@ -529,6 +566,7 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
       ) : (
         blocks.map((b, i) => <BlockView key={i} block={b} recompile={recompile} toast={toast} />)
       )}
+      <MathList items={math} toast={toast} />
       {widgetList}
       {ask && <AskCard ask={ask} onAnswer={(t) => onAnswer?.(ask, t)} />}
     </div>
@@ -582,7 +620,7 @@ export function MessageRow({ message, model, streaming = false, toast, onAskAnsw
                           attachments={message.attachments || []} ask={message.ask}
                           onAnswer={onAskAnswer} streaming={streaming} toast={toast}
                           ui={message.ui || []} onUiCallback={onUiCallback} theme={theme}
-                          tools={message.tools || []} />
+                          math={message.math || []} tools={message.tools || []} />
         </div>
         {collapsible && overflowing && (
           <button className="collapse-toggle" onClick={() => setExpanded((v) => !v)}>
