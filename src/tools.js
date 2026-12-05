@@ -361,7 +361,9 @@ export const TOOL_DEFS = [
               '当前会话信息用 ore.pageInfo()（返回 Promise，包含 title/generating/agents/windows 等）。' +
               '页面钩子：ore.onPage(event, fn) 订阅 conversation:change/generate/message/theme:change/agents:update/windows:update/page:init，返回取消函数；' +
               '页面修改：ore.pageAction(action, payload) 返回 Promise，支持 scrollBottom/setDraft/sendMessage/setTheme/openSettings/openEditor/openMemory/closeWindow/refresh/getInfo。' +
-              '只想使用这些 API，不要臆造其它组件名。ore.config({keepOpen:true}) 可让操作后不自动折叠。',
+              '只想使用这些 API，不要臆造其它组件名。ore.config({keepOpen:true}) 可让操作后不自动折叠。' +
+              'data 可能缺少字段：数组必须用 Array.isArray(x) ? x : [] 或 ore.array(x) 兜底，禁止直接对可能不存在的字段调用 .map，否则脚本会报错。' +
+              '脚本出错会自动回传给模型，修复时用同一个 widget_id。',
           },
           file: {
             type: 'string',
@@ -690,6 +692,9 @@ async function execRenderUi(args, ctx) {
     });
   }
 
+  // 重新渲染视为一次新的尝试，清除上一次的脚本错误状态
+  if (w && w.status === 'error') w = widgets.setStatus(w.id, 'active') || w;
+
   const pub = widgets.publicWidget(w);
   if (pub.placement === 'float') {
     // 悬浮窗跨消息常驻，由页面悬浮层渲染，不挂到当前消息上
@@ -720,6 +725,12 @@ async function execRenderUi(args, ctx) {
     ctx?.send?.({ type: 'ui_update', widget: fresh });
   };
   if (res?.aborted) return '用户已断开连接，界面等待被取消。';
+  if (res?.action === '__script_error') {
+    const info = res.payload || {};
+    return `工具 render_ui 执行失败：界面脚本渲染失败（widget_id=${w.id}）：${info.message || '未知错误'}\n` +
+      `${info.stack ? `\n${String(info.stack).slice(0, 3000)}\n` : ''}` +
+      '请检查 data 字段是否可能缺失，先用 Array.isArray(x) ? x : [] 兜底，再调用 render_ui 传同一个 widget_id 修复；不要输出无法执行的代码。';
+  }
   if (res?.timeout) {
     widgets.setStatus(w.id, 'expired');
     pushUpdate();
@@ -816,6 +827,10 @@ export async function executeTool(name, args, ctx = {}) {
     if (name === 'math_eval') {
       const expr = String(args?.expression || '').trim();
       if (!expr) return '表达式不能为空';
+      if (/\b(for|while|if|else|break|continue)\b/.test(expr)) {
+        return 'math_eval 只支持表达式与赋值，不支持循环/条件。请改用 math 工具运行 .math 脚本，例如：'
+          + 's = 0\nfor n = 1 to 10000 {\n  s = s + 1/n^3\n}\nprint(s)';
+      }
       const vars = args?.variables && typeof args.variables === 'object' ? args.variables : {};
       try {
         const result = evaluateProgram(expr, vars);

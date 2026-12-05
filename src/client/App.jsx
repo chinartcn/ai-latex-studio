@@ -6,6 +6,57 @@ import {
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
 
+/** 同步时以服务端为准，但保留服务端缺失的、本地已经显示过的回答，避免同步后“回答消失” */
+function mergeServerMessages(local, server) {
+  const fromServer = Array.isArray(server) ? server : [];
+  const byId = new Map(fromServer.map((m) => [m.id, m]));
+  const used = new Set();
+  const out = [];
+  for (const m of Array.isArray(local) ? local : []) {
+    if (!m || typeof m !== 'object') continue;
+    if (byId.has(m.id)) {
+      out.push(byId.get(m.id));
+      used.add(m.id);
+      continue;
+    }
+    // 本地已有但服务端没有的回答：保留，避免被同步覆盖掉
+    if (m.role === 'assistant' && !m.streaming && !String(m.id || '').startsWith('tmp-')) {
+      out.push(m);
+    }
+  }
+  for (const m of fromServer) {
+    if (!used.has(m.id) && !out.some((x) => x.id === m.id)) out.push(m);
+  }
+  return out;
+}
+
+/** 同一个 widget_id 重复渲染时更新已有卡片，避免追加出重复界面 */
+function upsertUiWidget(setMessages, widget) {
+  if (!widget?.id) return;
+  setMessages((prev) => {
+    let found = false;
+    const next = prev.map((m) => {
+      if (!Array.isArray(m.ui) || !m.ui.some((w) => w.id === widget.id)) return m;
+      found = true;
+      return { ...m, ui: m.ui.map((w) => (w.id === widget.id ? { ...w, ...widget } : w)) };
+    });
+    if (found) return next;
+    const last = prev[prev.length - 1];
+    if (last && last.role === 'assistant') {
+      return prev.map((m, i) => (i === prev.length - 1 ? { ...m, ui: [...(m.ui || []), widget] } : m));
+    }
+    return [...prev, {
+      id: `tmp-a-${Date.now()}`,
+      role: 'assistant',
+      content: '',
+      createdAt: new Date().toISOString(),
+      streaming: true,
+      tools: [],
+      ui: [widget],
+    }];
+  });
+}
+
 /** 只更新最后一条 assistant 消息；如果最后一条不是 assistant，则补一条，避免把输出写进用户消息 */
 function patchLastAssistant(setMessages, fn) {
   setMessages((prev) => {
@@ -304,6 +355,10 @@ export default function App() {
   const onUiCallback = useCallback(async (widget, action, payload) => {
     try {
       await postUiCallback(widget.id, action, payload);
+      if (action === '__script_error') {
+        toast('界面脚本出错，已反馈给 AI');
+        return;
+      }
       toast(widget.mode === 'blocking' ? '已提交，AI 正在继续' : '已提交，将在下次对话交给 AI');
     } catch (e) {
       toast(e.message || '提交失败');
@@ -391,7 +446,7 @@ export default function App() {
               streaming: true,
             };
             const last = prev[prev.length - 1];
-            if (last && last.role === 'assistant' && last.streaming) {
+            if (last && last.role === 'assistant' && (last.streaming || last.draft)) {
               return prev.map((m, i) => (i === prev.length - 1 ? { ...m, ...snapshot, id: m.id } : m));
             }
             return [...prev, snapshot];
@@ -401,7 +456,7 @@ export default function App() {
         } else if (ev.type === 'reasoning') {
           updateLast((m) => ({ ...m, reasoning: ((m.reasoning || '') + ev.delta).slice(-4000) }));
         } else if (ev.type === 'ui') {
-          updateLast((m) => ({ ...m, ui: [...(m.ui || []), ev.widget] }));
+          upsertUiWidget(setMessages, ev.widget);
         } else if (ev.type === 'math') {
           updateLast((m) => ({ ...m, math: [...(m.math || []), ev.math] }));
         } else if (ev.type === 'tool') {
@@ -591,12 +646,13 @@ export default function App() {
     try {
       const live = await getLive(convId);
       if (currentIdRef.current !== convId) return;
-      let nextMessages = Array.isArray(live.messages) ? [...live.messages] : [];
-      // 生成中的部分内容尚未落盘，用服务端快照补一条流式消息，避免同步后丢字
-      if (live.generating && live.snapshot) {
-        const snap = live.snapshot;
-        if (snap.full || snap.reasoning || snap.ui?.length || snap.math?.length || snap.tools?.length) {
-          nextMessages = [...nextMessages, {
+      const snap = live.snapshot;
+      setMessages((prev) => {
+        let merged = mergeServerMessages(prev, live.messages);
+        // 生成中的部分内容尚未落盘，用服务端快照补一条流式消息，避免同步后丢字
+        if (live.generating && snap
+            && (snap.full || snap.reasoning || snap.ui?.length || snap.math?.length || snap.tools?.length)) {
+          const snapshot = {
             id: `live-a-${Date.now()}`,
             role: 'assistant',
             content: snap.full || '',
@@ -606,10 +662,16 @@ export default function App() {
             tools: snap.tools || [],
             createdAt: new Date().toISOString(),
             streaming: true,
-          }];
+          };
+          const last = merged[merged.length - 1];
+          if (last && last.role === 'assistant' && (last.streaming || last.draft)) {
+            merged = merged.map((m, i) => (i === merged.length - 1 ? { ...m, ...snapshot, id: m.id } : m));
+          } else {
+            merged = [...merged, snapshot];
+          }
         }
-      }
-      setMessages(nextMessages);
+        return merged;
+      });
       setAgentsList(live.agents || []);
       setFloatWins(live.windows || []);
       if (live.generating) {
@@ -651,6 +713,13 @@ export default function App() {
     const onMessage = (e) => {
       const d = e.data;
       if (!d || d.__ore_widget !== true) return;
+      // 脚本错误回传给 AI 修复（内联组件 WidgetCard 也会上报，服务端会去重）
+      if (d.type === 'error') {
+        uiCallbackRef.current?.({ id: d.widgetId, mode: 'nonblocking' }, '__script_error', {
+          message: d.message, stack: d.stack, version: d.version,
+        });
+        return;
+      }
       // 悬浮窗没有内联 WidgetCard，回调统一在这里转交给 AI
       if (d.type === 'callback') {
         if (floatIdsRef.current.includes(d.widgetId)) {
@@ -836,7 +905,7 @@ export default function App() {
             reasoning: ((m.reasoning || '') + ev.delta).slice(-4000),
           }));
         } else if (ev.type === 'ui') {
-          patchLastAssistant(setMessages, (m) => ({ ...m, ui: [...(m.ui || []), ev.widget] }));
+          upsertUiWidget(setMessages, ev.widget);
         } else if (ev.type === 'math') {
           patchLastAssistant(setMessages, (m) => ({ ...m, math: [...(m.math || []), ev.math] }));
         } else if (ev.type === 'tool') {

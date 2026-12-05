@@ -420,6 +420,9 @@ export function WidgetCard({ widget, theme, onCallback }) {
         setStatus('answered');
         if (!keepOpenRef.current && !d.keepOpen) setCollapsed(true);
         onCallback?.(widget, d.action, d.payload);
+      } else if (d.type === 'error') {
+        // 只更新本地状态；错误统一由 App 页面层上报，避免两条路径重复提交
+        setStatus('error');
       }
     };
     window.addEventListener('message', onMessage);
@@ -431,8 +434,9 @@ export function WidgetCard({ widget, theme, onCallback }) {
   };
 
   const statusText = status === 'answered' ? '已操作'
-    : status === 'expired' ? '等待超时'
-      : widget.mode === 'blocking' ? '等待你的操作…' : '可直接操作';
+    : status === 'error' ? '脚本出错，已反馈 AI'
+      : status === 'expired' ? '等待超时'
+        : widget.mode === 'blocking' ? '等待你的操作…' : '可直接操作';
 
   return (
     <div className={`widget-card${collapsed ? ' is-collapsed' : ''}`}>

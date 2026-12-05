@@ -429,5 +429,7 @@ function render({ ore, data, widget }) {
 - 悬浮窗内可用 `ore.pageInfo()` 读取当前会话信息（标题、是否生成中、子 agent 列表、悬浮窗列表等），返回 Promise。
 - 页面钩子：`ore.onPage(event, fn)` 订阅 `conversation:change` / `generate` / `message` / `theme:change` / `agents:update` / `windows:update` / `page:init`，返回取消函数。
 - 页面修改：`ore.pageAction(action, payload)` 返回 Promise，支持 `scrollBottom` / `setDraft` / `sendMessage` / `setTheme` / `openSettings` / `openEditor` / `openMemory` / `closeWindow` / `refresh` / `getInfo`。
+- 界面脚本的 `data` 可能缺少字段：数组一律先用 `Array.isArray(x) ? x : []` 或 `ore.array(x)` 兜底，禁止直接对可能不存在的字段调用 `.map`。
+- 脚本渲染出错会自动回传给模型；修复时用同一个 `widget_id` 调 `render_ui`，不要重复新建界面。
 - 消息、生成快照、子 agent 与悬浮窗都由服务端持有；前端渲染异常或刷新时可直接从服务端恢复，无需重跑。
 

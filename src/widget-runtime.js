@@ -361,6 +361,8 @@
   ore.br = function () { return ore.space(8); };
   ore.hook = ore.onPage;
   ore.page = ore.pageAction;
+  // 常用兜底：避免 data 缺字段时 x.map 直接抛错
+  ore.array = function (v) { return Array.isArray(v) ? v : []; };
 
   // 未知 API 不再抛 TypeError：记录警告并返回空字符串，让界面其余部分继续渲染
   var oreApi = new Proxy(ore, {
@@ -374,6 +376,18 @@
   });
 
   window.ore = oreApi;
+
+  // 把常用 API 挂到全局，兼容模型漏写 ore. 的写法（例如 muted(...)）
+  [
+    'text', 'heading', 'label', 'select', 'button', 'input', 'textarea', 'checkbox',
+    'radio', 'rating', 'tag', 'card', 'cardBody', 'katex', 'svg', 'loadSvg', 'inlineSvg',
+    'list', 'row', 'col', 'space', 'formValue', 'pageInfo', 'onPage', 'offPage',
+    'pageAction', 'mount', 'append', 'on', 'emit', 'config', 'muted', 'divider',
+    'reportHeight', 'array', 'hook', 'page',
+  ].forEach(function (key) {
+    if (key in window) return;
+    try { window[key] = oreApi[key]; } catch (e) { /* ignore */ }
+  });
 
   // 所有带 data-ore-action 的元素点击后：优先交给注册的处理器，否则直接回传父页面
   document.addEventListener('click', function (ev) {
@@ -419,6 +433,34 @@
     }
   }
 
+  var reportedErrors = {};
+  // 把脚本错误回传给父页面，由父页面转交给模型修复
+  function reportError(err) {
+    var msg = (err && err.message) || String(err);
+    var stack = String((err && err.stack) || '');
+    var key = msg + '|' + stack.slice(0, 200);
+    if (reportedErrors[key]) return;
+    reportedErrors[key] = true;
+    try {
+      parent.postMessage({
+        __ore_widget: true,
+        widgetId: widget.id,
+        version: widget.version,
+        type: 'error',
+        message: msg,
+        stack: stack.slice(0, 4000),
+      }, '*');
+    } catch (e) { /* ignore */ }
+  }
+
+  window.addEventListener('error', function (e) {
+    reportError(e.error || new Error(e.message || '脚本错误'));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    reportError(r instanceof Error ? r : new Error(String(r || 'Promise 未处理异常')));
+  });
+
   function boot() {
     try {
       autoMath(app);
@@ -429,9 +471,11 @@
       autoMath(app);
       watchHeight();
     } catch (err) {
+      reportError(err);
       var msg = (err && err.message) || String(err);
       app.innerHTML = '<div class="ore-card ore-error-card"><h2>界面脚本出错</h2>' +
         '<p class="ore-error">' + esc(msg) + '</p>' +
+        '<p class="ore-muted">该错误已回传给模型。常见原因：data 缺少字段却直接调用 .map / .forEach，或漏写 ore. 前缀。请先用 Array.isArray(x) ? x : [] 兜底，再重新 render_ui 并传 widget_id 修复。</p>' +
         '<p class="ore-muted">可用 API：text、heading、label、select、button、input、textarea、checkbox、radio、rating、tag、card、cardBody、katex、svg、loadSvg、inlineSvg、list、row、col、space、formValue、pageInfo、onPage、offPage、pageAction、mount、on、emit、status、config</p>' +
         '<details><summary>错误详情</summary><pre class="ore-error">' + esc((err && err.stack) || msg) + '</pre></details></div>';
       reportHeight();

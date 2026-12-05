@@ -88,7 +88,8 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       'placement=float 会创建页面级悬浮窗（可拖动、刷新后由服务端恢复）；' +
       '可用 file 从 workspace/ 加载 .html/.js/.json 界面文件；每次渲染都会返回 widget_id；' +
       '自定义 JS 支持 ore.cardBody、ore.katex（$...$ 也会自动渲染）、ore.svg(path) 内嵌 SVG，以及 ore.pageInfo() 读取会话信息；' +
-      '页面钩子用 ore.onPage(event, fn) 订阅会话/生成/主题等变化，页面修改用 ore.pageAction(action, payload)；\n' +
+      '页面钩子用 ore.onPage(event, fn) 订阅会话/生成/主题等变化，页面修改用 ore.pageAction(action, payload)；' +
+      '界面脚本的数组字段先用 ore.array(x) 或 Array.isArray 兜底，脚本出错会自动回传给你修复；\n' +
       '- list_ui / close_ui：列出本会话所有交互组件（含悬浮窗）的 id、状态与最近回调；修改或再次展示已有组件时，先 list_ui 拿到 id，再用 render_ui 传 widget_id；close_ui 关闭组件或悬浮窗；\n' +
       '- list_artifacts / inspect_artifact / reuse_artifact：列出当前对话所有带 id 的产物（后台任务、LaTeX、SVG、界面、提问），按 id 查看详情或再次调用；node_run 设 background=true 会返回 job_id，用 inspect_artifact 看进度；\n' +
       '- remember / recall：写入或检索长期记忆。remember 必须提供 title（简短标题）和 content；系统只自动提供记忆标题，需要正文时调用 recall。\n' +
@@ -107,9 +108,20 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       }
     }
     if (callbacks.length) {
-      lines.push('以下是从界面收到的用户回调（在合适时据此继续处理，不要重复渲染同一界面）：');
-      for (const cb of callbacks) {
-        lines.push(`- 组件「${cb.title}」(${cb.widgetId}) action=${cb.action} payload=${JSON.stringify(cb.payload)}`);
+      const errors = callbacks.filter((cb) => cb.action === '__script_error');
+      const normal = callbacks.filter((cb) => cb.action !== '__script_error');
+      if (errors.length) {
+        lines.push('以下界面脚本渲染失败，必须修复（先用 widget_id 调 render_ui，传同样的 widget_id；数组字段用 Array.isArray(x) ? x : [] 兜底）：');
+        for (const cb of errors) {
+          const p = cb.payload || {};
+          lines.push(`- 组件「${cb.title}」(${cb.widgetId}) 错误：${p.message || ''}\n  ${String(p.stack || '').slice(0, 1200)}`);
+        }
+      }
+      if (normal.length) {
+        lines.push('以下是从界面收到的用户回调（在合适时据此继续处理，不要重复渲染同一界面）：');
+        for (const cb of normal) {
+          lines.push(`- 组件「${cb.title}」(${cb.widgetId}) action=${cb.action} payload=${JSON.stringify(cb.payload)}`);
+        }
       }
     }
     if (lines.length) parts.push(lines.join('\n'));

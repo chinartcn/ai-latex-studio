@@ -5,6 +5,9 @@
    - 数值变量会自动代入符号命令，符号结果可再赋给变量继续使用 */
 
 import nerdamer from 'nerdamer';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PATHS } from './config.js';
 import { createMathScope, evaluateInScope, formatNumber, mathEngine } from './math.js';
 import { symbolicCompute } from './symbolic.js';
 
@@ -12,9 +15,11 @@ const SYMBOLIC_COMMANDS = new Set([
   'simplify', 'expand', 'factor', 'solve', 'diff', 'integrate', 'defint', 'limit', 'subst', 'substitute',
 ]);
 
-const MAX_STEPS = 10000;
-const MAX_LOOP = 10000;
-const MAX_OUTPUT = 2000;
+const MAX_STEPS = 5000000;
+const MAX_LOOP = 200000;
+const MAX_OUTPUT = 200;
+const MAX_SPILL_LINES = 200000;
+const MAX_MS = 30000;
 const BREAK = Symbol('break');
 const CONTINUE = Symbol('continue');
 
@@ -266,18 +271,32 @@ export function runMathScript(source) {
   const numericNames = new Set();
   const symbolicValues = {};
   const output = [];
+  const overflow = [];
+  let overflowDropped = 0;
+  let quiet = 0;
   let lastTex = '';
   let lastLabel = '';
   let steps = 0;
+  const startedAt = Date.now();
 
-  const emit = (lineNo, text) => {
-    if (output.length >= MAX_OUTPUT) throw new Error(`输出过多（超过 ${MAX_OUTPUT} 行）`);
-    output.push(`L${lineNo}: ${text}`);
+  const emit = (lineNo, text, explicit = false) => {
+    // 循环体内不逐条输出：只保留显式 print，避免 1 万次迭代刷出 1 万行
+    if (quiet > 0 && !explicit) return;
+    const line = `L${lineNo}: ${text}`;
+    if (output.length < MAX_OUTPUT) {
+      output.push(line);
+      return;
+    }
+    if (overflow.length < MAX_SPILL_LINES) overflow.push(line);
+    else overflowDropped += 1;
   };
 
   const countStep = (line) => {
     steps += 1;
     if (steps > MAX_STEPS) throw new Error(`第 ${line} 行：执行步骤过多（超过 ${MAX_STEPS} 步）`);
+    if (Date.now() - startedAt > MAX_MS) {
+      throw new Error(`执行超时（超过 ${MAX_MS / 1000} 秒），请减少循环次数或改写为向量化表达式`);
+    }
   };
 
   const fail = (line, label, e) => {
@@ -300,9 +319,16 @@ export function runMathScript(source) {
   const executeSimple = (statement, lineNo) => {
     const printed = /^(?:print|show|display)\s*\(([\s\S]*)\)$/.exec(statement);
     if (printed) {
-      const expr = printed[1].trim();
-      const value = evaluateInScope(expr, scope);
-      emit(lineNo, `${expr} = ${formatNumber(value)}`);
+      const args = splitTopLevel(printed[1], ',').map((s) => s.trim()).filter(Boolean);
+      const hasText = args.some((a) => /^(['"])[\s\S]*\1$/.test(a));
+      const parts = args.map((a) => {
+        const quoted = /^(['"])([\s\S]*)\1$/.exec(a);
+        if (quoted) return quoted[2];
+        const value = evaluateInScope(a, scope);
+        if (!hasText && /^[A-Za-z_][A-Za-z0-9_]*$/.test(a)) return `${a} = ${formatNumber(value)}`;
+        return formatNumber(value);
+      });
+      emit(lineNo, parts.join(hasText ? ' ' : ', '), true);
       return;
     }
 
@@ -362,6 +388,7 @@ export function runMathScript(source) {
   };
 
   const runLoopBody = (body) => {
+    quiet += 1;
     try {
       executeNodes(body);
       return 'next';
@@ -369,6 +396,8 @@ export function runMathScript(source) {
       if (e === BREAK) return 'break';
       if (e === CONTINUE) return 'continue';
       throw e;
+    } finally {
+      quiet -= 1;
     }
   };
 
@@ -399,7 +428,8 @@ export function runMathScript(source) {
         let iterations = 0;
         while (evalCondition(node.header, node.line, `while ${node.header}`)) {
           iterations += 1;
-          if (iterations > MAX_LOOP) throw new Error(`第 ${node.line} 行：while 循环超过 ${MAX_LOOP} 次`);
+          countStep(node.line);
+          if (iterations > MAX_LOOP) throw new Error(`第 ${node.line} 行：while 循环超过 ${MAX_LOOP} 次，请减少次数或改写为向量化表达式`);
           const action = runLoopBody(node.body);
           if (action === 'break') break;
         }
@@ -423,7 +453,7 @@ export function runMathScript(source) {
         }
         if (stepValue === 0) throw new Error(`第 ${node.line} 行：for 的步长不能为 0`);
         const total = Math.floor(Math.abs((end - start) / stepValue)) + 1;
-        if (total > MAX_LOOP) throw new Error(`第 ${node.line} 行：for 循环超过 ${MAX_LOOP} 次`);
+        if (total > MAX_LOOP) throw new Error(`第 ${node.line} 行：for 循环超过 ${MAX_LOOP} 次，请减少次数或改写为向量化表达式`);
 
         numericNames.add(spec.name);
         delete symbolicValues[spec.name];
@@ -450,6 +480,20 @@ export function runMathScript(source) {
     if (e === BREAK) throw new Error('break 只能用在 for / while 循环内');
     if (e === CONTINUE) throw new Error('continue 只能用在 for / while 循环内');
     throw e;
+  }
+
+  // 输出超过上限时不再直接报错：其余内容写入 workspace/math_output/，返回路径供 fs_read 查看
+  if (overflow.length || overflowDropped) {
+    try {
+      const dir = path.join(PATHS.workspace, 'math_output');
+      fs.mkdirSync(dir, { recursive: true });
+      const name = `math_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.txt`;
+      const body = overflow.join('\n')
+        + (overflowDropped ? `\n…（另有 ${overflowDropped} 行超出记录上限被省略）` : '');
+      fs.writeFileSync(path.join(dir, name), body, 'utf8');
+      output.push(`…（输出超过 ${MAX_OUTPUT} 行，其余 ${overflow.length + overflowDropped} 行已写入 workspace/math_output/${name}，可用 fs_read 查看）`);    } catch (e) {
+      output.push(`…（输出超过 ${MAX_OUTPUT} 行，写入临时文件失败：${e?.message || e}）`);
+    }
   }
 
   if (!output.length) throw new Error('脚本没有任何输出（可加 print 或表达式）');

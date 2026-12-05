@@ -97,6 +97,7 @@ function render({ ore, data, widget }) {
 - 公式：`katex(tex, { displayMode })`（别名 `math`）；HTML 中的 `$...$`、`$$...$$` 自动用 KaTeX 渲染
 - 图形：`svg(path, { width, height, alt })` 内嵌 workspace 里的 `.svg`；`loadSvg(path)` 读取 SVG 源码；`inlineSvg(svg, opts)` 直接内联 SVG
 - 渲染：`mount(html)`、`append(html)`、`status(msg, kind)`
+- 兜底：`array(v)`（返回 `Array.isArray(v) ? v : []`，防止 `data.xxx` 缺失时 `.map` 抛错）
 - 交互：`on(action, fn)`、`emit(action, payload)`、`formValue(root, name, type)`
 - 会话信息：`pageInfo()` 返回 Promise，包含 `conversationId`、`title`、`generating`、`messageCount`、`agents`、`windows`
 - 页面钩子：`onPage(event, fn)` 订阅页面事件并返回取消函数（别名 `hook`）；`offPage(event, fn)` 取消订阅
@@ -180,6 +181,24 @@ await ore.pageAction('setTheme', { theme: 'toggle' });
 | `getInfo` | — | 返回与 `pageInfo()` 相同的快照 |
 
 返回 `{ok:true, ...}` 或 `{ok:false, error}`。不要用 `sendMessage` 做自动循环，避免反复触发生成。
+
+## 数据兜底与错误反馈（重要）
+
+`data` 可能为空对象，或缺少你预期的字段。**不要直接对可能不存在的字段调用 `.map` / `.forEach`**，否则会报 `Cannot read properties of undefined (reading 'map')`。
+
+```js
+// 推荐写法
+var items = ore.array(data.items);
+items.map(function (it) { /* ... */ });
+
+// 等价写法
+var questions = Array.isArray(data.questions) ? data.questions : [];
+```
+
+- 数字字段用 `Number(x) || 默认值`，字符串用 `String(x == null ? '' : x)`。
+- 只使用文档列出的 API，不要臆造组件名。
+- 一律写 `ore.xxx(...)`。常用 API 也挂了全局同名函数作为兜底（如 `muted(...)`），但 `title` 与浏览器 `window.title` 冲突，必须写 `ore.title(...)`。
+- 脚本出错时页面会显示错误，并**自动把错误回传给模型**（阻塞与非阻塞都会）。修复时用同一个 `widget_id` 调 `render_ui`，不要新建重复界面。
 
 ## 示例：从文件加载
 

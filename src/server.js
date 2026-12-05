@@ -261,6 +261,17 @@ app.post('/api/ui/callback', (req, res) => {
   const action = String(req.body?.action || '');
   const payload = req.body?.payload ?? null;
   if (!widgets.getWidget(widgetId)) return res.status(404).json({ error: '组件不存在' });
+  // 同一组件的脚本错误只上报一次（内联卡片与页面层可能同时上报）
+  if (action === '__script_error') {
+    const cur = widgets.getWidget(widgetId);
+    // 旧版本 iframe 迟到的错误不能影响已重新渲染的新版本
+    const version = Number(payload?.version);
+    if (version && cur && version !== Number(cur.version)) {
+      return res.json({ ok: true, stale: true });
+    }
+    if (cur?.status === 'error') return res.json({ ok: true, deduped: true });
+    widgets.setStatus(widgetId, 'error');
+  }
   // 阻塞式组件正在等待：直接唤醒本轮对话，不再重复记入待交付队列
   const pending = pendingUi.get(widgetId);
   if (pending) {
@@ -352,16 +363,19 @@ app.post('/api/conversations/:id/stop', (req, res) => {
   agents.stopConversation(req.params.id);
   // 立刻释放会话锁，避免停止后立刻发消息仍提示“正在生成中”
   if (activeChats.get(req.params.id) === state) activeChats.delete(req.params.id);
-  // 保存已生成的部分，避免停止后内容丢失；后续旧循环不再重复保存
-  if (!state.saved && state.full) {
+  // 保存已生成的部分（包括只有思考内容或界面/工具的情况），避免停止后刷新丢失
+  const hasPartial = state.full || state.reasoning
+    || state.uiWidgets.length || state.mathItems.length || state.toolRuns.length;
+  if (!state.saved && hasPartial) {
     state.saved = true;
     try {
-      store.appendMessage(req.params.id, 'assistant', state.full, {
+      store.appendMessage(req.params.id, 'assistant', state.full || '', {
         ...(state.reasoning ? { reasoning: state.reasoning } : {}),
         ...(state.uiWidgets.length ? { ui: state.uiWidgets } : {}),
         ...(state.mathItems.length ? { math: state.mathItems } : {}),
         ...(state.toolRuns.length ? { tools: state.toolRuns } : {}),
-        ...svgMeta(state.full),
+        ...(state.full ? svgMeta(state.full) : {}),
+        interrupted: true,
       });
     } catch { /* ignore */ }
   }
@@ -601,14 +615,15 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       send({ type: 'done', message: assistant });
     }
   } catch (e) {
-    if (!state.cancelled && full && !state.saved) {
+    const hasPartial = full || reasoning || uiWidgets.length || mathItems.length || toolRuns.length;
+    if (!state.cancelled && hasPartial && !state.saved) {
       state.saved = true;
-      store.appendMessage(c.id, 'assistant', full, {
+      store.appendMessage(c.id, 'assistant', full || '', {
         ...(reasoning ? { reasoning } : {}),
         ...uiMeta(),
         ...mathMeta(),
         ...toolMeta(),
-        ...svgMeta(full),
+        ...(full ? svgMeta(full) : {}),
       });
     }
     if (state.cancelled || abort.signal.aborted) send({ type: 'aborted' });

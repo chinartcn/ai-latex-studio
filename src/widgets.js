@@ -251,6 +251,7 @@ export function buildDoc(w) {
     title: w.title,
     mode: w.mode,
     template: w.template,
+    version: w.version,
   };
   return `<!doctype html>
 <html lang="zh-CN" data-theme="dark">
@@ -413,6 +414,12 @@ export function addCallback(widgetId, action, payload) {
   const w = getWidget(widgetId);
   if (!w) return null;
   w.callbacks = Array.isArray(w.callbacks) ? w.callbacks : [];
+  // 同一未交付回调（尤其是脚本错误）只记一次，避免界面反复重渲染时刷屏
+  const last = w.callbacks[w.callbacks.length - 1];
+  if (last && !last.delivered && last.action === String(action || '')
+      && JSON.stringify(last.payload) === JSON.stringify(payload == null ? null : payload)) {
+    return { widget: w, callback: last, deduped: true };
+  }
   const cb = {
     id: uid(),
     action: String(action || ''),
