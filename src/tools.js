@@ -336,14 +336,17 @@ async function execLatexRender(args, ctx) {
   const tex = normalizeTex(args?.latex);
   if (!tex) return 'LaTeX 源码不能为空';
   const res = await renderLatex(tex);
+  const fixNote = res.notes?.length
+    ? `已自动修正 PGFPlots 表达式：${res.notes.join('、')}。\n提示：\\addplot 花括号内是 pgfmath 语法，函数不要带反斜杠（ln/exp/sin 等），幂用 ^ 而不是 **。\n`
+    : '';
   if (res.kind === 'unavailable') {
-    return `未能本地编译：${res.reason}\n请改用 Markdown 的 $$...$$ 直接输出公式（前端会用 KaTeX 渲染）。`;
+    return `${fixNote}未能本地编译：${res.reason}\n请改用 Markdown 的 $$...$$ 直接输出公式（前端会用 KaTeX 渲染）。`;
   }
   if (res.kind !== 'svg') {
-    return `LaTeX 编译失败：${res.error || '未知错误'}\n${(res.log || '').slice(-2500)}`;
+    return `${fixNote}LaTeX 编译失败：${res.error || '未知错误'}\n${(res.log || '').slice(-2500)}`;
   }
   const item = publishMath(ctx, { tex, title: args?.title, svg: res.svg });
-  return `已本地编译并显示在对话中（math_id=${item.id}，标题「${item.title}」）。不要重复渲染同一内容。`;
+  return `${fixNote}已本地编译并显示在对话中（math_id=${item.id}，标题「${item.title}」）。不要重复渲染同一内容。`;
 }
 
 async function execMathPlot(args, ctx) {

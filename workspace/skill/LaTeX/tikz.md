@@ -118,6 +118,21 @@
 
 常用键：`domain`、`samples`、`xmin/xmax/ymin/ymax`、`restrict y to domain`、`enlarge x limits`、`title`、`ymin`。三角函数用 `sin(deg(x))`，对数 `ln(x)`，指数 `exp(x)`。
 
+### \addplot 表达式语法
+
+`\addplot {…}` 里是 **pgfmath 表达式**，不是 LaTeX 数学模式，不要写反斜杠命令：
+
+| 错误写法 | 正确写法 |
+| --- | --- |
+| `\ln(1+exp(-x))` | `ln(1+exp(-x))` |
+| `\sin(x)` | `sin(deg(x))` |
+| `exp(-x)**2` | `exp(-x)^2` |
+| `\pi` | `pi` |
+| `\frac{a}{b}` | `a/b` |
+| `2\cdot x` | `2*x` |
+
+编译器会自动修正 `\ln`、`\exp`、`\sin` 等函数名前的反斜杠、`**`、`\pi`、`\cdot`、`\times`，并在工具结果里说明修正项；但 `\frac`、复杂 LaTeX 结构无法自动转换，仍需改写为 pgfmath 语法。
+
 散点：
 
 ```latex
@@ -160,7 +175,8 @@
 | `No shape named` | 节点尚未定义或拼写不同 | 先定义节点，注意大小写 |
 | `Dimension too large` | 坐标/循环数值过大 | 缩小规模或改用 `pgfplots` |
 | `TeX capacity exceeded` | 图形太复杂/递归过深 | 简化、减少采样点 |
-| `! Package pgfplots Error` | 表达式语法错误 | 检查 `^`、括号、`deg()` |
+| `! Package pgfplots Error` | 表达式语法错误 | 检查 `^`、括号、`deg()`，函数不带反斜杠 |
+| `Undefined control sequence` 指向 `\addplot` | 表达式里用了 `\ln`、`\sin` 等 LaTeX 命令 | 改成 `ln(...)`、`sin(...)`，幂用 `^` |
 | 图被裁剪 | 超出 `standalone` 边界 | 加 `\useasboundingbox` 或调小尺寸 |
 
 ## 9. 选择建议

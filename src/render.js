@@ -273,6 +273,79 @@ function stripFragmentPreamble(src) {
     .trim();
 }
 
+const PGF_FUNCS = 'sqrt|ln|log|exp|sin|cos|tan|cot|sec|csc|asin|acos|atan|sinh|cosh|tanh|abs|min|max|floor|ceil|round|deg|rad';
+
+/** 修正 \addplot 花括号内的常见 LaTeX 写法，pgfmath 只认函数名和 ^ */
+function fixPgfExpr(expr, fixes) {
+  let s = expr;
+  s = s.replace(/\*\*/g, () => {
+    fixes.add('`**` 改为 `^`');
+    return '^';
+  });
+  s = s.replace(new RegExp(`\\\\(${PGF_FUNCS})\\s*\\{([^{}]*)\\}`, 'g'), (m, fn, inner) => {
+    fixes.add(`\\${fn}{…} 改为 ${fn}(…)`);
+    return `${fn}(${inner})`;
+  });
+  s = s.replace(new RegExp(`\\\\(${PGF_FUNCS})\\b(?=\\s*\\()`, 'g'), (m, fn) => {
+    fixes.add(`\\${fn} 改为 ${fn}`);
+    return fn;
+  });
+  s = s.replace(/\\pi\b/g, () => {
+    fixes.add('\\pi 改为 pi');
+    return 'pi';
+  });
+  s = s.replace(/\\(?:cdot|times)\b/g, () => {
+    fixes.add('\\cdot / \\times 改为 *');
+    return '*';
+  });
+  return s;
+}
+
+/** 逐个找到 \addplot(...){表达式}，只改表达式部分，避免误伤标题和图例 */
+function fixPgfplotsExpressions(src) {
+  const fixes = new Set();
+  let out = '';
+  let cursor = 0;
+  const re = /\\addplot3?\b/g;
+  let m;
+  while ((m = re.exec(src))) {
+    const lineStart = src.lastIndexOf('\n', m.index) + 1;
+    const commented = /(^|[^\\])%/.test(src.slice(lineStart, m.index));
+    if (commented) continue;
+    let i = m.index + m[0].length;
+    while (i < src.length && /\s/.test(src[i])) i += 1;
+    if (src[i] === '[') {
+      let depth = 0;
+      for (; i < src.length; i += 1) {
+        if (src[i] === '[') depth += 1;
+        else if (src[i] === ']') {
+          depth -= 1;
+          if (!depth) { i += 1; break; }
+        }
+      }
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+    }
+    if (src[i] !== '{') continue;
+    const start = i + 1;
+    let depth = 0;
+    for (; i < src.length; i += 1) {
+      if (src[i] === '\\') { i += 1; continue; }
+      if (src[i] === '{') depth += 1;
+      else if (src[i] === '}') {
+        depth -= 1;
+        if (!depth) break;
+      }
+    }
+    if (depth !== 0) continue;
+    const end = i;
+    out += src.slice(cursor, start) + fixPgfExpr(src.slice(start, end), fixes);
+    cursor = end;
+  }
+  if (!fixes.size) return { src, fixes: [] };
+  out += src.slice(cursor);
+  return { src: out, fixes: [...fixes] };
+}
+
 /** 统一修复输入源码：补全文档、补宏包，或清理片段里的导言命令 */
 export function prepareTexSource(raw) {
   let src = String(raw ?? '').trim();
@@ -430,9 +503,12 @@ function writeCache(key, value) {
 export async function renderLatex(src, { force = false } = {}) {
   const settings = getSettings();
   src = prepareTexSource(src);
+  const pgfFix = fixPgfplotsExpressions(src);
+  src = pgfFix.src;
+  const notes = pgfFix.fixes;
   if (!src) return { kind: 'text', tex: '' };
   if (src.length > settings.TEX_MAX_SOURCE) {
-    return { kind: 'error', tex: src, error: `源码过长（${src.length} > ${settings.TEX_MAX_SOURCE} 字符）` };
+    return { kind: 'error', tex: src, error: `源码过长（${src.length} > ${settings.TEX_MAX_SOURCE} 字符）`, notes };
   }
 
   const tc = detectToolchain();
@@ -447,7 +523,7 @@ export async function renderLatex(src, { force = false } = {}) {
 
   if (!tc.ready) {
     const result = {
-      kind: 'unavailable', tex: src,
+      kind: 'unavailable', tex: src, notes,
       reason: tc.reason
         ? `未检测到可用 TeX 引擎：${tc.reason}`
         : '未检测到可用 TeX 引擎（tectonic、node-tectonic 或系统 latex/pdflatex）。Termux 可运行 pkg install tectonic poppler；其他平台可安装 Tectonic 或 TeX Live 后重试。纯公式仍由 KaTeX 正常渲染。',
@@ -508,7 +584,7 @@ export async function renderLatex(src, { force = false } = {}) {
         }
 
         if (!c1.ok) {
-          result = { kind: 'error', tex: src, error: 'LaTeX 编译失败', log: c1.log.slice(-6000) };
+          result = { kind: 'error', tex: src, error: 'LaTeX 编译失败', log: c1.log.slice(-6000), notes };
         } else {
           let c2;
           if (tc.mode === 'dvi') {
@@ -520,10 +596,10 @@ export async function renderLatex(src, { force = false } = {}) {
           }
           const svgPath = path.join(tmp, 'out.svg');
           if (!c2.ok || !fs.existsSync(svgPath)) {
-            result = { kind: 'error', tex: src, error: 'SVG 转换失败', log: c2.log.slice(-6000) };
+            result = { kind: 'error', tex: src, error: 'SVG 转换失败', log: c2.log.slice(-6000), notes };
           } else {
             const raw = fs.readFileSync(svgPath, 'utf8');
-            result = { kind: 'svg', svg: sanitizeSvg(raw), tex: src };
+            result = { kind: 'svg', svg: sanitizeSvg(raw), tex: src, notes };
           }
         }
       } finally {

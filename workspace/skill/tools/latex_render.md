@@ -21,6 +21,7 @@
 - 完整文档里用了 TikZ / PGFPlots / neuralnetwork / amsmath 但忘了 `\usepackage`：自动补到 `\begin{document}` 之前。
 - 片段里误带 `\documentclass`、`\usepackage`、`\begin{document}`：自动去掉后按片段包裹。
 - 缺少结尾 `\end{document}`：自动补齐。
+- `\addplot` 表达式里误用 `\ln(...)`、`\sin(...)`、`**`、`\pi`、`\cdot`：自动改成 pgfmath 语法，并在返回结果里列出修正项，提醒模型后续直接使用正确写法。
 
 ## 示例
 
@@ -35,6 +36,7 @@
 ## 返回
 
 - 成功：`已本地编译并显示在对话中（math_id=math_xxx，标题「...」）。不要重复渲染同一内容。`
+- 若自动修正过表达式，前面会附带 `已自动修正 PGFPlots 表达式：…` 和 pgfmath 语法提示。
 - 引擎不可用：`未能本地编译：...`，建议改用 `$$...$$` 交给 KaTeX。
 - 编译失败：`LaTeX 编译失败：...` + 日志末尾约 2500 字符。
 
