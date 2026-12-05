@@ -20,8 +20,10 @@ export const createConversation = () => api('/api/conversations', { method: 'POS
 export const getConversation = (id) => api(`/api/conversations/${id}`);
 export const patchConversation = (id, title) => api(`/api/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) });
 export const deleteConversation = (id) => api(`/api/conversations/${id}`, { method: 'DELETE' });
-export const renderMessage = (content, force = false) =>
-  api('/api/render-message', { method: 'POST', body: JSON.stringify({ content, force }) });
+export const renderMessage = (content, force = false, extra = {}) =>
+  api('/api/render-message', { method: 'POST', body: JSON.stringify({ content, force, ...extra }) });
+export const parseMessage = (content) =>
+  api('/api/render-message', { method: 'POST', body: JSON.stringify({ content, deferLatex: true }) });
 export const renderSource = (source, force = false) =>
   api('/api/render', { method: 'POST', body: JSON.stringify({ source, force }) });
 
@@ -58,10 +60,10 @@ export async function streamChat(id, content, stream, onEvent, signal) {
     const { done, value } = await reader.read();
     if (done) break;
     buf += decoder.decode(value, { stream: true });
-    let i;
-    while ((i = buf.indexOf('\n\n')) >= 0) {
-      handle(buf.slice(0, i));
-      buf = buf.slice(i + 2);
+    let m;
+    while ((m = /\r\n\r\n|\n\n|\r\r/.exec(buf)) !== null) {
+      handle(buf.slice(0, m.index));
+      buf = buf.slice(m.index + m[0].length);
     }
   }
   if (buf.trim()) handle(buf);

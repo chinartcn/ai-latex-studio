@@ -96,6 +96,9 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  // 关闭 Nginx / 反向代理的响应缓冲，确保 token 逐个到达浏览器
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.socket?.setNoDelay?.(true);
   res.flushHeaders?.();
 
   let full = '';
@@ -121,7 +124,10 @@ app.post('/api/render', asyncRoute(async (req, res) => {
 }));
 
 app.post('/api/render-message', asyncRoute(async (req, res) => {
-  res.json(await renderMessage(req.body?.content ?? '', { force: Boolean(req.body?.force) }));
+  res.json(await renderMessage(req.body?.content ?? '', {
+    force: Boolean(req.body?.force),
+    deferLatex: Boolean(req.body?.deferLatex),
+  }));
 }));
 
 /* ----------------------------- 兜底 ----------------------------- */

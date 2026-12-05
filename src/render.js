@@ -358,6 +358,14 @@ export async function renderLatex(src, { force = false } = {}) {
 /** 渲染整条消息，返回可直接套 DOM 的块数组 */
 export async function renderMessage(content, opts = {}) {
   const blocks = parseBlocks(content);
+  // 延迟模式：先返回文本/公式，图形交由前端逐个请求，避免整条消息等最慢的图
+  if (opts.deferLatex) {
+    return blocks.map((b) => {
+      if (b.type !== 'latex') return b;
+      if (needsTeX(b.tex)) return { ...b, render: { kind: 'pending' } };
+      return { ...b, render: { kind: 'katex', tex: b.tex, display: true } };
+    });
+  }
   return Promise.all(blocks.map(async (b) => {
     if (b.type !== 'latex') return b;
     if (needsTeX(b.tex)) {

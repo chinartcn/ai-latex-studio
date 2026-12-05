@@ -119,10 +119,12 @@ export async function chat({ messages, onDelta, signal, overrides = {} }) {
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
-    let idx;
-    while ((idx = buffer.indexOf('\n\n')) >= 0) {
-      const chunk = buffer.slice(0, idx);
-      buffer = buffer.slice(idx + 2);
+    // SSE 事件分隔符可能是 \n\n、\r\n\r\n 或 \r\r；
+    // 只按 \n\n 切会把整个响应憋到结束才一次性显示。
+    let m;
+    while ((m = /\r\n\r\n|\n\n|\r\r/.exec(buffer)) !== null) {
+      const chunk = buffer.slice(0, m.index);
+      buffer = buffer.slice(m.index + m[0].length);
       handleEvent(chunk);
     }
   }

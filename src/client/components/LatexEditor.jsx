@@ -93,6 +93,13 @@ export function LatexEditor({ open, onClose, toast }) {
 
   if (!open) return null;
 
+  const copyError = () => {
+    const text = [result?.error || result?.reason, result?.log].filter(Boolean).join('\n\n');
+    navigator.clipboard?.writeText(text).then(
+      () => toast?.('报错已复制'),
+      () => toast?.('复制失败，请手动选择'),
+    );
+  };
   const dirty = result && compiledSource !== source.trim();
   const status = result?.kind === 'svg'
     ? ['编译成功', 'informative']
@@ -171,7 +178,8 @@ export function LatexEditor({ open, onClose, toast }) {
               ) : (
                 <div className="editor-error">
                   <div className="editor-error-title">
-                    {result.kind === 'unavailable' ? 'TeX 引擎不可用' : '编译失败'}
+                    <span>{result.kind === 'unavailable' ? 'TeX 引擎不可用' : '编译失败'}</span>
+                    <OreButton color="secondary" onClick={copyError}>复制报错</OreButton>
                   </div>
                   <p>{result.reason || result.error || '未知错误'}</p>
                   {result.log && <pre className="figure-source figure-log">{result.log}</pre>}

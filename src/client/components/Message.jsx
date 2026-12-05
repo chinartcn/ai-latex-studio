@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { renderMessage } from '../api.js';
+import { parseMessage, renderSource } from '../api.js';
 import { renderKatex, renderMarkdown, streamingHtml } from '../markdown.js';
 import { OreButton, OreSpinner, OreTag } from './Ore.jsx';
 
@@ -11,9 +11,9 @@ function remember(map, key, value, limit = 120) {
   if (map.size > limit) map.delete(map.keys().next().value);
 }
 
-function copyText(text, toast) {
+function copyText(text, toast, okMessage = '已复制 LaTeX 源码') {
   navigator.clipboard?.writeText(text).then(
-    () => toast?.('已复制 LaTeX 源码'),
+    () => toast?.(okMessage),
     () => toast?.('复制失败，请手动选择'),
   );
 }
@@ -40,6 +40,7 @@ const STATUS = {
   katex: ['KaTeX · 公式', 'primary'],
   unavailable: ['源码 · 未安装 TeX', 'warning'],
   error: ['编译失败', 'notice'],
+  pending: ['编译中…', 'secondary'],
   text: ['文本', 'secondary'],
 };
 
@@ -56,6 +57,12 @@ function Figure({ block, recompile, toast }) {
         <div className="figure-actions">
           <OreButton variant="default" color="secondary" onClick={() => copyText(block.tex, toast)}>复制源码</OreButton>
           <OreButton variant="default" color="secondary" onClick={recompile}>重新编译</OreButton>
+          {(r.kind === 'error' || r.kind === 'unavailable') && (
+            <OreButton variant="default" color="secondary"
+                       onClick={() => copyText([r.error || r.reason, r.log].filter(Boolean).join('\n\n'), toast, '报错已复制')}>
+              复制报错
+            </OreButton>
+          )}
           {r.kind === 'svg' && (
             <OreButton variant="default" color="secondary" onClick={() => downloadSvg(r.svg, toast)}>下载 SVG</OreButton>
           )}
@@ -67,7 +74,9 @@ function Figure({ block, recompile, toast }) {
         </div>
       )}
       <div className="figure-canvas">
-        {r.kind === 'svg' ? (
+        {r.kind === 'pending' ? (
+          <div className="figure-pending"><OreSpinner /> 正在编译图形…</div>
+        ) : r.kind === 'svg' ? (
           <div dangerouslySetInnerHTML={{ __html: cleanSvg(r.svg) }} />
         ) : r.kind === 'katex' ? (
           <div dangerouslySetInnerHTML={{ __html: renderKatex(r.tex, true) }} />
@@ -99,19 +108,47 @@ export function MessageContent({ content, streaming = false, toast }) {
   const [blocks, setBlocks] = useState(() => cache.get(keyOf(content, false)) || null);
   const [force, setForce] = useState(0);
   const toastRef = useRef(toast);
+  const reqRef = useRef(0);
   toastRef.current = toast;
 
   const load = useCallback(async () => {
+    const req = ++reqRef.current;
     if (streaming) return;
     const key = keyOf(content, force > 0);
     if (force > 0) cache.delete(key); // 「重新编译」必须真打服务端，不能命中前端缓存
     const hit = cache.get(key);
     if (hit) { setBlocks(hit); return; }
     try {
-      const data = await renderMessage(content, force > 0);
-      remember(cache, key, data);
-      setBlocks(data);
+      // 第一步只解析，不编译图形：文字/公式立即显示
+      const initial = await parseMessage(content);
+      if (req !== reqRef.current) return;
+      setBlocks(initial);
+
+      const jobs = new Map();
+      initial.forEach((b, i) => {
+        if (b.render?.kind !== 'pending') return;
+        const list = jobs.get(b.tex) || [];
+        list.push(i);
+        jobs.set(b.tex, list);
+      });
+      if (!jobs.size) { remember(cache, key, initial); return; }
+
+      // 第二步并行编译图形；相同源码只编译一次
+      let current = initial;
+      await Promise.all([...jobs.entries()].map(async ([tex, indexes]) => {
+        let r;
+        try { r = await renderSource(tex, force > 0); }
+        catch (e) { r = { kind: 'error', error: e.message || '渲染失败', log: '' }; }
+        if (req !== reqRef.current) return;
+        current = current.map((b, i) => (indexes.includes(i) ? { ...b, render: r } : b));
+        setBlocks(current);
+      }));
+
+      if (req === reqRef.current && !current.some((b) => b.render?.kind === 'error')) {
+        remember(cache, key, current);
+      }
     } catch (e) {
+      if (req !== reqRef.current) return;
       setBlocks([{ type: 'text', text: String(content || '') }]);
       toastRef.current?.(e.message || '渲染失败，已显示源码');
     }
