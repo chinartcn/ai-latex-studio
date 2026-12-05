@@ -84,7 +84,8 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       '- list_ui：列出本会话所有交互组件的 id、状态与最近回调；修改或再次展示已有组件时，先 list_ui 拿到 id，再用 render_ui 传 widget_id；\n' +
       '- list_artifacts / inspect_artifact / reuse_artifact：列出当前对话所有带 id 的产物（后台任务、LaTeX、SVG、界面、提问），按 id 查看详情或再次调用；node_run 设 background=true 会返回 job_id，用 inspect_artifact 看进度；\n' +
       '- remember / recall：写入或检索长期记忆。remember 必须提供 title（简短标题）和 content；系统只自动提供记忆标题，需要正文时调用 recall。\n' +
-      '需要用户填写表单、点选或在页面里操作时，优先使用 render_ui，而不是让用户用文字回答。',
+      '需要用户填写表单、点选或在页面里操作时，优先使用 render_ui，而不是让用户用文字回答。\n' +
+      'workspace/skill/ 下预置了详细资料：skill/README.md 是总导览，skill/LaTeX/ 有语法、公式、TikZ、宏包与排错文档，skill/tools/ 下每个工具各有一份说明。不确定参数或需要复杂 LaTeX 写法时，用 fs_list / fs_read 按需查阅，不要整篇加载。',
     );
   }
   if (uiContext) {

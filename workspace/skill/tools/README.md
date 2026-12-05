@@ -1,0 +1,55 @@
+# 工具导览
+
+本项目内置 15 个工具，按用途分为四类。每个工具都有独立文档，写明用途、参数、返回与示例。
+
+## 数学与排版
+
+| 工具 | 一句话说明 | 文档 |
+| --- | --- | --- |
+| `math_eval` | 精确计算数学表达式 | [math_eval.md](math_eval.md) |
+| `latex_render` | 本地编译 LaTeX/TikZ 并显示 | [latex_render.md](latex_render.md) |
+| `math_plot` | 绘制一元函数图像 | [math_plot.md](math_plot.md) |
+
+## 交互与界面
+
+| 工具 | 一句话说明 | 文档 |
+| --- | --- | --- |
+| `ask_user` | 阻塞式提问，等用户回答后继续 | [ask_user.md](ask_user.md) |
+| `render_ui` | 渲染可交互界面（问卷/待办/自定义） | [render_ui.md](render_ui.md) |
+| `list_ui` | 列出本会话的交互组件 | [list_ui.md](list_ui.md) |
+
+## 文件与执行
+
+| 工具 | 一句话说明 | 文档 |
+| --- | --- | --- |
+| `fs_read` | 读取 workspace/ 内的文本文件 | [fs_read.md](fs_read.md) |
+| `fs_write` | 写入 workspace/ 内的文本文件 | [fs_write.md](fs_write.md) |
+| `fs_list` | 列出 workspace/ 目录 | [fs_list.md](fs_list.md) |
+| `node_run` | 运行 Node.js 代码（可后台） | [node_run.md](node_run.md) |
+
+## 产物与记忆
+
+| 工具 | 一句话说明 | 文档 |
+| --- | --- | --- |
+| `list_artifacts` | 列出所有带 id 的产物 | [list_artifacts.md](list_artifacts.md) |
+| `inspect_artifact` | 按 id 查看产物详情 | [inspect_artifact.md](inspect_artifact.md) |
+| `reuse_artifact` | 按 id 再次调用产物 | [reuse_artifact.md](reuse_artifact.md) |
+| `remember` | 写入长期记忆（必须带标题） | [remember.md](remember.md) |
+| `recall` | 检索长期记忆正文 | [recall.md](recall.md) |
+
+## id 约定
+
+| 前缀 | 来源 |
+| --- | --- |
+| `job_` | 后台任务 |
+| `math_` | `latex_render` / `math_plot` 的编译结果 |
+| `svg_` | 消息中的 SVG 代码块 |
+| `ask_` | `ask_user` 提问 |
+| 其他（如 `ui_`） | `render_ui` 创建的组件 |
+
+## 通用建议
+
+- 不确定参数时先读对应文档，不要臆造字段。
+- 长任务用 `node_run(background:true)`，再用 `inspect_artifact` 查进度。
+- 需要复用已有结果时先 `list_artifacts`，再 `inspect_artifact` / `reuse_artifact`。
+- 工具失败会返回错误文本；不要原样重复调用同一参数，先看清原因。

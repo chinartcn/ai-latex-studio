@@ -8,7 +8,9 @@ data/memories.json
 data/conversations/
 data/uploads/
 data/widgets/
-workspace/
+workspace/*
+!workspace/skill/
+!workspace/skill/**
 data/*.tmp
 cache/*.json
 cache/*.tmp

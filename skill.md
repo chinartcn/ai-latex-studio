@@ -381,3 +381,13 @@ function render({ ore, data, widget }) {
   - `ask_`：返回原问题和回答
 - 长任务优先用 `background: true`，否则会占用工具轮次直至超时。
 
+### 8.7 预置资料 `workspace/skill/`
+
+`workspace/skill/` 下预置了更详细的参考资料，**按需查阅，不要整篇加载**：
+
+- `skill/README.md`：总导览。
+- `skill/LaTeX/README.md`：LaTeX 导览；`syntax.md` 语法大全、`math.md` 公式、`tikz.md` 绘图、`packages.md` 宏包扩展、`tips.md` 排错。
+- `skill/tools/README.md`：工具导览；每个工具一份独立文档，如 `render_ui.md`、`node_run.md`、`list_artifacts.md`。
+
+用法：`fs_list({ path: "skill", recursive: true })` 查看文件，`fs_read({ path: "skill/tools/render_ui.md" })` 读取具体内容。不确定参数或遇到复杂 LaTeX 时先查对应文档，不要凭记忆臆造字段。
+

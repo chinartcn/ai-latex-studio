@@ -1,0 +1,25 @@
+# skill 导览
+
+这里存放随项目预置的参考资料，供 AI 在需要时用 `fs_list` / `fs_read` 查阅。不需要每次全部加载，按需读取即可。
+
+## 目录
+
+| 目录 | 内容 | 何时查阅 |
+| --- | --- | --- |
+| [LaTeX/](LaTeX/README.md) | LaTeX 语法、数学公式、TikZ/PGFPlots、宏包与排错技巧 | 需要写复杂公式、绘图、表格或完整文档时 |
+| [tools/](tools/README.md) | 每个内置工具的详细说明（参数、返回、示例、注意事项） | 不确定某个工具怎么用、参数含义或返回格式时 |
+
+## 使用方式
+
+- 先 `fs_list("skill", {recursive:true})` 看有哪些文件。
+- 再 `fs_read("skill/tools/render_ui.md")` 读取具体文档。
+- 这些文件是只读参考，不要改写；需要写内容时放到 `workspace/` 的其他位置。
+
+## 快速索引
+
+- 公式怎么排版更稳 → `LaTeX/math.md`
+- 画流程图 / 神经网络 / 函数图 → `LaTeX/tikz.md`
+- 编译失败、中文乱码、宏包缺失 → `LaTeX/tips.md`
+- 交互界面怎么做 → `tools/render_ui.md`
+- 长任务放后台 → `tools/node_run.md`
+- 产物 id 怎么查、怎么复用 → `tools/list_artifacts.md`

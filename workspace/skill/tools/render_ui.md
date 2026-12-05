@@ -1,0 +1,116 @@
+# render_ui
+
+在聊天页面里渲染一个可交互界面：模板问卷、待办，或自定义 HTML + JS。用户操作后通过回调交给 AI。
+
+## 参数
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `title` | string | 是 | 界面标题 |
+| `mode` | string | 是 | `blocking` 或 `nonblocking` |
+| `template` | string | 否 | `survey` / `todo` / `custom`，默认 `custom` |
+| `widget_id` | string | 否 | 已有组件 id（别名 `ui_id`），修改并重新渲染 |
+| `data` | object | 否 | 模板数据 |
+| `html` | string | 否 | custom 的 HTML 片段（放入 `#app`） |
+| `js` | string | 否 | custom 的 JS |
+| `file` | string | 否 | 从 workspace 加载：`.html`→html，`.js`→js，`.json`→`{title,html,js,data,template,mode}` |
+| `html_file` | string | 否 | 从 workspace 读取 HTML |
+| `js_file` | string | 否 | 从 workspace 读取 JS |
+
+`mode`：
+
+- `blocking`：本轮暂停等待用户操作（最长 10 分钟），拿到 `action`/`payload` 后继续。
+- `nonblocking`：界面常驻，用户操作作为回调在之后对话中送达。
+
+## 模板数据
+
+```json
+// survey
+{
+  "title": "满意度调查",
+  "description": "请选择",
+  "questions": [
+    {"label": "整体评价", "type": "rating", "max": 5},
+    {"label": "最满意的部分", "type": "single", "options": ["速度", "界面", "稳定性"]},
+    {"label": "还希望增加", "type": "multi", "options": ["导出", "主题", "快捷键"]},
+    {"label": "补充建议", "type": "text"}
+  ]
+}
+```
+
+```json
+// todo
+{
+  "title": "今日待办",
+  "description": "勾选完成项",
+  "items": [
+    {"text": "写完报告", "done": false},
+    {"text": "检查公式", "done": true}
+  ]
+}
+```
+
+## 自定义界面
+
+```json
+{
+  "title": "颜色选择",
+  "mode": "blocking",
+  "template": "custom",
+  "js": "function render({ore, data, widget}) {\n  ore.mount(ore.title('选一个颜色') + ore.button({label:'蓝色', action:'pick', payload:'blue'}) + ore.button({label:'绿色', action:'pick', payload:'green'}));\n  ore.on('pick', function (payload) { ore.emit('pick', payload); });\n}"
+}
+```
+
+JS 结构：
+
+```js
+function render({ ore, data, widget }) {
+  ore.mount(ore.title('标题') + ore.text('说明'));
+  ore.on('action_name', (payload) => { ore.emit('action_name', payload); });
+}
+```
+
+## 可用 ore API
+
+- 文本：`title(text, sub)`、`heading(text, level)`、`text(content)`、`muted(text)`、`label(text)`、`tag(text, variant)`、`list(items)`、`space(h)`、`divider()`
+- 表单：`button({label,action,payload,color,block})`、`input({name,type,placeholder,value})`、`textarea({name,placeholder,value})`、`checkbox({name,label,value,checked})`、`radio({name,label,value,checked})`、`rating({name,max,value})`、`select({name,options,value,placeholder})`
+- 布局：`row(html)`、`col(html)`、`card({title,desc,body,footer})`
+- 渲染：`mount(html)`、`append(html)`、`status(msg, kind)`
+- 交互：`on(action, fn)`、`emit(action, payload)`、`formValue(root, name, type)`
+- 配置：`config({keepOpen:true})`
+
+未知 API 会降级为空字符串并打印警告，不会中断渲染。
+
+## 示例：从文件加载
+
+先把文件写到 workspace：
+
+```json
+{"path": "ui/picker.html", "content": "<div id=\"app\"></div>"}
+```
+
+再渲染：
+
+```json
+{"title": "选择器", "mode": "blocking", "file": "ui/picker.html", "js_file": "ui/picker.js"}
+```
+
+## 返回
+
+- 非阻塞：`界面已展示给用户（widget_id=...，版本 N）。...用户操作会作为回调在之后送达。`
+- 阻塞且用户操作：`用户已在界面中操作：widget_id=...，action=...，payload=...。请根据结果继续。`
+- 阻塞超时：`等待用户操作超时（10 分钟），组件仍在页面中，之后的操作会作为回调送达。`
+- 修改不存在的组件：`未找到组件：...`
+
+## 自动折叠与保持展开
+
+- 用户操作后界面默认自动折叠。
+- 需要保持展开：JS 中 `ore.config({keepOpen:true})`，或设置 `window.ORE_KEEP_OPEN = true`。
+
+## 注意
+
+- 每次渲染返回 `widget_id`；修改已有界面时传 `widget_id`，会生成新版本。
+- 用 `list_ui` 查看本会话已有组件。
+- 文件只能读 workspace 内相对路径，大小上限 256KB。
+- `html` 中的 `<script>` 会延迟到运行环境之后执行；更推荐把逻辑写在 `js` 里。
+- 不要依赖未列出的组件名；只用上面的 API。
