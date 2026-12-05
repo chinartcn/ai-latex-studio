@@ -20,6 +20,8 @@
 - 公式怎么排版更稳 → `LaTeX/math.md`
 - 画流程图 / 神经网络 / 函数图 → `LaTeX/tikz.md`
 - 编译失败、中文乱码、宏包缺失 → `LaTeX/tips.md`
+- 符号化简 / 求导 / 积分 / 解方程 → `tools/math_symbolic.md`
+- 普通数值计算 → `tools/math_eval.md`
 - 交互界面怎么做 → `tools/render_ui.md`
 - 长任务放后台 → `tools/node_run.md`
 - 产物 id 怎么查、怎么复用 → `tools/list_artifacts.md`

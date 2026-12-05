@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { renderLatex } from './render.js';
 import { evaluateProgram, formatNumber } from './math.js';
+import { symbolicCompute } from './symbolic.js';
 
 export const TOOL_DEFS = [
   {
@@ -139,7 +140,7 @@ export const TOOL_DEFS = [
     function: {
       name: 'math_eval',
       description: '使用 mathjs 计算数学表达式，支持变量、常量、常见函数（sin/cos/tan/tanh/sqrt/ln/log/exp/sigmoid 等）、幂 ^、取模 %、阶乘 !、隐式乘法（2pi、3x）。' +
-        '支持用分号或换行分隔多条语句和赋值，例如 "t=1; z=0; sigma=1/(1+exp(-z)); dLdz=sigma-t"，后面的语句可使用前面的变量；返回每条赋值的结果。',
+        '支持用分号或换行分隔多条语句和赋值，例如 "t=1; z=0; sigma=1/(1+exp(-z)); dLdz=sigma-t"，后面的语句可使用前面的变量；返回每条赋值的结果。普通数值计算优先使用本工具；符号运算请用 math_symbolic。',
       parameters: {
         type: 'object',
         properties: {
@@ -150,6 +151,31 @@ export const TOOL_DEFS = [
           },
         },
         required: ['expression'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'math_symbolic',
+      description: '符号计算（nerdamer）：化简、展开、因式分解、解方程、求导、积分、定积分、极限、代入，结果会自动渲染成 LaTeX 图。仅用于符号运算；纯数值计算请用 math_eval。',
+      parameters: {
+        type: 'object',
+        properties: {
+          operation: {
+            type: 'string',
+            enum: ['simplify', 'expand', 'factor', 'solve', 'diff', 'integrate', 'defint', 'limit', 'substitute'],
+            description: '运算类型：simplify 化简 / expand 展开 / factor 因式分解 / solve 解方程 / diff 求导 / integrate 不定积分 / defint 定积分 / limit 极限 / substitute 代入',
+          },
+          expression: { type: 'string', description: '符号表达式或方程，例如 (x^2-1)/(x-1)、x^2-5*x+6=0、sin(x)/x' },
+          variable: { type: 'string', description: '自变量或求解变量，默认 x' },
+          order: { type: 'number', description: '仅 diff：求导阶数，默认 1，最大 10' },
+          lower: { type: 'string', description: '仅 defint：积分下限，可写 0、pi、-inf' },
+          upper: { type: 'string', description: '仅 defint：积分上限，可写 1、pi、inf' },
+          at: { type: 'string', description: '仅 limit：趋近点，可写 0、pi、inf' },
+          substitutions: { type: 'object', description: '仅 substitute：代入表，例如 {"x":2,"y":"a+1"}' },
+        },
+        required: ['operation', 'expression'],
       },
     },
   },
@@ -330,6 +356,27 @@ function publishMath(ctx, { tex, title, svg }) {
   ctx?.mathItems?.push(item);
   ctx?.send?.({ type: 'math', math: item });
   return item;
+}
+
+async function execMathSymbolic(args, ctx) {
+  let res;
+  try {
+    res = symbolicCompute(args);
+  } catch (e) {
+    return `符号计算失败：${e?.message || e}`;
+  }
+  const displayTex = `\\[${res.tex}\\]`;
+  const rendered = await renderLatex(displayTex);
+  let suffix = '';
+  if (rendered.kind === 'svg') {
+    const item = publishMath(ctx, { tex: displayTex, title: `符号计算 · ${res.label}`, svg: rendered.svg });
+    suffix = `\n已显示在对话中（math_id=${item.id}）。不要重复渲染。`;
+  } else if (rendered.kind === 'unavailable') {
+    suffix = '\n本地 TeX 引擎不可用，可直接使用上面的 LaTeX。';
+  } else {
+    suffix = '\nLaTeX 渲染失败，可直接使用上面的 LaTeX。';
+  }
+  return `${res.label}结果：${res.result}\nLaTeX：${res.tex}${res.note ? `\n说明：${res.note}` : ''}${suffix}`;
 }
 
 async function execLatexRender(args, ctx) {
@@ -566,6 +613,9 @@ export async function executeTool(name, args, ctx = {}) {
       } catch (e) {
         return `计算失败：${e?.message || e}`;
       }
+    }
+    if (name === 'math_symbolic') {
+      return await execMathSymbolic(args, ctx);
     }
     if (name === 'latex_render') {
       return await execLatexRender(args, ctx);

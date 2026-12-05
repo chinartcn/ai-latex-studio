@@ -1,12 +1,13 @@
 # 工具导览
 
-本项目内置 15 个工具，按用途分为四类。每个工具都有独立文档，写明用途、参数、返回与示例。
+本项目内置 16 个工具，按用途分为四类。每个工具都有独立文档，写明用途、参数、返回与示例。
 
 ## 数学与排版
 
 | 工具 | 一句话说明 | 文档 |
 | --- | --- | --- |
-| `math_eval` | 精确计算数学表达式 | [math_eval.md](math_eval.md) |
+| `math_eval` | 普通数值计算（mathjs） | [math_eval.md](math_eval.md) |
+| `math_symbolic` | 符号运算：化简/求导/积分/解方程（nerdamer） | [math_symbolic.md](math_symbolic.md) |
 | `latex_render` | 本地编译 LaTeX/TikZ 并显示 | [latex_render.md](latex_render.md) |
 | `math_plot` | 绘制一元函数图像 | [math_plot.md](math_plot.md) |
 
@@ -42,7 +43,7 @@
 | 前缀 | 来源 |
 | --- | --- |
 | `job_` | 后台任务 |
-| `math_` | `latex_render` / `math_plot` 的编译结果 |
+| `math_` | `latex_render` / `math_plot` / `math_symbolic` 的编译结果 |
 | `svg_` | 消息中的 SVG 代码块 |
 | `ask_` | `ask_user` 提问 |
 | 其他（如 `ui_`） | `render_ui` 创建的组件 |

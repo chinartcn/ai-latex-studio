@@ -75,7 +75,8 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       '- ask_user：需要用户补充信息或确认时提问。这是阻塞式提问：用户回答后本轮会继续，把答案作为工具结果返回给你，不要重复提问；\n' +
       '- node_run：编写并运行 Node.js 代码；读写文件被 Node 权限模型限制在 workspace/ 目录内；background=true 可在后台运行并返回 job_id；\n' +
       '- fs_read / fs_write / fs_list：读取、写入、列出 workspace/ 内的文件（路径一律为 workspace/ 内的相对路径）；\n' +
-      '- math_eval：基于 mathjs 计算数学表达式（支持变量、函数、隐式乘法、幂、取模、阶乘；可用分号或换行分隔多条语句和赋值，如 `t=1; sigma=1/(1+exp(-t))`），用于精确核算；\n' +
+      '- math_eval：基于 mathjs 计算数学表达式（支持变量、函数、隐式乘法、幂、取模、阶乘；可用分号或换行分隔多条语句和赋值，如 `t=1; sigma=1/(1+exp(-t))`），用于普通数值计算与精确核算；\n' +
+      '- math_symbolic：基于 nerdamer 做符号运算（化简、展开、因式分解、解方程、求导、积分、定积分、极限、代入），结果自动渲染成 LaTeX 图；只有需要符号推导时才用，纯数值计算仍用 math_eval；\n' +
       '- latex_render：本地编译 LaTeX（公式、TikZ、表格或完整文档）并把结果图直接显示在对话里；\n' +
       '- math_plot：本地用 pgfplots 绘制一元函数图像并显示在对话里；\n' +
       '- render_ui：在聊天页面渲染可交互界面。template 可选 survey（问卷）/ todo（待办）/ custom（自定义 html+js）；' +
