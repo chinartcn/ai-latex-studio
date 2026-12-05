@@ -206,7 +206,7 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 .sidebar-foot code { color: var(--ui-blue); }
 
 .chat { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.messages { flex: 1; overflow-y: auto; padding: 24px 0 8px; scroll-behavior: smooth; }
+.messages { flex: 1; overflow-y: auto; padding: 24px 0 8px; }
 
 /* ------------------------------ 消息 ------------------------------ */
 .msg-row { display: flex; gap: 12px; padding: 0 28px; margin-bottom: 22px; }
@@ -228,6 +228,20 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 .msg-row.user .msg-meta { color: #dce8ff; justify-content: flex-end; }
 .msg-time { opacity: .75; }
 .msg-content { line-height: 1.75; word-break: break-word; }
+.msg-body.is-collapsed { overflow: hidden; position: relative; }
+.msg-body.is-collapsed::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2.6em;
+  background: linear-gradient(transparent, var(--ui-panel)); pointer-events: none;
+}
+.msg-row.user .msg-body.is-collapsed::after { background: linear-gradient(transparent, var(--ui-blue)); }
+:root[data-theme="dark"] .msg-row.user .msg-body.is-collapsed::after {
+  background: linear-gradient(transparent, #23509e);
+}
+.collapse-toggle {
+  margin-top: 8px; padding: 2px 0; background: none; border: none; cursor: pointer;
+  color: var(--ui-accent); font-size: 12.5px; font-family: inherit;
+}
+.msg-row.user .collapse-toggle { color: #eaf1ff; }
 .msg-content .plain { white-space: pre-wrap; }
 .msg-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .msg-attachment {

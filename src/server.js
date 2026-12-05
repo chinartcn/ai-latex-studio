@@ -195,6 +195,11 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   const send = (obj) => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch { /* client gone */ } };
   send({ type: 'start', user: userMsg });
 
+  // 长时间等待工具（尤其是阻塞式 UI）时保持连接，避免代理按空闲超时断开
+  const heartbeat = setInterval(() => {
+    try { res.write(': ping\n\n'); } catch { /* client gone */ }
+  }, 15000);
+
   // 客户端断开时取消正在等待的阻塞式 UI，避免挂起到超时
   const abort = new AbortController();
   res.on('close', () => { if (!res.writableEnded) abort.abort(); });
@@ -278,6 +283,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
     }
     send({ type: 'error', error: e?.message || String(e) });
   } finally {
+    clearInterval(heartbeat);
     try { res.end(); } catch { /* ignore */ }
   }
 }));

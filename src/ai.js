@@ -143,106 +143,136 @@ export async function chat({ messages, onDelta, onReasoning, onToolCalls, tools,
     payload.tool_choice = 'auto';
   }
 
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${s.OPENAI_API_KEY}`,
-      Accept: stream ? 'text/event-stream' : 'application/json',
-      // 避免上游/代理对 SSE 做 gzip 缓冲
-      'Accept-Encoding': 'identity',
-    },
-    body: JSON.stringify(payload),
-    signal: signal ?? AbortSignal.timeout(180000),
-  });
-  if (!resp.ok) throw new Error(await readError(resp));
+  // 空闲超时：上游持续有数据就不中断，只有长时间没有任何新数据才终止。
+  // 固定的总超时会在长回答 / 思考模型正常生成时被误杀。
+  const idleMs = Math.max(30000, Number(s.AI_IDLE_TIMEOUT_MS) || 180000);
+  const controller = new AbortController();
+  let idleTimer = null;
+  const touch = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      controller.abort(new Error(`AI 响应超时：超过 ${Math.round(idleMs / 1000)} 秒没有收到新数据`));
+    }, idleMs);
+  };
+  const onExternalAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) onExternalAbort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  touch();
 
-  if (!stream) {
-    const data = await resp.json();
-    const msg = data?.choices?.[0]?.message;
-    if (msg?.tool_calls?.length && typeof onToolCalls === 'function') onToolCalls(msg.tool_calls);
-    const text = msg?.content;
-    if (typeof text !== 'string') {
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${s.OPENAI_API_KEY}`,
+        Accept: stream ? 'text/event-stream' : 'application/json',
+        // 避免上游/代理对 SSE 做 gzip 缓冲
+        'Accept-Encoding': 'identity',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (!resp.ok) throw new Error(await readError(resp));
+
+    if (!stream) {
+      const data = await resp.json();
+      const msg = data?.choices?.[0]?.message;
+      if (msg?.tool_calls?.length && typeof onToolCalls === 'function') onToolCalls(msg.tool_calls);
+      const text = msg?.content;
+      if (typeof text !== 'string') {
+        if (msg?.tool_calls?.length) return '';
+        throw new Error('上游响应缺少 choices[0].message.content');
+      }
+      return text;
+    }
+
+    // 有的网关忽略 stream:true 直接返回 JSON；退化为一次性内容，至少不丢答案
+    const contentType = resp.headers.get('content-type') || '';
+    if (/application\/json/i.test(contentType)) {
+      const text = await resp.text();
+      let data;
+      try { data = JSON.parse(text); } catch { /* ignore */ }
+      const msg = data?.choices?.[0]?.message;
+      if (msg?.tool_calls?.length && typeof onToolCalls === 'function') onToolCalls(msg.tool_calls);
+      const content = msg?.content;
+      if (typeof content === 'string') {
+        if (content) onDelta(content);
+        return content;
+      }
       if (msg?.tool_calls?.length) return '';
-      throw new Error('上游响应缺少 choices[0].message.content');
+      throw new Error(`上游返回 JSON 而不是 SSE：${text.slice(0, 300)}`);
     }
-    return text;
-  }
 
-  // 有的网关忽略 stream:true 直接返回 JSON；退化为一次性内容，至少不丢答案
-  const contentType = resp.headers.get('content-type') || '';
-  if (/application\/json/i.test(contentType)) {
-    const text = await resp.text();
-    let data;
-    try { data = JSON.parse(text); } catch { /* ignore */ }
-    const msg = data?.choices?.[0]?.message;
-    if (msg?.tool_calls?.length && typeof onToolCalls === 'function') onToolCalls(msg.tool_calls);
-    const content = msg?.content;
-    if (typeof content === 'string') {
-      if (content) onDelta(content);
-      return content;
-    }
-    if (msg?.tool_calls?.length) return '';
-    throw new Error(`上游返回 JSON 而不是 SSE：${text.slice(0, 300)}`);
-  }
+    if (!resp.body) throw new Error('上游未返回流式响应体');
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let full = '';
+    const toolCalls = [];
 
-  if (!resp.body) throw new Error('上游未返回流式响应体');
-  const reader = resp.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let full = '';
-  const toolCalls = [];
-
-  const handleEvent = (raw) => {
-    const lines = raw.split(/\r?\n/);
-    for (const line of lines) {
-      if (!line.startsWith('data:')) continue;
-      const data = line.slice(5).trim();
-      if (!data || data === '[DONE]') continue;
-      let j;
-      try { j = JSON.parse(data); } catch { continue; }
-      // 思考型模型（如 spark-x2.5）会先输出 reasoning_content；透传给前端显示
-      const reasoning = j?.choices?.[0]?.delta?.reasoning_content;
-      if (typeof reasoning === 'string' && reasoning && typeof onReasoning === 'function') {
-        onReasoning(reasoning);
-      }
-      // 兼容 content 为字符串或数组（多模态响应）
-      let delta = j?.choices?.[0]?.delta?.content;
-      if (Array.isArray(delta)) delta = delta.map((d) => d?.text ?? '').join('');
-      if (typeof delta === 'string' && delta) {
-        full += delta;
-        onDelta(delta);
-      }
-      const tc = j?.choices?.[0]?.delta?.tool_calls;
-      if (Array.isArray(tc)) {
-        for (const part of tc) {
-          const idx = Number.isInteger(part?.index) ? part.index : toolCalls.length;
-          if (!toolCalls[idx]) toolCalls[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } };
-          const cur = toolCalls[idx];
-          if (part?.id) cur.id = part.id;
-          if (part?.function?.name) cur.function.name += part.function.name;
-          if (part?.function?.arguments) cur.function.arguments += part.function.arguments;
+    const handleEvent = (raw) => {
+      const lines = raw.split(/\r?\n/);
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === '[DONE]') continue;
+        let j;
+        try { j = JSON.parse(data); } catch { continue; }
+        // 思考型模型（如 spark-x2.5）会先输出 reasoning_content；透传给前端显示
+        const reasoning = j?.choices?.[0]?.delta?.reasoning_content;
+        if (typeof reasoning === 'string' && reasoning && typeof onReasoning === 'function') {
+          onReasoning(reasoning);
+        }
+        // 兼容 content 为字符串或数组（多模态响应）
+        let delta = j?.choices?.[0]?.delta?.content;
+        if (Array.isArray(delta)) delta = delta.map((d) => d?.text ?? '').join('');
+        if (typeof delta === 'string' && delta) {
+          full += delta;
+          onDelta(delta);
+        }
+        const tc = j?.choices?.[0]?.delta?.tool_calls;
+        if (Array.isArray(tc)) {
+          for (const part of tc) {
+            const idx = Number.isInteger(part?.index) ? part.index : toolCalls.length;
+            if (!toolCalls[idx]) toolCalls[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } };
+            const cur = toolCalls[idx];
+            if (part?.id) cur.id = part.id;
+            if (part?.function?.name) cur.function.name += part.function.name;
+            if (part?.function?.arguments) cur.function.arguments += part.function.arguments;
+          }
         }
       }
-    }
-  };
+    };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    // SSE 事件分隔符可能是 \n\n、\r\n\r\n 或 \r\r；
-    // 只按 \n\n 切会把整个响应憋到结束才一次性显示。
-    let m;
-    while ((m = /\r\n\r\n|\n\n|\r\r/.exec(buffer)) !== null) {
-      const chunk = buffer.slice(0, m.index);
-      buffer = buffer.slice(m.index + m[0].length);
-      handleEvent(chunk);
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      touch();
+      buffer += decoder.decode(value, { stream: true });
+      // SSE 事件分隔符可能是 \n\n、\r\n\r\n 或 \r\r；
+      // 只按 \n\n 切会把整个响应憋到结束才一次性显示。
+      let m;
+      while ((m = /\r\n\r\n|\n\n|\r\r/.exec(buffer)) !== null) {
+        const chunk = buffer.slice(0, m.index);
+        buffer = buffer.slice(m.index + m[0].length);
+        handleEvent(chunk);
+      }
     }
+    buffer += decoder.decode();
+    if (buffer.trim()) handleEvent(buffer.replace(/\r/g, ''));
+    const calls = toolCalls.filter(Boolean);
+    if (calls.length && typeof onToolCalls === 'function') onToolCalls(calls);
+    return full;
+  } catch (e) {
+    if (controller.signal.aborted && !signal?.aborted) {
+      const reason = controller.signal.reason;
+      throw reason instanceof Error ? reason : new Error('AI 响应超时，请重试');
+    }
+    throw e;
+  } finally {
+    clearTimeout(idleTimer);
+    signal?.removeEventListener?.('abort', onExternalAbort);
   }
-  buffer += decoder.decode();
-  if (buffer.trim()) handleEvent(buffer.replace(/\r/g, ''));
-  const calls = toolCalls.filter(Boolean);
-  if (calls.length && typeof onToolCalls === 'function') onToolCalls(calls);
-  return full;
 }

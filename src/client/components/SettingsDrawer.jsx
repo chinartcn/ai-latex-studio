@@ -4,7 +4,7 @@ import { OreButton, OreDivider, OreSwitch } from './Ore.jsx';
 
 const EMPTY = {
   baseURL: '', model: '', temperature: 0.3, extraSystemPrompt: '',
-  injectSkill: true, stream: true, hasApiKey: false,
+  injectSkill: true, stream: true, hasApiKey: false, collapseLines: 6,
 };
 
 export function SettingsDrawer({ open, onClose, onSaved, toast }) {
@@ -32,6 +32,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
         EXTRA_SYSTEM_PROMPT: form.extraSystemPrompt,
         INJECT_SKILL: form.injectSkill,
         STREAM: form.stream,
+        INPUT_COLLAPSE_LINES: form.collapseLines,
       };
       if (apiKey.trim()) patch.OPENAI_API_KEY = apiKey.trim();
       const next = await putSettings(patch);
@@ -101,6 +102,13 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
             <span>附加 System Prompt</span>
             <textarea rows="3" value={form.extraSystemPrompt || ''} onChange={set('extraSystemPrompt')}
                       placeholder="例如：始终使用中文回答，图内标签用英文" />
+          </label>
+
+          <label className="field">
+            <span>长消息折叠行数</span>
+            <input type="number" min="0" max="50" step="1" value={form.collapseLines ?? 6}
+                   onChange={(e) => setForm((f) => ({ ...f, collapseLines: e.target.value }))} />
+            <small>你发送的消息超过该行数时默认折叠，可点击「展开」查看；0 表示不折叠</small>
           </label>
 
           <OreDivider />

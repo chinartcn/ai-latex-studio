@@ -58,6 +58,8 @@ const DEFAULTS = {
   RENDER_THROTTLE_MS: '350',
   INJECT_SKILL: 'true',
   ENABLE_TOOLS: 'true',
+  AI_IDLE_TIMEOUT_MS: '180000',
+  INPUT_COLLAPSE_LINES: '6',
 };
 
 export function env(key, fallback) {
@@ -78,7 +80,7 @@ let overrides = loadOverrides();
 
 const SETTING_KEYS = [
   'OPENAI_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENAI_TEMPERATURE',
-  'INJECT_SKILL', 'EXTRA_SYSTEM_PROMPT', 'STREAM',
+  'INJECT_SKILL', 'EXTRA_SYSTEM_PROMPT', 'STREAM', 'INPUT_COLLAPSE_LINES',
 ];
 
 export function getSettings() {
@@ -94,6 +96,8 @@ export function getSettings() {
   s.TEX_MAX_SOURCE = Number(env('TEX_MAX_SOURCE')) || 20000;
   s.RENDER_THROTTLE_MS = Number(env('RENDER_THROTTLE_MS')) || 350;
   s.ENABLE_TOOLS = env('ENABLE_TOOLS') !== 'false';
+  s.AI_IDLE_TIMEOUT_MS = Math.max(30000, Number(env('AI_IDLE_TIMEOUT_MS')) || 180000);
+  s.INPUT_COLLAPSE_LINES = Math.max(0, Math.min(50, Number(env('INPUT_COLLAPSE_LINES')) || 0));
   s.OPENAI_TEMPERATURE = Number(s.OPENAI_TEMPERATURE);
   return s;
 }
@@ -109,6 +113,7 @@ export function publicSettings() {
     extraSystemPrompt: s.EXTRA_SYSTEM_PROMPT || '',
     hasApiKey: Boolean(s.OPENAI_API_KEY && s.OPENAI_API_KEY !== 'sk-your-key-here'),
     renderThrottleMs: s.RENDER_THROTTLE_MS,
+    collapseLines: s.INPUT_COLLAPSE_LINES,
   };
 }
 

@@ -16,6 +16,16 @@ const require = createRequire(import.meta.url);
 const BLOCK_RE = /```([ \t]*)([a-zA-Z0-9_+-]*)[ \t]*\r?\n([\s\S]*?)```|(`+)([^\n]*?)\4|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)/g;
 const LATEX_LANGS = new Set(['latex', 'tex', 'tikz', 'neuralnetwork', 'nn']);
 
+/** 判断围栏内容是否真的是一个 SVG 文档（允许 XML 声明、注释、DOCTYPE 在根元素之前） */
+export function isSvgDocument(src) {
+  const s = String(src || '')
+    .replace(/<\?xml[\s\S]*?\?>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<!DOCTYPE[\s\S]*?>/gi, '')
+    .trim();
+  return /^<svg[\s>]/i.test(s);
+}
+
 export function parseBlocks(content) {
   const text = String(content ?? '');
   const blocks = [];
@@ -31,7 +41,18 @@ export function parseBlocks(content) {
       if (LATEX_LANGS.has(lang)) {
         blocks.push({ type: 'latex', tex: m[3].trim(), lang });
       } else if (lang === 'svg') {
-        blocks.push({ type: 'svg', svg: m[3].trim(), lang });
+        const svg = m[3].trim();
+        // 模型有时会把 HTML/CSS 片段写成 ```svg；这里明确识别并降级为源码，避免出现破图
+        if (isSvgDocument(svg)) {
+          blocks.push({ type: 'svg', svg, lang });
+        } else {
+          blocks.push({
+            type: 'svg-error',
+            svg,
+            lang,
+            reason: '这段内容不是有效的 SVG：缺少 <svg ...> 根元素，可能是 HTML/CSS 片段。',
+          });
+        }
       } else {
         blocks.push({ type: 'code', code: m[3].replace(/\n$/, ''), lang: m[2] || '' });
       }

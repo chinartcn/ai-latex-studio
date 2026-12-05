@@ -37,6 +37,8 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const abortRef = useRef(null);
   const endRef = useRef(null);
+  const messagesRef = useRef(null);
+  const stickToBottom = useRef(true);
   const fileRef = useRef(null);
   const booted = useRef(false);
 
@@ -107,6 +109,7 @@ export default function App() {
     const conv = await getConversation(id);
     setCurrentId(id);
     setMessages(conv.messages || []);
+    stickToBottom.current = true;
     setSidebarOpen(false);
   }, []);
 
@@ -125,8 +128,16 @@ export default function App() {
   }, []); // 仅挂载时
 
   useEffect(() => {
+    // 用户手动向上翻看历史时不要强制拉回底部，否则生成过程中会被反复拽下去
+    if (!stickToBottom.current) return;
     endRef.current?.scrollIntoView({ behavior: streaming ? 'auto' : 'smooth', block: 'end' });
   }, [messages, streaming]);
+
+  const onMessagesScroll = useCallback(() => {
+    const el = messagesRef.current;
+    if (!el) return;
+    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  }, []);
 
   const newChat = async () => {
     const c = await createConversation();
@@ -134,6 +145,7 @@ export default function App() {
     setCurrentId(c.id);
     setMessages([]);
     setHint('');
+    stickToBottom.current = true;
     setSidebarOpen(false);
   };
 
@@ -306,7 +318,7 @@ export default function App() {
         </aside>
 
         <main className="chat">
-          <div className="messages">
+          <div className="messages" ref={messagesRef} onScroll={onMessagesScroll}>
             {messages.length === 0 ? (
               <div className="welcome">
                 <div className="welcome-icon">∑</div>
@@ -328,7 +340,8 @@ export default function App() {
                   <MessageRow key={m.id} message={item} model={settings.model}
                               streaming={Boolean(m.streaming)} toast={toast}
                               onAskAnswer={(text) => send(text)}
-                              onUiCallback={onUiCallback} theme={theme} />
+                              onUiCallback={onUiCallback} theme={theme}
+                              collapseLines={settings.collapseLines} />
                 );
               })
             )}

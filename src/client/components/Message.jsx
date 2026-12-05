@@ -181,6 +181,25 @@ function SvgBlock({ block, toast }) {
   );
 }
 
+function SvgErrorBlock({ block, toast }) {
+  return (
+    <div className="figure">
+      <div className="figure-head">
+        <div className="figure-title">
+          <OreTag variant="warning" outlined>SVG</OreTag>
+          <span className="figure-status status-error">无法渲染</span>
+        </div>
+        <div className="figure-actions">
+          <OreButton variant="default" color="secondary"
+                     onClick={() => copyText(block.svg, toast, 'SVG 源码已复制')}>复制源码</OreButton>
+        </div>
+      </div>
+      <div className="figure-note figure-error">{block.reason || '这不是有效的 SVG'}</div>
+      <pre className="figure-source">{block.svg}</pre>
+    </div>
+  );
+}
+
 function BlockView({ block, recompile, toast }) {
   switch (block.type) {
     case 'text':
@@ -191,6 +210,8 @@ function BlockView({ block, recompile, toast }) {
       return <div className="math" dangerouslySetInnerHTML={{ __html: renderKatex(block.tex, block.display) }} />;
     case 'svg':
       return <SvgBlock block={block} toast={toast} />;
+    case 'svg-error':
+      return <SvgErrorBlock block={block} toast={toast} />;
     case 'latex':
       return <Figure block={block} recompile={recompile} toast={toast} />;
     default:
@@ -409,8 +430,34 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
   );
 }
 
-export function MessageRow({ message, model, streaming = false, toast, onAskAnswer, onUiCallback, theme = 'dark' }) {
+export function MessageRow({ message, model, streaming = false, toast, onAskAnswer, onUiCallback, theme = 'dark', collapseLines = 0 }) {
   const isUser = message.role === 'user';
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const [limitPx, setLimitPx] = useState(null);
+  const bodyRef = useRef(null);
+  const lines = Math.max(0, Number(collapseLines) || 0);
+  const collapsible = isUser && lines > 0 && !streaming && !message.ask;
+
+  useEffect(() => {
+    if (!collapsible) { setOverflowing(false); return undefined; }
+    const el = bodyRef.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const lh = parseFloat(getComputedStyle(el).lineHeight) || 24;
+      const limit = Math.round(lh * lines);
+      setLimitPx(limit);
+      setOverflowing(el.scrollHeight > limit + 8);
+    };
+    measure();
+    // 消息内容是异步排版出来的，插入块后需要重新测量
+    const mo = new MutationObserver(() => requestAnimationFrame(measure));
+    mo.observe(el, { childList: true, subtree: true, characterData: true });
+    window.addEventListener('resize', measure);
+    return () => { mo.disconnect(); window.removeEventListener('resize', measure); };
+  }, [collapsible, lines]);
+
+  const collapsed = collapsible && overflowing && !expanded;
   const time = (() => {
     try { return new Date(message.createdAt || Date.now()).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
     catch { return ''; }
@@ -423,10 +470,19 @@ export function MessageRow({ message, model, streaming = false, toast, onAskAnsw
           <span>{isUser ? '你' : `AI · ${model || ''}`}</span>
           <span className="msg-time">{time}</span>
         </div>
-        <MessageContent content={message.content || ''} reasoning={message.reasoning || ''}
-                        attachments={message.attachments || []} ask={message.ask}
-                        onAnswer={onAskAnswer} streaming={streaming} toast={toast}
-                        ui={message.ui || []} onUiCallback={onUiCallback} theme={theme} />
+        <div ref={bodyRef}
+             className={`msg-body${collapsed ? ' is-collapsed' : ''}`}
+             style={collapsed ? { maxHeight: limitPx ? `${limitPx}px` : `calc(${lines} * 1.75em)` } : undefined}>
+          <MessageContent content={message.content || ''} reasoning={message.reasoning || ''}
+                          attachments={message.attachments || []} ask={message.ask}
+                          onAnswer={onAskAnswer} streaming={streaming} toast={toast}
+                          ui={message.ui || []} onUiCallback={onUiCallback} theme={theme} />
+        </div>
+        {collapsible && overflowing && (
+          <button className="collapse-toggle" onClick={() => setExpanded((v) => !v)}>
+            {expanded ? '收起' : '展开全部'}
+          </button>
+        )}
       </div>
     </div>
   );
