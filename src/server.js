@@ -6,6 +6,8 @@ import * as store from './store.js';
 import * as memory from './memory.js';
 import { chat, buildMessages } from './ai.js';
 import { TOOL_DEFS, executeTool } from './tools.js';
+import * as workspace from './workspace.js';
+import * as widgets from './widgets.js';
 import { renderMessage, renderLatex, detectToolchain } from './render.js';
 
 const app = express();
@@ -14,6 +16,25 @@ app.use(express.json({ limit: '30mb' }));
 
 store.ensureDirs();
 fs.mkdirSync(PATHS.uploads, { recursive: true });
+workspace.ensureWorkspace();
+widgets.ensureWidgetsDir();
+
+/* 正在等待用户操作的阻塞式 UI：widgetId -> { resolve } */
+const pendingUi = new Map();
+function waitForUi(widgetId, { timeoutMs = 600000, signal } = {}) {
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onAbort);
+      pendingUi.delete(widgetId);
+      resolve(value);
+    };
+    const onAbort = () => finish({ aborted: true });
+    const timer = setTimeout(() => finish({ timeout: true }), timeoutMs);
+    pendingUi.set(widgetId, { resolve: finish });
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
+}
 
 // 前端由 Vite 构建到 dist/：React + Showdown + KaTeX + oreui-web 全部打包进产物
 const distReady = fs.existsSync(path.join(PATHS.dist, 'index.html'));
@@ -65,6 +86,28 @@ app.post('/api/memories', (req, res) => {
   res.status(201).json(m);
 });
 app.delete('/api/memories/:id', (req, res) => res.json({ ok: memory.deleteMemory(req.params.id) }));
+
+/* ----------------------------- 页面 UI ----------------------------- */
+app.get('/api/widgets/:id', (req, res) => {
+  const w = widgets.getWidget(req.params.id);
+  if (!w) return res.status(404).json({ error: '组件不存在' });
+  res.json(widgets.publicWidget(w));
+});
+
+app.post('/api/ui/callback', (req, res) => {
+  const widgetId = String(req.body?.widgetId || '');
+  const action = String(req.body?.action || '');
+  const payload = req.body?.payload ?? null;
+  if (!widgets.getWidget(widgetId)) return res.status(404).json({ error: '组件不存在' });
+  // 阻塞式组件正在等待：直接唤醒本轮对话，不再重复记入待交付队列
+  const pending = pendingUi.get(widgetId);
+  if (pending) {
+    pending.resolve({ action, payload });
+    return res.json({ ok: true });
+  }
+  const saved = widgets.addCallback(widgetId, action, payload);
+  res.json({ ok: true, widget: widgets.publicWidget(saved.widget) });
+});
 
 /* ----------------------------- 会话 ----------------------------- */
 app.get('/api/conversations', (req, res) => res.json(store.listConversations()));
@@ -123,7 +166,14 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   if (!text && !attachments.length) return res.status(400).json({ error: '消息不能为空' });
   const history = c.messages.map(({ role, content, attachments: att }) => ({ role, content, attachments: att }));
   const userMsg = store.appendMessage(c.id, 'user', text, attachments.length ? { attachments } : {});
-  const messages = buildMessages(history, text, s.EXTRA_SYSTEM_PROMPT, attachments);
+  // 上一轮非阻塞 UI 的回调，以及本会话已有组件，注入给模型
+  const uiContext = {
+    callbacks: widgets.takePendingCallbacks(c.id),
+    widgets: widgets.listWidgets(c.id).map((w) => ({
+      id: w.id, title: w.title, template: w.template, mode: w.mode, status: w.status,
+    })),
+  };
+  const messages = buildMessages(history, text, s.EXTRA_SYSTEM_PROMPT, attachments, uiContext);
 
   if (!useStream) {
     const content = await chat({ messages });
@@ -141,8 +191,22 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
 
   let full = '';
   let reasoning = '';
+  const uiWidgets = [];
   const send = (obj) => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch { /* client gone */ } };
   send({ type: 'start', user: userMsg });
+
+  // 客户端断开时取消正在等待的阻塞式 UI，避免挂起到超时
+  const abort = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+
+  const toolCtx = {
+    conversationId: c.id,
+    send,
+    uiWidgets,
+    waitForUi: (widgetId, opts) => waitForUi(widgetId, { ...opts, signal: abort.signal }),
+  };
+  const uiMeta = () => (uiWidgets.length ? { ui: uiWidgets } : {});
+
   try {
     const tools = s.ENABLE_TOOLS ? TOOL_DEFS : undefined;
     let convo = messages;
@@ -180,31 +244,38 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         const assistant = store.appendMessage(c.id, 'assistant', content, {
           reasoning: reasoning || undefined,
           ask: { question, options },
+          ...uiMeta(),
         });
         send({ type: 'ask', message: assistant });
         return;
       }
 
       calls = calls.map((c, i) => ({ ...c, id: c.id || `call_${round}_${i}` }));
-      const toolMessages = calls.map((c, i) => {
+      const toolMessages = [];
+      for (const c of calls) {
         let args = {};
         try { args = JSON.parse(c.function?.arguments || '{}'); } catch { /* ignore */ }
-        return {
-          role: 'tool',
-          tool_call_id: c.id || `call_${round}_${i}`,
-          content: executeTool(c.function?.name, args),
-        };
-      });
+        const content = await executeTool(c.function?.name, args, toolCtx);
+        toolMessages.push({ role: 'tool', tool_call_id: c.id, content });
+      }
       convo = [
         ...convo,
         { role: 'assistant', content: turn || null, tool_calls: calls },
         ...toolMessages,
       ];
     }
-    const assistant = store.appendMessage(c.id, 'assistant', full, reasoning ? { reasoning } : {});
+    const assistant = store.appendMessage(c.id, 'assistant', full, {
+      ...(reasoning ? { reasoning } : {}),
+      ...uiMeta(),
+    });
     send({ type: 'done', message: assistant });
   } catch (e) {
-    if (full) store.appendMessage(c.id, 'assistant', full, reasoning ? { reasoning } : {});
+    if (full) {
+      store.appendMessage(c.id, 'assistant', full, {
+        ...(reasoning ? { reasoning } : {}),
+        ...uiMeta(),
+      });
+    }
     send({ type: 'error', error: e?.message || String(e) });
   } finally {
     try { res.end(); } catch { /* ignore */ }

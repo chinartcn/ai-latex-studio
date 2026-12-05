@@ -536,6 +536,32 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 }
 .boot { position: fixed; right: 18px; bottom: 18px; font-size: 12px; color: var(--ui-muted); display: flex; gap: 8px; align-items: center; }
 
+/* ----------------------------- 页面 UI 组件 ----------------------------- */
+.widget-list { display: flex; flex-direction: column; gap: 12px; margin: 12px 0 4px; }
+.widget-card {
+  border: 1px solid var(--ui-border, #3c3c46); border-radius: 10px; overflow: hidden;
+  background: var(--ui-panel, #26262c);
+}
+.widget-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--ui-border, #3c3c46);
+  background: var(--ui-panel-2, #303038);
+}
+.widget-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.widget-name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.widget-status { font-size: 11.5px; color: var(--ui-muted); }
+.widget-status-answered { color: #34c98a; }
+.widget-status-expired { color: #e0a03a; }
+.widget-actions { display: flex; align-items: center; gap: 8px; }
+.widget-mode { font-size: 11px; color: var(--ui-muted); border: 1px solid var(--ui-border, #3c3c46); border-radius: 999px; padding: 1px 8px; }
+.widget-frame {
+  display: block; width: 100%; border: 0; background: transparent; min-height: 80px;
+}
+@media (max-width: 720px) {
+  .widget-head { padding: 7px 9px; }
+  .widget-name { max-width: 55vw; }
+}
+
 @media (max-width: 900px) {
   .sidebar { width: 190px; flex-basis: 190px; }
   .msg-row { padding: 0 14px; }

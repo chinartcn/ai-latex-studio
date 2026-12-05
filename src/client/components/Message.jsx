@@ -249,7 +249,67 @@ function AttachmentList({ attachments }) {
   );
 }
 
-export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast }) {
+/* 模型编写的交互界面：sandbox iframe + postMessage 回调 */
+export function WidgetCard({ widget, theme, onCallback }) {
+  const frameRef = useRef(null);
+  const [status, setStatus] = useState(widget.status || 'active');
+  const [height, setHeight] = useState(180);
+
+  useEffect(() => { setStatus(widget.status || 'active'); }, [widget.status, widget.id]);
+
+  useEffect(() => {
+    const onMessage = (e) => {
+      const d = e.data;
+      if (!d || !d.__ore_widget) return;
+      if (d.widgetId !== widget.id) return;
+      if (frameRef.current && e.source !== frameRef.current.contentWindow) return;
+      if (d.type === 'resize') {
+        const h = Number(d.height);
+        if (h > 0) setHeight(Math.max(80, Math.min(1600, Math.round(h))));
+      } else if (d.type === 'callback') {
+        setStatus('answered');
+        onCallback?.(widget, d.action, d.payload);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [widget, onCallback]);
+
+  const syncTheme = () => {
+    frameRef.current?.contentWindow?.postMessage({ __ore_theme: theme }, '*');
+  };
+
+  const statusText = status === 'answered' ? '已操作'
+    : status === 'expired' ? '等待超时'
+      : widget.mode === 'blocking' ? '等待你的操作…' : '可直接操作';
+
+  return (
+    <div className="widget-card">
+      <div className="widget-head">
+        <div className="widget-title">
+          <OreTag variant="primary" outlined>UI</OreTag>
+          <span className="widget-name">{widget.title}</span>
+          <span className={`widget-status widget-status-${status}`}>{statusText}</span>
+        </div>
+        <div className="widget-actions">
+          <span className="widget-mode">{widget.mode === 'blocking' ? '阻塞' : '非阻塞'}</span>
+          <OreButton variant="default" color="secondary" onClick={syncTheme}>↻ 主题</OreButton>
+        </div>
+      </div>
+      <iframe
+        ref={frameRef}
+        className="widget-frame"
+        title={widget.title}
+        sandbox="allow-scripts"
+        srcDoc={widget.doc || ''}
+        style={{ height: `${height}px` }}
+        onLoad={syncTheme}
+      />
+    </div>
+  );
+}
+
+export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast, ui = [], onUiCallback, theme = 'dark' }) {
   const [blocks, setBlocks] = useState(() => cache.get(keyOf(content, false)) || null);
   const [force, setForce] = useState(0);
   const toastRef = useRef(toast);
@@ -303,6 +363,13 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
 
   const recompile = useCallback(() => setForce((n) => n + 1), []);
   const html = useMemo(() => streamingHtml(content || ''), [content]);
+  const widgetList = ui?.length ? (
+    <div className="widget-list">
+      {ui.map((w) => (
+        <WidgetCard key={`${w.id}:${w.version || 1}`} widget={w} theme={theme} onCallback={onUiCallback} />
+      ))}
+    </div>
+  ) : null;
 
   if (streaming) {
     return (
@@ -315,6 +382,7 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
           </details>
         )}
         {content && <div dangerouslySetInnerHTML={{ __html: html }} />}
+        {widgetList}
         <div className="typing">
           <OreSpinner /> {content ? '正在生成…' : reasoning ? '正在思考…' : '正在生成…'}
         </div>
@@ -335,12 +403,13 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
       ) : (
         blocks.map((b, i) => <BlockView key={i} block={b} recompile={recompile} toast={toast} />)
       )}
+      {widgetList}
       {ask && <AskCard ask={ask} onAnswer={onAnswer} />}
     </div>
   );
 }
 
-export function MessageRow({ message, model, streaming = false, toast, onAskAnswer }) {
+export function MessageRow({ message, model, streaming = false, toast, onAskAnswer, onUiCallback, theme = 'dark' }) {
   const isUser = message.role === 'user';
   const time = (() => {
     try { return new Date(message.createdAt || Date.now()).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
@@ -356,7 +425,8 @@ export function MessageRow({ message, model, streaming = false, toast, onAskAnsw
         </div>
         <MessageContent content={message.content || ''} reasoning={message.reasoning || ''}
                         attachments={message.attachments || []} ask={message.ask}
-                        onAnswer={onAskAnswer} streaming={streaming} toast={toast} />
+                        onAnswer={onAskAnswer} streaming={streaming} toast={toast}
+                        ui={message.ui || []} onUiCallback={onUiCallback} theme={theme} />
       </div>
     </div>
   );

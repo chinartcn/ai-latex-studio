@@ -1,0 +1,164 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn, execFileSync } from 'node:child_process';
+import { PATHS } from './config.js';
+
+/* 模型可读写的唯一目录：项目根下的 workspace/。
+   fs_* 工具在进程内做同样的路径校验；node_run 则用 Node 权限模型在子进程里强制限制。 */
+export const WS = PATHS.workspace;
+
+export function ensureWorkspace() {
+  fs.mkdirSync(WS, { recursive: true });
+  fs.mkdirSync(path.join(WS, '.runtime'), { recursive: true });
+}
+
+function inside(p) {
+  const rel = path.relative(WS, p);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+export function safePath(input) {
+  const raw = String(input ?? '.').trim() || '.';
+  const p = path.resolve(WS, raw);
+  if (!inside(p)) {
+    throw new Error(`路径超出 workspace 限制：${raw}（只允许 ${path.relative(PATHS.root, WS)}/ 内的文件）`);
+  }
+  return p;
+}
+
+/* ----------------------------- 读 / 写 / 列目录 ----------------------------- */
+export function readFileText(rel, { offset = 1, limit = 400 } = {}) {
+  const p = safePath(rel);
+  const stat = fs.statSync(p);
+  if (stat.isDirectory()) throw new Error(`${rel} 是目录，请用 fs_list 查看`);
+  const maxBytes = 2 * 1024 * 1024;
+  if (stat.size > maxBytes) throw new Error(`${rel} 过大（${stat.size} 字节），最大支持 2MB`);
+  const lines = fs.readFileSync(p, 'utf8').split(/\r?\n/);
+  const start = Math.max(1, Math.floor(Number(offset) || 1));
+  const count = Math.max(1, Math.min(4000, Number(limit) || 400));
+  const slice = lines.slice(start - 1, start - 1 + count);
+  const numbered = slice.map((l, i) => `${String(start + i).padStart(5)} | ${l}`).join('\n');
+  const truncated = start - 1 + slice.length < lines.length;
+  return `${path.relative(WS, p)}（共 ${lines.length} 行${truncated ? `，以下为第 ${start}-${start + slice.length - 1} 行` : ''}）\n${numbered}`;
+}
+
+export function writeFileText(rel, content, { append = false } = {}) {
+  const p = safePath(rel);
+  const text = String(content ?? '');
+  if (Buffer.byteLength(text, 'utf8') > 2 * 1024 * 1024) throw new Error('内容超过 2MB，请拆分写入');
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  if (append && fs.existsSync(p)) fs.appendFileSync(p, text, 'utf8');
+  else fs.writeFileSync(p, text, 'utf8');
+  return `${append ? '已追加' : '已写入'} ${path.relative(WS, p)}（${Buffer.byteLength(text, 'utf8')} 字节）`;
+}
+
+export function listDir(rel = '.', { recursive = false } = {}) {
+  const p = safePath(rel);
+  if (!fs.existsSync(p)) throw new Error(`路径不存在：${rel}`);
+  const base = fs.statSync(p).isDirectory() ? p : path.dirname(p);
+  const out = [];
+  const walk = (dir, depth) => {
+    for (const name of fs.readdirSync(dir)) {
+      if (name === '.runtime') continue;
+      const full = path.join(dir, name);
+      let st;
+      try { st = fs.statSync(full); } catch { continue; }
+      const shown = path.relative(WS, full) + (st.isDirectory() ? '/' : '');
+      out.push(st.isDirectory() ? `${shown}` : `${shown}  ${st.size} B`);
+      if (recursive && st.isDirectory() && depth < 5) walk(full, depth + 1);
+      if (out.length >= 800) return;
+    }
+  };
+  if (fs.statSync(p).isDirectory()) walk(p, 0);
+  else out.push(path.relative(WS, p));
+  return out.length ? out.sort().join('\n') : '（空目录）';
+}
+
+/* ----------------------------- node_run ----------------------------- */
+let permissionFlag;
+
+/** 探测当前 Node 支持的权限模型开关；返回 --permission / --experimental-permission / null */
+export function detectPermissionFlag() {
+  if (permissionFlag !== undefined) return permissionFlag;
+  permissionFlag = null;
+  // NODE_OPTIONS 里的 preload 脚本会读取 workspace 之外的文件，被权限模型拦截；
+  // 子进程不需要这些注入，直接去掉以免误判。
+  const env = { ...process.env };
+  delete env.NODE_OPTIONS;
+  for (const flag of ['--permission', '--experimental-permission']) {
+    try {
+      execFileSync(process.execPath, [flag, '-e', ''], { timeout: 8000, stdio: 'ignore', env });
+      permissionFlag = flag;
+      break;
+    } catch { /* 尝试下一个 */ }
+  }
+  return permissionFlag;
+}
+
+function pickExt(code) {
+  const src = String(code || '');
+  const hasImport = /(^|\n)\s*(import\s|export\s)/.test(src);
+  const hasRequire = /\brequire\s*\(/.test(src);
+  if (hasRequire && !hasImport) return '.cjs';
+  return '.mjs';
+}
+
+export async function runNode(code, { timeoutMs = 60000 } = {}) {
+  ensureWorkspace();
+  const flag = detectPermissionFlag();
+  if (!flag) {
+    throw new Error('当前 Node 版本不支持权限模型（--permission），无法安全执行。请升级到 Node 20+（推荐 22/24）后重试。');
+  }
+  const id = crypto.randomBytes(6).toString('hex');
+  const file = path.join(WS, '.runtime', `run-${id}${pickExt(code)}`);
+  fs.writeFileSync(file, String(code ?? ''), 'utf8');
+
+  const nodeModules = path.join(PATHS.root, 'node_modules');
+  const args = [
+    flag,
+    `--allow-fs-read=${WS}`,
+    `--allow-fs-write=${WS}`,
+    ...(fs.existsSync(nodeModules) ? [`--allow-fs-read=${nodeModules}`] : []),
+    file,
+  ];
+
+  const limit = 20000;
+  const childEnv = { ...process.env };
+  delete childEnv.NODE_OPTIONS;
+  const run = (ms) => new Promise((resolve) => {
+    const child = spawn(process.execPath, args, {
+      cwd: WS,
+      env: childEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    let err = '';
+    let killedBy = '';
+    const timer = setTimeout(() => {
+      killedBy = `超时（${Math.round(ms / 1000)}s）`;
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+    }, ms);
+    child.stdout.on('data', (d) => { if (out.length < limit * 2) out += d.toString('utf8'); });
+    child.stderr.on('data', (d) => { if (err.length < limit * 2) err += d.toString('utf8'); });
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      resolve({ code: -1, signal: '', out, err: `${err}\n${e.message}`, killedBy });
+    });
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal, out, err, killedBy, file });
+    });
+  });
+
+  const r = await run(Math.max(1000, Math.min(10 * 60 * 1000, Number(timeoutMs) || 60000)));
+  const trim = (s) => {
+    const t = String(s || '').trim();
+    return t.length > limit ? `${t.slice(0, limit)}\n…（输出已截断，共 ${t.length} 字符）` : t;
+  };
+  const parts = [`退出码: ${r.code}${r.signal ? `（信号 ${r.signal}）` : ''}${r.killedBy ? ` · ${r.killedBy}` : ''}`];
+  if (trim(r.out)) parts.push(`stdout:\n${trim(r.out)}`);
+  if (trim(r.err)) parts.push(`stderr:\n${trim(r.err)}`);
+  if (!r.out.trim() && !r.err.trim()) parts.push('（没有输出）');
+  return parts.join('\n\n');
+}

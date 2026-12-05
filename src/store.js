@@ -146,4 +146,6 @@ export function ensureDirs() {
   fs.mkdirSync(PATHS.data, { recursive: true });
   fs.mkdirSync(PATHS.conversations, { recursive: true });
   fs.mkdirSync(PATHS.cache, { recursive: true });
+  fs.mkdirSync(PATHS.widgets, { recursive: true });
+  fs.mkdirSync(PATHS.workspace, { recursive: true });
 }

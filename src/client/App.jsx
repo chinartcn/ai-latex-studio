@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createConversation, deleteConversation, getConversation, getHealth, getSettings,
-  listConversations, patchConversation, putSettings, streamChat, uploadFile,
+  listConversations, patchConversation, postUiCallback, putSettings, streamChat, uploadFile,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
 import { OreButton, OreDivider, OreSpinner, OreSwitch, OreTag } from './components/Ore.jsx';
@@ -70,6 +70,15 @@ export default function App() {
   };
 
   const removeAttachment = (id) => setAttachments((prev) => prev.filter((a) => a.id !== id));
+
+  const onUiCallback = useCallback(async (widget, action, payload) => {
+    try {
+      await postUiCallback(widget.id, action, payload);
+      toast(widget.mode === 'blocking' ? '已提交，AI 正在继续' : '已提交，将在下次对话交给 AI');
+    } catch (e) {
+      toast(e.message || '提交失败');
+    }
+  }, [toast]);
 
   const toggleTheme = useCallback(() => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -186,6 +195,15 @@ export default function App() {
             i === prev.length - 1
               ? { ...m, reasoning: ((m.reasoning || '') + ev.delta).slice(-4000) }
               : m));
+        } else if (ev.type === 'ui') {
+          setMessages((prev) => prev.map((m, i) =>
+            i === prev.length - 1 ? { ...m, ui: [...(m.ui || []), ev.widget] } : m));
+        } else if (ev.type === 'ui_update') {
+          setMessages((prev) => prev.map((m) => (
+            m.ui?.length
+              ? { ...m, ui: m.ui.map((w) => (w.id === ev.widget?.id ? { ...w, ...ev.widget } : w)) }
+              : m
+          )));
         } else if (ev.type === 'ask') {
           setMessages((prev) => prev.map((m, i) =>
             i === prev.length - 1 ? { ...ev.message, streaming: false } : m));
@@ -197,6 +215,7 @@ export default function App() {
                   id: ev.message?.id || m.id,
                   content: ev.message?.content || m.content,
                   reasoning: ev.message?.reasoning || m.reasoning || '',
+                  ui: ev.message?.ui || m.ui || [],
                   streaming: false,
                 }
               : m));
@@ -308,7 +327,8 @@ export default function App() {
                 return (
                   <MessageRow key={m.id} message={item} model={settings.model}
                               streaming={Boolean(m.streaming)} toast={toast}
-                              onAskAnswer={(text) => send(text)} />
+                              onAskAnswer={(text) => send(text)}
+                              onUiCallback={onUiCallback} theme={theme} />
                 );
               })
             )}

@@ -55,7 +55,7 @@ function messageContent(text, attachments) {
   return parts.length ? parts : text;
 }
 
-export function buildMessages(history, userText, extra, currentAttachments = []) {
+export function buildMessages(history, userText, extra, currentAttachments = [], uiContext = null) {
   const settings = getSettings();
   const messages = [];
   const parts = [];
@@ -70,9 +70,34 @@ export function buildMessages(history, userText, extra, currentAttachments = [])
   }
   if (String(settings.ENABLE_TOOLS) !== 'false') {
     parts.push(
-      '你可以调用工具：ask_user 用于向用户提问；remember 用于把用户明确要求长期记住的信息写入长期记忆；' +
-      'recall 用于在回答涉及用户偏好、历史约定或个人信息前检索长期记忆。需要澄清时优先用 ask_user。',
+      '你可以调用工具：\n' +
+      '- ask_user：需要用户补充信息或确认时提问，本轮暂停等待回答；\n' +
+      '- node_run：编写并运行 Node.js 代码；读写文件被 Node 权限模型限制在 workspace/ 目录内；\n' +
+      '- fs_read / fs_write / fs_list：读取、写入、列出 workspace/ 内的文件（路径一律为 workspace/ 内的相对路径）；\n' +
+      '- render_ui：在聊天页面渲染可交互界面。template 可选 survey（问卷）/ todo（待办）/ custom（自定义 html+js）；' +
+      'mode=blocking 会暂停本轮等待用户操作并拿到结果，mode=nonblocking 界面常驻、回调稍后送达；' +
+      '已有组件可传 widget_id 修改后重新渲染；\n' +
+      '- remember / recall：写入或检索长期记忆。\n' +
+      '需要用户填写表单、点选或在页面里操作时，优先使用 render_ui，而不是让用户用文字回答。',
     );
+  }
+  if (uiContext) {
+    const lines = [];
+    const widgets = Array.isArray(uiContext.widgets) ? uiContext.widgets : [];
+    const callbacks = Array.isArray(uiContext.callbacks) ? uiContext.callbacks : [];
+    if (widgets.length) {
+      lines.push('本会话已有交互组件（需要修改时用 render_ui 并传对应的 widget_id）：');
+      for (const w of widgets) {
+        lines.push(`- id=${w.id} 标题「${w.title}」模板=${w.template} 模式=${w.mode} 状态=${w.status}`);
+      }
+    }
+    if (callbacks.length) {
+      lines.push('以下是从界面收到的用户回调（在合适时据此继续处理，不要重复渲染同一界面）：');
+      for (const cb of callbacks) {
+        lines.push(`- 组件「${cb.title}」(${cb.widgetId}) action=${cb.action} payload=${JSON.stringify(cb.payload)}`);
+      }
+    }
+    if (lines.length) parts.push(lines.join('\n'));
   }
   if (extra) parts.push(`\n附加要求：\n${extra}`);
   if (parts.length) messages.push({ role: 'system', content: parts.join('\n\n') });

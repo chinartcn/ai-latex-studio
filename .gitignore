@@ -7,6 +7,8 @@ data/settings.json
 data/memories.json
 data/conversations/
 data/uploads/
+data/widgets/
+workspace/
 data/*.tmp
 cache/*.json
 cache/*.tmp
