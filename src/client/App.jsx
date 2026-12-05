@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   answerAsk, createConversation, deleteConversation, getConversation, getHealth, getJob, getSettings,
-  listConversations, listJobs, patchConversation, postUiCallback, putSettings, streamChat, uploadFile,
+  listConversations, listJobs, patchConversation, postUiCallback, putSettings, resumeChat, stopChat,
+  streamChat, uploadFile,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
 import { OreButton, OreDivider, OreSpinner, OreSwitch, OreTag } from './components/Ore.jsx';
@@ -43,6 +44,8 @@ export default function App() {
   const [jobsOpen, setJobsOpen] = useState(false);
   const [jobDetail, setJobDetail] = useState(null);
   const abortRef = useRef(null);
+  const attachRef = useRef(null);
+  const attachIdRef = useRef(null);
   const endRef = useRef(null);
   const messagesRef = useRef(null);
   const stickToBottom = useRef(true);
@@ -125,13 +128,134 @@ export default function App() {
     return list;
   }, []);
 
+  /* 刷新后重新接上正在生成的流：先渲染 resume 快照，再消费后续事件 */
+  const attachStream = useCallback(async (id) => {
+    if (!id) return;
+    if (attachRef.current) {
+      if (attachIdRef.current === id) return;
+      try { attachRef.current.abort(); } catch { /* ignore */ }
+      attachRef.current = null;
+    }
+    const controller = new AbortController();
+    attachRef.current = controller;
+    attachIdRef.current = id;
+    setStreaming(true);
+    setHint('正在恢复生成…');
+    stickToBottom.current = true;
+
+    const updateLast = (fn) => {
+      setMessages((prev) => prev.map((m, i) => (i === prev.length - 1 ? fn(m) : m)));
+    };
+
+    try {
+      await resumeChat(id, (ev) => {
+        if (ev.type === 'resume') {
+          setHint('');
+          setMessages((prev) => [...prev, {
+            id: `tmp-a-${Date.now()}`,
+            role: 'assistant',
+            content: ev.full || '',
+            reasoning: ev.reasoning || '',
+            ui: Array.isArray(ev.ui) ? ev.ui : [],
+            math: Array.isArray(ev.math) ? ev.math : [],
+            tools: Array.isArray(ev.tools) ? ev.tools : [],
+            createdAt: new Date().toISOString(),
+            streaming: true,
+          }]);
+        } else if (ev.type === 'delta') {
+          updateLast((m) => ({ ...m, content: (m.content || '') + ev.delta }));
+        } else if (ev.type === 'reasoning') {
+          updateLast((m) => ({ ...m, reasoning: ((m.reasoning || '') + ev.delta).slice(-4000) }));
+        } else if (ev.type === 'ui') {
+          updateLast((m) => ({ ...m, ui: [...(m.ui || []), ev.widget] }));
+        } else if (ev.type === 'math') {
+          updateLast((m) => ({ ...m, math: [...(m.math || []), ev.math] }));
+        } else if (ev.type === 'tool') {
+          updateLast((m) => ({ ...m, tools: [...(m.tools || []), ev.tool] }));
+        } else if (ev.type === 'tool_update') {
+          updateLast((m) => {
+            const list = Array.isArray(m.tools) ? m.tools : [];
+            const found = list.some((t) => t.id === ev.tool?.id);
+            return {
+              ...m,
+              tools: found
+                ? list.map((t) => (t.id === ev.tool.id ? { ...t, ...ev.tool } : t))
+                : [...list, ev.tool],
+            };
+          });
+        } else if (ev.type === 'ui_update') {
+          setMessages((prev) => prev.map((m) => (
+            m.ui?.length
+              ? { ...m, ui: m.ui.map((w) => (w.id === ev.widget?.id ? { ...w, ...ev.widget } : w)) }
+              : m
+          )));
+        } else if (ev.type === 'ask') {
+          updateLast(() => ({ ...ev.message, streaming: false }));
+        } else if (ev.type === 'ask_answer') {
+          setMessages((prev) => prev.map((m) => (
+            m.id === ev.id && ev.message ? { ...m, ...ev.message } : m
+          )));
+        } else if (ev.type === 'ask_timeout') {
+          setMessages((prev) => prev.map((m) => (
+            m.id === ev.id ? { ...m, ask: { ...m.ask, timedOut: true } } : m
+          )));
+        } else if (ev.type === 'continue') {
+          setMessages((prev) => [...prev, {
+            id: `tmp-a-${Date.now()}`,
+            role: 'assistant',
+            content: '',
+            createdAt: new Date().toISOString(),
+            streaming: true,
+            tools: [],
+          }]);
+        } else if (ev.type === 'done') {
+          updateLast((m) => ({ ...m, ...ev.message, streaming: false }));
+        } else if (ev.type === 'aborted') {
+          setHint('已中断生成');
+          setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false, interrupted: true } : m)));
+        } else if (ev.type === 'error') {
+          setHint(ev.error || '生成失败');
+          setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
+        } else if (ev.type === 'idle') {
+          // 连接时生成已经结束，直接读取最新会话
+          getConversation(id).then((conv) => {
+            if (attachIdRef.current === id) setMessages(conv.messages || []);
+          }).catch(() => {});
+        }
+      }, controller.signal);
+    } catch (e) {
+      if (e.name !== 'AbortError') toast(e.message || '恢复生成失败');
+    } finally {
+      if (attachRef.current === controller) {
+        attachRef.current = null;
+        attachIdRef.current = null;
+        setStreaming(false);
+        setHint('');
+        void loadConversations();
+      }
+    }
+  }, [loadConversations, toast]);
+
   const openConversation = useCallback(async (id) => {
+    // 切换会话时先断开旧的前端流；服务端生成不受影响，回来时可重新接上
+    if (attachRef.current) {
+      attachRef.current.abort();
+      attachRef.current = null;
+      attachIdRef.current = null;
+    }
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setStreaming(false);
     const conv = await getConversation(id);
     setCurrentId(id);
     setMessages(conv.messages || []);
     stickToBottom.current = true;
     setSidebarOpen(false);
-  }, []);
+    // 若后端仍在生成，接上流继续刷新
+    if (conv.generating) setTimeout(() => { void attachStream(id); }, 0);
+  }, [attachStream]);
 
   useEffect(() => {
     if (booted.current) return; // 防止 StrictMode 开发模式下重复建会话
@@ -212,12 +336,21 @@ export default function App() {
   };
 
   const stopStream = useCallback(() => {
-    if (!abortRef.current) return;
-    abortRef.current.abort();
-    abortRef.current = null;
+    if (!abortRef.current && !attachRef.current) return;
+    if (currentId) void stopChat(currentId).catch(() => {});
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    if (attachRef.current) {
+      attachRef.current.abort();
+      attachRef.current = null;
+      attachIdRef.current = null;
+    }
+    setStreaming(false);
     setHint('已中断生成');
     setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false, interrupted: true } : m)));
-  }, []);
+  }, [currentId]);
 
   const send = useCallback(async (raw) => {
     if (streaming) return;

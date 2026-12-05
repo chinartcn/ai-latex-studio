@@ -52,6 +52,55 @@ function waitForUi(widgetId, { timeoutMs = 600000, signal } = {}) {
 
 /* 正在等待用户回答的 ask_user：askId -> { resolve } */
 const pendingAsks = new Map();
+
+/* 正在生成的对话：conversationId -> state
+   生成与 HTTP 连接解耦，刷新页面后可通过 /api/conversations/:id/stream 重新接上。 */
+const activeChats = new Map();
+
+function createChatState(conversationId) {
+  const state = {
+    conversationId,
+    controller: new AbortController(),
+    subscribers: new Set(),
+    full: '',
+    reasoning: '',
+    uiWidgets: [],
+    mathItems: [],
+    toolRuns: [],
+    startedAt: new Date().toISOString(),
+  };
+  state.snapshot = () => ({
+    full: state.full,
+    reasoning: state.reasoning,
+    tools: state.toolRuns,
+    ui: state.uiWidgets,
+    math: state.mathItems,
+    startedAt: state.startedAt,
+  });
+  return state;
+}
+
+function chatBroadcast(state, obj) {
+  const line = `data: ${JSON.stringify(obj)}\n\n`;
+  for (const sub of [...state.subscribers]) {
+    try { sub.write(line); } catch { state.subscribers.delete(sub); }
+  }
+}
+
+function chatHeartbeat(state) {
+  for (const sub of [...state.subscribers]) {
+    try { sub.write(': ping\n\n'); } catch { state.subscribers.delete(sub); }
+  }
+}
+
+function sseHeaders(res) {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.socket?.setNoDelay?.(true);
+  res.flushHeaders?.();
+}
 function waitForAsk(askId, { timeoutMs = 600000, signal } = {}) {
   return new Promise((resolve) => {
     const finish = (value) => {
@@ -204,7 +253,32 @@ app.post('/api/conversations', (req, res) => {
 app.get('/api/conversations/:id', (req, res) => {
   const c = store.getConversation(req.params.id);
   if (!c) return res.status(404).json({ error: '会话不存在' });
-  res.json(c);
+  // 刷新后前端据此判断是否需要重新接上正在生成的流
+  res.json({ ...c, generating: activeChats.has(c.id) });
+});
+
+/* 刷新/重连：把新的 SSE 连接接到正在生成的对话上，先发快照再接后续事件 */
+app.get('/api/conversations/:id/stream', (req, res) => {
+  const c = store.getConversation(req.params.id);
+  if (!c) return res.status(404).json({ error: '会话不存在' });
+  sseHeaders(res);
+  const state = activeChats.get(c.id);
+  if (!state) {
+    res.write(`data: ${JSON.stringify({ type: 'idle' })}\n\n`);
+    res.end();
+    return;
+  }
+  state.subscribers.add(res);
+  res.on('close', () => { state.subscribers.delete(res); });
+  res.write(`data: ${JSON.stringify({ type: 'resume', ...state.snapshot() })}\n\n`);
+});
+
+/* 用户主动停止：中止上游请求，保存已生成的部分 */
+app.post('/api/conversations/:id/stop', (req, res) => {
+  const state = activeChats.get(req.params.id);
+  if (!state) return res.json({ ok: true, stopped: false });
+  state.controller.abort(new Error('用户已停止生成'));
+  res.json({ ok: true, stopped: true });
 });
 
 app.patch('/api/conversations/:id', (req, res) => {
@@ -230,6 +304,9 @@ app.post('/api/conversations/:id/regenerate', (req, res) => {
 app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   const c = store.getConversation(req.params.id);
   if (!c) return res.status(404).json({ error: '会话不存在' });
+  if (activeChats.has(c.id)) {
+    return res.status(409).json({ error: '该会话正在生成中，请等待完成或先停止' });
+  }
   const text = String(req.body?.content ?? '').trim();
 
   const s = getSettings();
@@ -268,30 +345,22 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
     return res.json({ user: userMsg, message: assistant });
   }
 
-  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  // 关闭 Nginx / 反向代理的响应缓冲，确保 token 逐个到达浏览器
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.socket?.setNoDelay?.(true);
-  res.flushHeaders?.();
+  sseHeaders(res);
 
+  // 生成与 HTTP 连接解耦：连接断开只移除订阅者，不中止生成；刷新后可以重新接上
+  const state = createChatState(c.id);
+  state.subscribers.add(res);
+  activeChats.set(c.id, state);
+  const { uiWidgets, mathItems, toolRuns } = state;
   let full = '';
   let reasoning = '';
-  const uiWidgets = [];
-  const mathItems = [];
-  const toolRuns = [];
-  const send = (obj) => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch { /* client gone */ } };
+  const send = (obj) => chatBroadcast(state, obj);
   send({ type: 'start', user: userMsg });
 
   // 长时间等待工具（尤其是阻塞式 UI）时保持连接，避免代理按空闲超时断开
-  const heartbeat = setInterval(() => {
-    try { res.write(': ping\n\n'); } catch { /* client gone */ }
-  }, 15000);
-
-  // 客户端断开时取消正在等待的阻塞式 UI，避免挂起到超时
-  const abort = new AbortController();
-  res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+  const heartbeat = setInterval(() => chatHeartbeat(state), 15000);
+  const abort = state.controller;
+  res.on('close', () => { state.subscribers.delete(res); });
 
   const toolCtx = {
     conversationId: c.id,
@@ -315,8 +384,8 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         messages: convo,
         tools: withTools ? tools : undefined,
         signal: abort.signal,
-        onDelta: (d) => { full += d; send({ type: 'delta', delta: d }); },
-        onReasoning: (d) => { reasoning += d; send({ type: 'reasoning', delta: d }); },
+        onDelta: (d) => { full += d; state.full = full; send({ type: 'delta', delta: d }); },
+        onReasoning: (d) => { reasoning += d; state.reasoning = reasoning; send({ type: 'reasoning', delta: d }); },
         onToolCalls: (tc) => { calls = tc; },
       });
       let turn;
@@ -396,6 +465,8 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
           // 提问前的文字已写入独立消息，后续输出放进新的气泡
           full = '';
           reasoning = '';
+          state.full = '';
+          state.reasoning = '';
           send({ type: 'continue' });
           continue;
         }
@@ -436,9 +507,15 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         ...svgMeta(full),
       });
     }
-    send({ type: 'error', error: e?.message || String(e) });
+    if (abort.signal.aborted) send({ type: 'aborted' });
+    else send({ type: 'error', error: e?.message || String(e) });
   } finally {
     clearInterval(heartbeat);
+    if (activeChats.get(c.id) === state) activeChats.delete(c.id);
+    for (const sub of [...state.subscribers]) {
+      try { sub.end(); } catch { /* ignore */ }
+    }
+    state.subscribers.clear();
     try { res.end(); } catch { /* ignore */ }
   }
 }));

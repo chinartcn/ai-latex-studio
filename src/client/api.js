@@ -41,24 +41,7 @@ export const listJobs = (conversationId) =>
   api(`/api/jobs?conversationId=${encodeURIComponent(conversationId || '')}`);
 export const getJob = (id) => api(`/api/jobs/${encodeURIComponent(id)}`);
 
-/** SSE 流式对话：onEvent({type:'start'|'delta'|'done'|'error', ...}) */
-export async function streamChat(id, content, stream, onEvent, signal, attachments = []) {
-  const resp = await fetch(`/api/conversations/${id}/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content, stream, attachments }),
-    signal,
-  });
-  if (!resp.ok) {
-    let msg = `HTTP ${resp.status}`;
-    try { msg = (await resp.json()).error || msg; } catch { /* ignore */ }
-    throw new Error(msg);
-  }
-  if (!stream) {
-    const data = await resp.json();
-    onEvent({ type: 'done', message: data.message });
-    return;
-  }
+async function readSSE(resp, onEvent) {
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
   let buf = '';
@@ -82,3 +65,38 @@ export async function streamChat(id, content, stream, onEvent, signal, attachmen
   }
   if (buf.trim()) handle(buf);
 }
+
+/** SSE 流式对话：onEvent({type:'start'|'delta'|'done'|'error', ...}) */
+export async function streamChat(id, content, stream, onEvent, signal, attachments = []) {
+  const resp = await fetch(`/api/conversations/${id}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, stream, attachments }),
+    signal,
+  });
+  if (!resp.ok) {
+    let msg = `HTTP ${resp.status}`;
+    try { msg = (await resp.json()).error || msg; } catch { /* ignore */ }
+    throw new Error(msg);
+  }
+  if (!stream) {
+    const data = await resp.json();
+    onEvent({ type: 'done', message: data.message });
+    return;
+  }
+  await readSSE(resp, onEvent);
+}
+
+/** 刷新后重新接上正在生成的对话：先收到 resume 快照，再收到后续事件 */
+export async function resumeChat(id, onEvent, signal) {
+  const resp = await fetch(`/api/conversations/${id}/stream`, { signal });
+  if (!resp.ok) {
+    let msg = `HTTP ${resp.status}`;
+    try { msg = (await resp.json()).error || msg; } catch { /* ignore */ }
+    throw new Error(msg);
+  }
+  await readSSE(resp, onEvent);
+}
+
+/** 请求服务端停止当前生成 */
+export const stopChat = (id) => api(`/api/conversations/${id}/stop`, { method: 'POST', body: '{}' });
