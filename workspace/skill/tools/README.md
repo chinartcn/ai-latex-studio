@@ -1,6 +1,6 @@
 # 工具导览
 
-本项目内置 23 个工具，按用途分为四类。每个工具都有独立文档，写明用途、参数、返回与示例。
+本项目内置 25 个工具，按用途分为五类。每个工具都有独立文档，写明用途、参数、返回与示例。
 
 ## 数学与排版
 
@@ -34,6 +34,13 @@
 | `fs_write` | 写入 workspace/ 内的文本文件 | [fs_write.md](fs_write.md) |
 | `fs_list` | 列出 workspace/ 目录 | [fs_list.md](fs_list.md) |
 | `node_run` | 运行 Node.js 代码（可后台） | [node_run.md](node_run.md) |
+
+## 联网
+
+| 工具 | 一句话说明 | 文档 |
+| --- | --- | --- |
+| `web_search` | 联网搜索，返回标题/链接/时间/摘要 | [web_search.md](web_search.md) |
+| `web_fetch` | 抓取公网网页并提取正文 | [web_fetch.md](web_fetch.md) |
 
 ## 产物与记忆
 

@@ -126,6 +126,7 @@ function buildSystemPrompt(agent) {
   const parts = [
     '你是一个子 agent，只负责完成分配给你的任务，不要主动扩展到无关内容。',
     '你可以调用工具读写 workspace、运行代码、做数学/LaTeX、绘图等；完成后给出简洁、可直接使用的最终结果。',
+    '需要最新信息或核对事实时可用 web_search 联网搜索，再用 web_fetch 读取原文。',
     '你可以和其它 agent 实时通信：',
     '- agent_send({to:"main", message:"..."}) 给主 agent 发消息；',
     '- agent_send({to:"agent_xxx", message:"..."}) 给其它子 agent 发消息；',

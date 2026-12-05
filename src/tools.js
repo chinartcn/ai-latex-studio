@@ -11,6 +11,7 @@ import { renderLatex } from './render.js';
 import { evaluateProgram, formatNumber } from './math.js';
 import { symbolicCompute } from './symbolic.js';
 import { runMathScript } from './mathdsl.js';
+import { webSearch, webFetch } from './search.js';
 
 export const TOOL_DEFS = [
   {
@@ -402,6 +403,43 @@ export const TOOL_DEFS = [
           ui_id: { type: 'string', description: 'widget_id 的别名' },
         },
         required: ['widget_id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'web_search',
+      description: '联网搜索最新信息（新闻、版本、价格、文档、事实核查）。返回标题、链接、发布时间和摘要，结果需自行核对。' +
+        '默认不带第三方 AI 摘要；需要时传 include_answer=true。需要读全文时再用 web_fetch 打开结果链接。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '搜索关键词，支持中英文，最多 400 字' },
+          max_results: { type: 'number', description: '返回条数，1-10，默认 5' },
+          site: { type: 'string', description: '可选：只搜索指定站点，如 github.com' },
+          filetype: { type: 'string', description: '可选：文件类型，如 pdf、docx' },
+          time_range: { type: 'string', enum: ['day', 'week', 'month', 'year'], description: '可选：时间范围' },
+          topic: { type: 'string', enum: ['general', 'news', 'finance'], description: '可选：搜索主题，默认 general' },
+          include_answer: { type: 'boolean', description: '是否附带第三方 AI 摘要，默认 false' },
+        },
+        required: ['query'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'web_fetch',
+      description: '抓取一个公网网页并提取纯文本正文（HTML/文本/JSON）。用于读取搜索结果全文、文档或页面内容；' +
+        '自动拒绝 localhost、内网地址和非 http/https 链接，正文默认截断到 6000 字符。',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: '要抓取的 http/https 链接' },
+          max_chars: { type: 'number', description: '正文最大字符数，500-20000，默认 6000' },
+        },
+        required: ['url'],
       },
     },
   },
@@ -1037,6 +1075,12 @@ export async function executeTool(name, args, ctx = {}) {
       if (!w) return `未找到组件：${id}`;
       ctx?.send?.({ type: 'window', widget: widgets.publicWidget(w), closed: true });
       return `已关闭组件 widget_id=${id}（标题「${w.title}」${w.placement === 'float' ? '，悬浮窗已从页面移除' : ''}）。`;
+    }
+    if (name === 'web_search') {
+      return await webSearch(args || {});
+    }
+    if (name === 'web_fetch') {
+      return await webFetch(args || {});
     }
     return `未知工具：${name}`;
   } catch (e) {

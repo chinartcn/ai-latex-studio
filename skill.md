@@ -275,6 +275,8 @@ $$
 | `fs_read` | 读取 `workspace/` 内文件 | `path`；`offset?`；`limit?` | 带行号文本 |
 | `fs_write` | 写入 / 追加 `workspace/` 内文件 | `path`；`content`；`append?` | 写入结果 |
 | `fs_list` | 列出 `workspace/` 目录 | `path?`；`recursive?` | 文件列表 |
+| `web_search` | 联网搜索最新信息 | `query`；`max_results?`；`site?`；`filetype?`；`time_range?`；`topic?`；`include_answer?` | 标题/链接/时间/摘要 |
+| `web_fetch` | 抓取公网网页并提取正文 | `url`；`max_chars?` | 标题 + 正文纯文本 |
 | `math_eval` | 用 mathjs 做普通数值计算 | `expression`；`variables?` | 数值结果 |
 | `math_symbolic` | 用 nerdamer 做符号运算并渲染 | `operation`；`expression`；`variable?` `order?` `lower?` `upper?` `at?` `substitutions?` `render?` | 结果 + LaTeX 图（`math_id`）；`render:false` 只返回文本 |
 | `math` | 执行 .math 脚本（Math DSL） | `code?`；`file?`；`render?` | 逐条结果；`render:true` 时渲染最后一个符号结果 |

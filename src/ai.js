@@ -75,6 +75,8 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       '- ask_user：需要用户补充信息或确认时提问。这是阻塞式提问：用户回答后本轮会继续，把答案作为工具结果返回给你，不要重复提问；\n' +
       '- node_run：编写并运行 Node.js 代码；读写文件被 Node 权限模型限制在 workspace/ 目录内；background=true 可在后台运行并返回 job_id；\n' +
       '- fs_read / fs_write / fs_list：读取、写入、列出 workspace/ 内的文件（路径一律为 workspace/ 内的相对路径）；\n' +
+      '- web_search：联网搜索最新信息（新闻、版本、价格、事实核查），返回标题、链接、时间和摘要；结果需核对，必要时用 web_fetch 打开原文；\n' +
+      '- web_fetch：抓取公网网页并提取正文（HTML/文本/JSON），用于读取搜索结果全文或文档；会自动拒绝内网地址；\n' +
       '- math_eval：基于 mathjs 计算数学表达式（支持变量、函数、隐式乘法、幂、取模、阶乘；可用分号或换行分隔多条语句和赋值，如 `t=1; sigma=1/(1+exp(-t))`），用于普通数值计算与精确核算；\n' +
       '- math_symbolic：基于 nerdamer 做符号运算（化简、展开、因式分解、解方程、求导、积分、定积分、极限、代入），默认自动渲染成 LaTeX 图；传 render:false 可只求解不画图；只有需要符号推导时才用，纯数值计算仍用 math_eval；\n' +
       '- math：执行 .math 脚本（Math DSL），支持数值变量/函数、符号命令、if/for/while 控制流，数值与符号可混用；可用 code 传脚本或 file 读取 workspace 内的 .math 文件；默认只求解不画图，render:true 渲染最后一个符号结果；\n' +
