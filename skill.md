@@ -280,6 +280,7 @@ $$
 | `math` | 执行 .math 脚本（Math DSL） | `code?`；`file?`；`render?` | 逐条结果；`render:true` 时渲染最后一个符号结果 |
 | `latex_render` | 本地编译 LaTeX 并显示在对话里 | `latex`；`title?` | 渲染卡片（`math_id`） |
 | `math_plot` | 绘制一元函数图像并显示 | `expression`；`xmin?` `xmax?` `ymin?` `ymax?` `samples?`；`title?` | 渲染卡片（`math_id`） |
+| `save_svg` | 把编译好的 SVG 保存到 workspace | `id`（`math_` / `svg_`）；`path`（`.svg`） | 保存路径，可再被 `ore.svg` 内嵌 |
 | `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`file?`；`html_file?`；`js_file?`；`widget_id?` | `widget_id` 与用户操作回调 |
 | `list_ui` | 列出本会话所有 UI 组件 | `limit?` | 组件 id、状态、最近回调 |
 | `list_artifacts` | 列出本会话所有带 id 的产物 | `kind?`；`limit?` | 后台任务/LaTeX/SVG/界面/提问 |
@@ -343,7 +344,9 @@ function render({ ore, data, widget }) {
 可用的 `ore` API：
 
 - 文本：`text(content)`、`heading(text, level)`、`label(text)`、`muted(text)`、`title(text, sub)`、`divider()`、`space(px)`、`list(items)`。
-- 组件：`button({label, action, payload, color, block})`、`input`、`textarea`、`select({name, options, value})`、`checkbox`、`radio`、`rating`、`tag`、`card({title, desc, body, footer})`。
+- 组件：`button({label, action, payload, color, block})`、`input`、`textarea`、`select({name, options, value})`、`checkbox`、`radio`、`rating`、`tag`、`card({title, desc, body, footer})`、`cardBody(html)`。
+- 公式：`katex(tex, { displayMode })`（别名 `math`）；HTML 文本里的 `$...$`、`$$...$$` 会自动用 KaTeX 渲染。
+- 图形：`svg(path, { width, height, alt })` 内嵌 `workspace/` 里的 `.svg`；`loadSvg(path)` 读取 SVG 源码；`inlineSvg(svg, opts)` 直接内联 SVG。
 - 布局：`row(html)`、`col(html)`。
 - 渲染：`mount(html)`、`append(html)`、`reportHeight()`。
 - 交互：`on(action, fn)`、`emit(action, payload)`、`formValue(root, name, type)`、`status(msg)`、`config({ keepOpen })`。
@@ -356,7 +359,8 @@ function render({ ore, data, widget }) {
 - 用 `blocking` 拿到结果后**不要再渲染同一个界面**，直接根据回调继续。
 - `nonblocking` 的回调可能在下一次用户消息时才到达；那时你会收到类似「组件收到回调 action=… payload=…」的系统提示，据此继续即可。
 - 需要多次更新同一个界面时，用 `list_ui` 找到 id，然后 `render_ui` 带 `widget_id` 覆盖 HTML/JS 或 `data`，不要新建重复组件。
-- 界面里不要发起网络请求、不要访问父页面 DOM，只通过 `ore.emit` 回传数据。
+- 界面里不要访问父页面 DOM，只通过 `ore.emit` 回传数据；读取 SVG 请用 `ore.svg` / `ore.loadSvg`，不要自己写 `fetch`。
+- 要把图表放进界面：先用 `save_svg({ id: "math_xxx", path: "figures/a.svg" })` 保存，再 `render_ui` 的 JS 里用 `ore.svg("figures/a.svg", { height: 180 })` 内嵌。
 
 ### 8.4 阻塞式提问 `ask_user`
 
@@ -373,6 +377,7 @@ function render({ ore, data, widget }) {
 - `math({ code?, file?, render? })`：执行 `.math` 脚本。低级写法是 mathjs 数值表达式、变量、函数定义与 `print`；高级写法是 `simplify/expand/factor/solve/diff/integrate/defint/limit/subst` 符号命令；控制流支持 `if/else if/else`、`for`、`while`、`break`、`continue`。数值变量会自动代入符号命令，符号结果可赋值后继续使用。`code` 与 `file` 二选一，`file` 读取 `workspace/` 内的 `.math` 文件。默认 `render:false` 只求解不画图；`render:true` 只渲染最后一个符号结果。脚本语法见 `skill/tools/math.md`。
 - `math_symbolic({ operation, expression, variable?, ... })`：基于 nerdamer 做符号计算，支持 `simplify` 化简、`expand` 展开、`factor` 因式分解、`solve` 解方程、`diff` 求导、`integrate` 不定积分、`defint` 定积分、`limit` 极限、`substitute` 代入；`defint` 用 `lower/upper`，`limit` 用 `at`，代入用 `substitutions`；`render:false` 时只求解不画图。默认结果会自动编译成 LaTeX 图并返回 `math_id`。**普通数值计算仍用 `math_eval`，不要用符号工具替代算术。**
 - `math_plot({ expression, xmin?, xmax?, ymin?, ymax?, title?, samples? })`：用 pgfplots 画 `y=f(x)`，默认 `x∈[-5,5]`、220 个采样点，结果以图片卡片显示。
+- `save_svg({ id, path })`：把 `math_` 或 `svg_` 产物的 SVG 保存到 `workspace/`，例如 `figures/plot.svg`。保存后可在 `render_ui` 中用 `ore.svg("figures/plot.svg")` 内嵌。
 - 这三个工具的结果已经由系统展示，**不要**再把同一段 LaTeX 或同一张图用代码块重复输出；最多用一句话说明结论。
 
 ### 8.6 后台任务与统一 id

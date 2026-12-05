@@ -74,12 +74,39 @@ function render({ ore, data, widget }) {
 
 - 文本：`title(text, sub)`、`heading(text, level)`、`text(content)`、`muted(text)`、`label(text)`、`tag(text, variant)`、`list(items)`、`space(h)`、`divider()`
 - 表单：`button({label,action,payload,color,block})`、`input({name,type,placeholder,value})`、`textarea({name,placeholder,value})`、`checkbox({name,label,value,checked})`、`radio({name,label,value,checked})`、`rating({name,max,value})`、`select({name,options,value,placeholder})`
-- 布局：`row(html)`、`col(html)`、`card({title,desc,body,footer})`
+- 布局：`row(html)`、`col(html)`、`card({title,desc,body,footer})`、`cardBody(html)`
+- 公式：`katex(tex, { displayMode })`（别名 `math`）；HTML 中的 `$...$`、`$$...$$` 自动用 KaTeX 渲染
+- 图形：`svg(path, { width, height, alt })` 内嵌 workspace 里的 `.svg`；`loadSvg(path)` 读取 SVG 源码；`inlineSvg(svg, opts)` 直接内联 SVG
 - 渲染：`mount(html)`、`append(html)`、`status(msg, kind)`
 - 交互：`on(action, fn)`、`emit(action, payload)`、`formValue(root, name, type)`
 - 配置：`config({keepOpen:true})`
 
 未知 API 会降级为空字符串并打印警告，不会中断渲染。
+
+## 公式与 SVG
+
+公式可以直接写在 HTML 文本里，运行环境会自动渲染：
+
+```js
+ore.mount(ore.card({
+  title: '公式',
+  body: ore.cardBody('质能方程：$E=mc^2$<br>$$\\int_0^1 x^2\\,dx=\\frac13$$'),
+}));
+```
+
+也可以显式调用：
+
+```js
+ore.katex('\\frac{a}{b}', { displayMode: true });
+```
+
+内嵌 workspace 里的 SVG：
+
+```js
+ore.mount(ore.svg('figures/plot.svg', { height: 180, alt: '函数图' }));
+```
+
+保存 SVG 用 `save_svg({ id: 'math_xxx', path: 'figures/plot.svg' })`。需要拿到 SVG 源码时用 `ore.loadSvg('figures/plot.svg')`（返回 Promise）。
 
 ## 示例：从文件加载
 

@@ -22,6 +22,15 @@ function cleanError(e) {
   return raw.split('\n').find((line) => line.trim()) || raw;
 }
 
+/** 兼容常见写法：LaTeX 函数名、ln（nerdamer 用 log 表示自然对数）、π、∞ */
+function normalizeSymbolicInput(text) {
+  return String(text ?? '')
+    .replace(/\\(sin|cos|tan|log|ln|exp|sqrt|abs)\b/g, '$1')
+    .replace(/\bln\s*\(/g, 'log(')
+    .replace(/π/g, 'pi')
+    .replace(/∞/g, 'Infinity');
+}
+
 function normalizePoint(value) {
   if (value === undefined || value === null || String(value).trim() === '') {
     throw new Error('缺少积分上下限或极限点');
@@ -122,7 +131,7 @@ export function symbolicCompute(args = {}) {
   if (!OPERATIONS[operation]) {
     throw new Error(`不支持的运算：${operation || '(空)'}；可用：${Object.keys(OPERATIONS).join('/')}`);
   }
-  const expression = String(args.expression || '').trim();
+  const expression = normalizeSymbolicInput(String(args.expression || '').trim());
   if (!expression) throw new Error('表达式不能为空');
   const variable = normalizeVariable(args.variable);
   const label = OPERATIONS[operation];
@@ -189,7 +198,8 @@ export function symbolicCompute(args = {}) {
       const value = nerdamer(`limit(${target}, ${variable}, ${at})`);
       result = value.toString();
       tex = toTex(value);
-      if (script) note = '已按顺序代入赋值，对最后一条表达式求极限。';
+      if (result.includes('limit(')) note = '未能求出该极限，结果以极限形式保留。';
+      if (script) note = `${note ? `${note} ` : ''}已按顺序代入赋值，对最后一条表达式求极限。`;
     } else if (operation === 'substitute') {
       const substitutions = args.substitutions;
       if (!substitutions || typeof substitutions !== 'object' || Array.isArray(substitutions)) {

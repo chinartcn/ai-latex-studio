@@ -20,6 +20,9 @@
 - 函数：`sin cos tan asin acos atan ln log exp sqrt abs`，常量 `pi`。
 - 必须包含自变量 `x`。
 - 可以写 LaTeX 风格函数名（`\sin`、`\pi`），会自动去掉反斜杠。
+- `log(x)` 会自动改写成 PGFPlots 支持的 `ln(x)`。
+- 支持省略乘号：`2x`、`2sin(x)`、`x(x+1)`、`(x+1)(x-1)` 会自动补 `*`。
+- 有理函数的极点会自动裁剪纵坐标，避免 `Dimension too large`。
 
 ## 示例
 
@@ -47,3 +50,4 @@
 - 只支持一元显函数；隐函数、参数方程、多条曲线请用 `latex_render` + PGFPlots。
 - 函数在区间内有间断/渐近线时，建议设 `ymin/ymax` 限制纵轴。
 - 同一函数不要重复绘制；需要修改时用新的参数重新调用即可。
+- 需要把图保存为文件或嵌入 `render_ui` 时，用 `save_svg({ id: "math_xxx", path: "figures/plot.svg" })`。

@@ -217,6 +217,13 @@ p { margin: 0 0 8px; }
 .ore-status { margin-top: 10px; font-size: 12.5px; color: var(--ore-muted); }
 .ore-status.is-ok { color: var(--ore-ok); }
 .ore-error { color: #ff7b72; white-space: pre-wrap; font-size: 12px; }
+.ore-card-body { margin: 8px 0; }
+.ore-card-body:last-child { margin-bottom: 0; }
+.ore-svg { display: block; max-width: 100%; height: auto; margin: 8px 0; }
+.ore-svg-inline { margin: 8px 0; max-width: 100%; overflow: auto; }
+.ore-svg-inline svg { max-width: 100%; height: auto; }
+.ore-math-fallback { white-space: pre-wrap; }
+.katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
 `;
 
 let runtimeCache = null;
@@ -250,11 +257,14 @@ export function buildDoc(w) {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="stylesheet" href="/vendor/katex/katex.min.css" />
 <style>${CSS}</style>
 </head>
 <body>
 <div id="app">${safeInline(w.html)}</div>
 <script>window.__ORE__ = { widget: ${jsonInline(meta)}, data: ${jsonInline(w.data || {})} };</script>
+<script src="/vendor/katex/katex.min.js"></script>
+<script src="/vendor/katex/contrib/auto-render.min.js"></script>
 <script>${runtimeSource()}</script>
 <script>${safeInline(w.js)}</script>
 </body>

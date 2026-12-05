@@ -16,6 +16,23 @@
     });
   }
 
+  // 自动渲染 HTML 中的 $...$、$$...$$、\(...\)、\[...\]
+  function autoMath(root) {
+    if (!window.renderMathInElement) return;
+    try {
+      window.renderMathInElement(root || app, {
+        throwOnError: false,
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '\\[', right: '\\]', display: true },
+          { left: '\\(', right: '\\)', display: false },
+          { left: '$', right: '$', display: false },
+        ],
+        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option'],
+      });
+    } catch (e) { /* ignore */ }
+  }
+
   function reportHeight() {
     var h = Math.max(
       document.body.scrollHeight,
@@ -95,6 +112,27 @@
         '</div>';
     },
 
+    // 卡片正文容器（保留 HTML，可用于 KaTeX / 自定义排版）
+    cardBody: function (html) {
+      return '<div class="ore-card-body">' + String(html == null ? '' : html) + '</div>';
+    },
+
+    // 用 KaTeX 渲染公式，返回 HTML 字符串
+    katex: function (tex, options) {
+      var o = options || {};
+      var source = String(tex == null ? '' : tex);
+      try {
+        if (window.katex && typeof window.katex.renderToString === 'function') {
+          return window.katex.renderToString(source, {
+            throwOnError: false,
+            displayMode: Boolean(o.displayMode || o.display),
+            output: o.output || 'htmlAndMathml',
+          });
+        }
+      } catch (e) { /* fall through */ }
+      return '<code class="ore-math-fallback">' + esc(source) + '</code>';
+    },
+
     divider: function () { return '<hr class="ore-divider" />'; },
 
     title: function (text, sub) {
@@ -143,12 +181,45 @@
 
     mount: function (html) {
       app.innerHTML = String(html || '');
+      autoMath(app);
       reportHeight();
     },
 
     append: function (html) {
       app.insertAdjacentHTML('beforeend', String(html || ''));
+      autoMath(app);
       reportHeight();
+    },
+
+    // 按 workspace 路径内嵌 SVG；path 例如 figures/plot.svg
+    svg: function (file, options) {
+      var o = options || {};
+      var src = '/api/workspace/svg?path=' + encodeURIComponent(String(file || ''));
+      var attrs = '';
+      if (o.width != null) attrs += ' width="' + esc(o.width) + '"';
+      if (o.height != null) attrs += ' height="' + esc(o.height) + '"';
+      if (o.style) attrs += ' style="' + esc(o.style) + '"';
+      return '<img class="ore-svg' + (o.className ? ' ' + esc(o.className) : '') +
+        '" src="' + esc(src) + '" alt="' + esc(o.alt || file || 'SVG') + '"' + attrs + ' />';
+    },
+
+    // 读取 workspace 里的 SVG 源码（Promise），便于自己内联或修改
+    loadSvg: function (file) {
+      var src = '/api/workspace/svg?path=' + encodeURIComponent(String(file || ''));
+      return fetch(src).then(function (r) {
+        if (!r.ok) throw new Error('读取 SVG 失败：' + r.status);
+        return r.text();
+      });
+    },
+
+    // 直接内联一段 SVG 源码
+    inlineSvg: function (svg, options) {
+      var o = options || {};
+      var style = o.style || '';
+      if (o.width != null) style += ';width:' + o.width + (typeof o.width === 'number' ? 'px' : '');
+      if (o.height != null) style += ';height:' + o.height + (typeof o.height === 'number' ? 'px' : '');
+      return '<div class="ore-svg-inline" style="' + esc(style.replace(/^;/, '')) + '">' +
+        String(svg == null ? '' : svg) + '</div>';
     },
 
     on: function (action, fn) {
@@ -215,6 +286,8 @@
 
   // 常见别名，避免模型凭直觉写出 ore.paragraph / ore.h1 时直接报错
   ore.paragraph = ore.text;
+  ore.math = ore.katex;
+  ore.svgFile = ore.svg;
   ore.h1 = function (t) { return ore.heading(t, 1); };
   ore.h2 = function (t) { return ore.heading(t, 2); };
   ore.h3 = function (t) { return ore.heading(t, 3); };
@@ -225,7 +298,7 @@
     get: function (target, prop) {
       if (prop in target) return target[prop];
       if (typeof prop === 'string') {
-        console.warn('[ore] 未知 API：ore.' + prop + '（可用：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/list/row/col/space/formValue/mount/on/emit/status/config）');
+        console.warn('[ore] 未知 API：ore.' + prop + '（可用：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/loadSvg/inlineSvg/list/row/col/space/formValue/mount/on/emit/status/config）');
       }
       return function () { return ''; };
     },
@@ -271,16 +344,18 @@
 
   function boot() {
     try {
+      autoMath(app);
       if (typeof window.render === 'function') {
         var ret = window.render({ ore: oreApi, data: data, widget: widget });
         if (typeof ret === 'string' && !app.innerHTML.trim()) ore.mount(ret);
       }
+      autoMath(app);
       watchHeight();
     } catch (err) {
       var msg = (err && err.message) || String(err);
       app.innerHTML = '<div class="ore-card ore-error-card"><h2>界面脚本出错</h2>' +
         '<p class="ore-error">' + esc(msg) + '</p>' +
-        '<p class="ore-muted">可用 API：text、heading、label、select、button、input、textarea、checkbox、radio、rating、tag、card、list、row、col、space、formValue、mount、on、emit、status、config</p>' +
+        '<p class="ore-muted">可用 API：text、heading、label、select、button、input、textarea、checkbox、radio、rating、tag、card、cardBody、katex、svg、loadSvg、inlineSvg、list、row、col、space、formValue、mount、on、emit、status、config</p>' +
         '<details><summary>错误详情</summary><pre class="ore-error">' + esc((err && err.stack) || msg) + '</pre></details></div>';
       reportHeight();
     }

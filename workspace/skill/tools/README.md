@@ -1,6 +1,6 @@
 # 工具导览
 
-本项目内置 17 个工具，按用途分为四类。每个工具都有独立文档，写明用途、参数、返回与示例。
+本项目内置 18 个工具，按用途分为四类。每个工具都有独立文档，写明用途、参数、返回与示例。
 
 ## 数学与排版
 
@@ -11,6 +11,7 @@
 | `math` | 执行 .math 脚本：数值、符号与 if/for/while 混用 | [math.md](math.md) |
 | `latex_render` | 本地编译 LaTeX/TikZ 并显示 | [latex_render.md](latex_render.md) |
 | `math_plot` | 绘制一元函数图像 | [math_plot.md](math_plot.md) |
+| `save_svg` | 把编译好的 SVG 保存到 workspace | [save_svg.md](save_svg.md) |
 
 ## 交互与界面
 

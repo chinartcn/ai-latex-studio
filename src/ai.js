@@ -80,9 +80,11 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       '- math：执行 .math 脚本（Math DSL），支持数值变量/函数、符号命令、if/for/while 控制流，数值与符号可混用；可用 code 传脚本或 file 读取 workspace 内的 .math 文件；默认只求解不画图，render:true 渲染最后一个符号结果；\n' +
       '- latex_render：本地编译 LaTeX（公式、TikZ、表格或完整文档）并把结果图直接显示在对话里；\n' +
       '- math_plot：本地用 pgfplots 绘制一元函数图像并显示在对话里；\n' +
+      '- save_svg：把已编译的 math_/svg_ 产物保存为 workspace/ 内的 .svg 文件，之后可用 render_ui 的 ore.svg(path) 内嵌；\n' +
       '- render_ui：在聊天页面渲染可交互界面。template 可选 survey（问卷）/ todo（待办）/ custom（自定义 html+js）；' +
       'mode=blocking 会暂停本轮等待用户操作并拿到结果，mode=nonblocking 界面常驻、回调稍后送达；' +
-      '可用 file 从 workspace/ 加载 .html/.js/.json 界面文件；每次渲染都会返回 widget_id；\n' +
+      '可用 file 从 workspace/ 加载 .html/.js/.json 界面文件；每次渲染都会返回 widget_id；' +
+      '自定义 JS 支持 ore.cardBody、ore.katex（$...$ 也会自动渲染）和 ore.svg(path) 内嵌 workspace 中的 SVG；\n' +
       '- list_ui：列出本会话所有交互组件的 id、状态与最近回调；修改或再次展示已有组件时，先 list_ui 拿到 id，再用 render_ui 传 widget_id；\n' +
       '- list_artifacts / inspect_artifact / reuse_artifact：列出当前对话所有带 id 的产物（后台任务、LaTeX、SVG、界面、提问），按 id 查看详情或再次调用；node_run 设 background=true 会返回 job_id，用 inspect_artifact 看进度；\n' +
       '- remember / recall：写入或检索长期记忆。remember 必须提供 title（简短标题）和 content；系统只自动提供记忆标题，需要正文时调用 recall。\n' +

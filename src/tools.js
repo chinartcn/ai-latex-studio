@@ -240,6 +240,22 @@ export const TOOL_DEFS = [
   {
     type: 'function',
     function: {
+      name: 'save_svg',
+      description: '把已编译的 SVG 保存到 workspace/ 里的本地文件。id 可以是 math_ 开头的数学图，或 svg_ 开头的 SVG 图形；path 必须以 .svg 结尾。' +
+        '保存后可在 render_ui 中用 ore.svg("路径") 内嵌。',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '已编译产物的 id，例如 math_xxx 或 svg_xxx' },
+          path: { type: 'string', description: 'workspace/ 内的保存路径，例如 figures/plot.svg' },
+        },
+        required: ['id', 'path'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'render_ui',
       description: '在聊天页面里渲染一个可交互界面（问卷、待办或自定义 HTML/JS）。用户操作后会把回调交给你，界面默认会自动折叠；' +
         '如果想保持展开，在 JS 里调用 ore.config({keepOpen:true})。' +
@@ -271,7 +287,9 @@ export const TOOL_DEFS = [
             type: 'string',
             description: 'custom 模板的 JS。定义 function render({ore, data, widget}) {...}，用 ore.mount(html) 渲染，' +
               '用 ore.on(action, fn) 监听，用 ore.emit(action, payload) 回调给 AI。' +
-              '可用 API：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/list/row/col/space/formValue/status/mount/config。' +
+              '可用 API：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/loadSvg/inlineSvg/list/row/col/space/formValue/status/mount/config。' +
+              '公式可用 ore.katex("x^2",{displayMode:true})，普通文本里的 $...$ 会自动用 KaTeX 渲染。' +
+              'SVG 可用 ore.svg("figures/a.svg",{height:180}) 内嵌 workspace 文件。' +
               '只想使用这些 API，不要臆造其它组件名。ore.config({keepOpen:true}) 可让操作后不自动折叠。',
           },
           file: {
@@ -475,7 +493,14 @@ async function execLatexRender(args, ctx) {
 async function execMathPlot(args, ctx) {
   const raw = String(args?.expression || '').trim();
   if (!raw) return '函数表达式不能为空';
-  const expr = raw.replace(/\\(sin|cos|tan|asin|acos|atan|ln|log|exp|sqrt|abs|pi)\b/g, '$1');
+  let expr = raw
+    .replace(/\\(sin|cos|tan|asin|acos|atan|ln|log|exp|sqrt|abs|pi)\b/g, '$1')
+    // pgfmath 没有 log，自然对数要写成 ln
+    .replace(/\blog\s*\(/g, 'ln(')
+    // 兼容省略乘号：2x、2sin(x)、x(x+1)、(x+1)(x-1)
+    .replace(/(\d)\s*(?=x\b|pi\b|sin\b|cos\b|tan\b|sinh\b|cosh\b|tanh\b|sqrt\b|exp\b|ln\b|abs\b|log10\b|log2\b)/g, '$1*')
+    .replace(/\)\s*(?=x\b|pi\b|sin\b|cos\b|tan\b|sqrt\b|exp\b|ln\b|abs\b|log10\b|log2\b|\()/g, ')*')
+    .replace(/\bx\s*(?=\()/g, 'x*');
   if (!/^[0-9a-zA-Z_+\-*/^().,\s]+$/.test(expr)) {
     return '函数表达式只支持 x、数字、+-*/^、括号和常见函数（sin/cos/tan/sqrt/exp/ln/abs 等）';
   }
@@ -494,6 +519,13 @@ async function execMathPlot(args, ctx) {
   ];
   if (args?.ymin !== undefined && Number.isFinite(Number(args.ymin))) opts.push(`ymin=${Number(args.ymin)}`);
   if (args?.ymax !== undefined && Number.isFinite(Number(args.ymax))) opts.push(`ymax=${Number(args.ymax)}`);
+  // 有理函数在极点附近会产生超大坐标，直接编译会报 Dimension too large
+  const yAbs = Math.max(
+    100,
+    Math.abs(num(args?.ymin, 0)) * 10,
+    Math.abs(num(args?.ymax, 0)) * 10,
+  );
+  opts.push(`restrict y to domain=${-Math.min(yAbs, 1e6)}:${Math.min(yAbs, 1e6)}`);
   const title = String(args?.title || '').trim();
   if (title) opts.push(`title={${texEscape(title)}}`);
   const tex = `\\begin{tikzpicture}
@@ -701,6 +733,25 @@ export async function executeTool(name, args, ctx = {}) {
     }
     if (name === 'math_plot') {
       return await execMathPlot(args, ctx);
+    }
+    if (name === 'save_svg') {
+      const id = String(args?.id || '').trim();
+      const rel = String(args?.path || '').trim();
+      if (!id) return '缺少 id';
+      if (!rel) return '缺少 path';
+      if (!/\.svg$/i.test(rel)) return 'path 必须以 .svg 结尾';
+      const hit = findArtifact(ctx?.conversationId, id);
+      if (!hit) return `未找到 id：${id}`;
+      const svg = hit.kind === 'latex' || hit.kind === 'svg' ? String(hit.data?.svg || '') : '';
+      if (!svg) return `id ${id} 没有可保存的 SVG`;
+      try {
+        const file = workspace.safePath(rel);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, svg, 'utf8');
+        return `已保存 SVG 到 workspace/${rel}（${svg.length} 字符）。可在 render_ui 中用 ore.svg("${rel}") 内嵌。`;
+      } catch (e) {
+        return `保存 SVG 失败：${e?.message || e}`;
+      }
     }
     if (name === 'list_artifacts') {
       const labels = { job: '后台任务', latex: 'LaTeX', svg: 'SVG', ui: '界面', ask: '提问' };

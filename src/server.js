@@ -144,6 +144,10 @@ function normalizeAskOptions(raw) {
 const distReady = fs.existsSync(path.join(PATHS.dist, 'index.html'));
 if (distReady) app.use(express.static(PATHS.dist, { index: false, maxAge: 0 }));
 app.use('/uploads', express.static(PATHS.uploads, { index: false, maxAge: 0 }));
+app.use('/vendor/katex', express.static(path.join(PATHS.root, 'node_modules', 'katex', 'dist'), {
+  index: false,
+  maxAge: '7d',
+}));
 
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -214,6 +218,25 @@ app.get('/api/widgets/:id', (req, res) => {
   const w = widgets.getWidget(req.params.id);
   if (!w) return res.status(404).json({ error: '组件不存在' });
   res.json(widgets.publicWidget(w));
+});
+
+/* 交互界面内嵌 workspace/ 里的 SVG */
+app.get('/api/workspace/svg', (req, res) => {
+  const rel = String(req.query.path || '').trim();
+  if (!rel) return res.status(400).json({ error: '缺少 path' });
+  if (!/\.svg$/i.test(rel)) return res.status(400).json({ error: '只支持 .svg 文件' });
+  let file;
+  try {
+    file = workspace.safePath(rel);
+    const st = fs.statSync(file);
+    if (!st.isFile()) return res.status(404).json({ error: '文件不存在' });
+    if (st.size > 8 * 1024 * 1024) return res.status(413).json({ error: 'SVG 文件过大' });
+  } catch {
+    return res.status(404).json({ error: '文件不存在' });
+  }
+  res.type('image/svg+xml');
+  res.set('Cache-Control', 'no-store');
+  fs.createReadStream(file).pipe(res);
 });
 
 app.post('/api/ui/callback', (req, res) => {
