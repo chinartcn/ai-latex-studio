@@ -3,18 +3,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS, getSettings, publicSettings, updateSettings, loadSkill } from './config.js';
 import * as store from './store.js';
+import * as memory from './memory.js';
 import { chat, buildMessages } from './ai.js';
+import { TOOL_DEFS, executeTool } from './tools.js';
 import { renderMessage, renderLatex, detectToolchain } from './render.js';
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '30mb' }));
 
 store.ensureDirs();
+fs.mkdirSync(PATHS.uploads, { recursive: true });
 
 // 前端由 Vite 构建到 dist/：React + Showdown + KaTeX + oreui-web 全部打包进产物
 const distReady = fs.existsSync(path.join(PATHS.dist, 'index.html'));
 if (distReady) app.use(express.static(PATHS.dist, { index: false, maxAge: 0 }));
+app.use('/uploads', express.static(PATHS.uploads, { index: false, maxAge: 0 }));
 
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -37,6 +41,30 @@ app.get('/api/health', (req, res) => {
 app.get('/api/settings', (req, res) => res.json(publicSettings()));
 app.put('/api/settings', (req, res) => res.json(updateSettings(req.body || {})));
 app.get('/api/skill', (req, res) => res.type('text/markdown; charset=utf-8').send(loadSkill()));
+
+/* ----------------------------- 上传 ----------------------------- */
+app.post('/api/upload', asyncRoute(async (req, res) => {
+  const name = String(req.body?.name || 'file').slice(0, 120);
+  const type = String(req.body?.type || 'application/octet-stream').slice(0, 80);
+  const raw = String(req.body?.data || '');
+  const base64 = raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw;
+  const buf = Buffer.from(base64, 'base64');
+  if (!buf.length) return res.status(400).json({ error: '文件内容为空' });
+  if (buf.length > 20 * 1024 * 1024) return res.status(413).json({ error: '文件不能超过 20MB' });
+  const ext = (path.extname(name) || '').slice(0, 12).replace(/[^.a-zA-Z0-9]/g, '');
+  const file = `${store.uid()}${ext}`;
+  fs.writeFileSync(path.join(PATHS.uploads, file), buf);
+  res.status(201).json({ id: store.uid(), file, name, type, size: buf.length, url: `/uploads/${file}` });
+}));
+
+/* ----------------------------- 记忆 ----------------------------- */
+app.get('/api/memories', (req, res) => res.json(memory.listMemories()));
+app.post('/api/memories', (req, res) => {
+  const m = memory.addMemory(req.body?.content, req.body?.tags);
+  if (!m) return res.status(400).json({ error: '记忆内容不能为空' });
+  res.status(201).json(m);
+});
+app.delete('/api/memories/:id', (req, res) => res.json({ ok: memory.deleteMemory(req.params.id) }));
 
 /* ----------------------------- 会话 ----------------------------- */
 app.get('/api/conversations', (req, res) => res.json(store.listConversations()));
@@ -76,16 +104,26 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   const c = store.getConversation(req.params.id);
   if (!c) return res.status(404).json({ error: '会话不存在' });
   const text = String(req.body?.content ?? '').trim();
-  if (!text) return res.status(400).json({ error: '消息不能为空' });
 
   const s = getSettings();
   const useStream = req.body?.stream !== undefined
     ? Boolean(req.body.stream)
     : String(s.STREAM ?? 'true') !== 'false';
 
-  const history = c.messages.map(({ role, content }) => ({ role, content }));
-  const userMsg = store.appendMessage(c.id, 'user', text);
-  const messages = buildMessages(history, text, s.EXTRA_SYSTEM_PROMPT);
+  const attachments = (Array.isArray(req.body?.attachments) ? req.body.attachments : [])
+    .filter((a) => a && typeof a.file === 'string' && a.file === path.basename(a.file))
+    .slice(0, 6)
+    .map((a) => ({
+      file: a.file,
+      name: String(a.name || a.file).slice(0, 120),
+      type: String(a.type || '').slice(0, 80),
+      size: Number(a.size) || 0,
+      url: `/uploads/${a.file}`,
+    }));
+  if (!text && !attachments.length) return res.status(400).json({ error: '消息不能为空' });
+  const history = c.messages.map(({ role, content, attachments: att }) => ({ role, content, attachments: att }));
+  const userMsg = store.appendMessage(c.id, 'user', text, attachments.length ? { attachments } : {});
+  const messages = buildMessages(history, text, s.EXTRA_SYSTEM_PROMPT, attachments);
 
   if (!useStream) {
     const content = await chat({ messages });
@@ -106,11 +144,63 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   const send = (obj) => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch { /* client gone */ } };
   send({ type: 'start', user: userMsg });
   try {
-    full = await chat({
-      messages,
-      onDelta: (d) => send({ type: 'delta', delta: d }),
-      onReasoning: (d) => { reasoning += d; send({ type: 'reasoning', delta: d }); },
-    });
+    const tools = s.ENABLE_TOOLS ? TOOL_DEFS : undefined;
+    let convo = messages;
+    for (let round = 0; round < 5; round += 1) {
+      let calls = [];
+      const run = (withTools) => chat({
+        messages: convo,
+        tools: withTools ? tools : undefined,
+        onDelta: (d) => { full += d; send({ type: 'delta', delta: d }); },
+        onReasoning: (d) => { reasoning += d; send({ type: 'reasoning', delta: d }); },
+        onToolCalls: (tc) => { calls = tc; },
+      });
+      let turn;
+      try {
+        turn = await run(Boolean(tools));
+      } catch (e) {
+        // 上游不支持 tools 时自动降级，避免整个对话不可用
+        if (tools && /tool|function|unsupported|invalid/i.test(e?.message || '')) {
+          calls = [];
+          turn = await run(false);
+        } else {
+          throw e;
+        }
+      }
+      if (!calls.length) break;
+
+      const ask = calls.find((c) => c.function?.name === 'ask_user');
+      if (ask) {
+        let args = {};
+        try { args = JSON.parse(ask.function?.arguments || '{}'); } catch { /* ignore */ }
+        const question = String(args.question || '请补充信息').slice(0, 2000);
+        const options = (Array.isArray(args.options) ? args.options : [])
+          .map((o) => String(o).slice(0, 200)).slice(0, 4);
+        const content = [turn, question].filter(Boolean).join('\n\n');
+        const assistant = store.appendMessage(c.id, 'assistant', content, {
+          reasoning: reasoning || undefined,
+          ask: { question, options },
+        });
+        send({ type: 'ask', message: assistant });
+        return;
+      }
+
+      calls = calls.map((c, i) => ({ ...c, id: c.id || `call_${round}_${i}` }));
+      const toolMessages = calls.map((c, i) => {
+        let args = {};
+        try { args = JSON.parse(c.function?.arguments || '{}'); } catch { /* ignore */ }
+        return {
+          role: 'tool',
+          tool_call_id: c.id || `call_${round}_${i}`,
+          content: executeTool(c.function?.name, args),
+        };
+      });
+      convo = [
+        ...convo,
+        { role: 'assistant', content: turn || null, tool_calls: calls },
+        ...toolMessages,
+      ];
+    }
     const assistant = store.appendMessage(c.id, 'assistant', full, reasoning ? { reasoning } : {});
     send({ type: 'done', message: assistant });
   } catch (e) {

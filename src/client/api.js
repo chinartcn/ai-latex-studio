@@ -26,13 +26,19 @@ export const parseMessage = (content) =>
   api('/api/render-message', { method: 'POST', body: JSON.stringify({ content, deferLatex: true }) });
 export const renderSource = (source, force = false) =>
   api('/api/render', { method: 'POST', body: JSON.stringify({ source, force }) });
+export const uploadFile = (payload) =>
+  api('/api/upload', { method: 'POST', body: JSON.stringify(payload) });
+export const listMemories = () => api('/api/memories');
+export const addMemory = (content, tags) =>
+  api('/api/memories', { method: 'POST', body: JSON.stringify({ content, tags }) });
+export const deleteMemory = (id) => api(`/api/memories/${id}`, { method: 'DELETE' });
 
 /** SSE 流式对话：onEvent({type:'start'|'delta'|'done'|'error', ...}) */
-export async function streamChat(id, content, stream, onEvent, signal) {
+export async function streamChat(id, content, stream, onEvent, signal, attachments = []) {
   const resp = await fetch(`/api/conversations/${id}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content, stream }),
+    body: JSON.stringify({ content, stream, attachments }),
     signal,
   });
   if (!resp.ok) {

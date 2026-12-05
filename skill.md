@@ -28,6 +28,7 @@ version: 1.1.0
 | `\(a^2+b^2\)` | KaTeX 排版为行内公式 |
 | 语言标签为 `LaTeX` 的围栏块，内容是公式 | KaTeX 排版（display 模式） |
 | 语言标签为 `LaTeX` 的围栏块，内容含 `\begin{tikzpicture}` / `\begin{neuralnetwork}` / `\draw` / `\node` 等 | 本地 TeX 引擎编译为 **SVG 矢量图** 嵌入页面 |
+| 语言标签为 `svg` 的围栏块，内容是完整 `<svg>...</svg>` | 直接作为矢量图渲染，并支持全屏 / 下载 |
 | 其它语言标签的围栏块（如 `python`） | 原样显示为代码块 |
 
 引擎是**先按上述规则切块，再分别渲染**：文字块才跑 Showdown，公式块绝不会经过 Markdown 转义，所以 `\frac`、`_`、`^` 不会被破坏。前端是 React，界面采用 Ore UI 风格并支持白日 / 黑夜切换。
@@ -126,6 +127,7 @@ $$
 
 - `\begin{tikzpicture}` 里**不要**再嵌套一层 `\begin{document}`。
 - 一个代码块放**一张图**。多张图请分成多个语言标签为 `LaTeX` 的围栏代码块，各自独立编译、各自缓存。
+- 需要直接给 SVG 时，使用 ` ```svg ` 围栏块，内容必须是完整的 `<svg>...</svg>`，保留 `viewBox`；不要包含 `<script>`、`on*` 事件属性或外部资源引用。
 - 节点文字里用 `\\` 换行时，节点样式需带 `align=center`。
 - **`of` 后面只能接节点名，不能接坐标**：`above=3mm of b`、`right=of a` 是合法的；`above=3mm of (0,1)`、`left=20mm of (0,0)` 会报 `No shape named '(0' is known`。需要绝对坐标时改用 `at (x,y)`，或先把坐标命名成节点：
   ```LaTeX

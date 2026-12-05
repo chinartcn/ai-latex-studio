@@ -155,6 +155,32 @@ function Figure({ block, recompile, toast }) {
   );
 }
 
+function SvgBlock({ block, toast }) {
+  const [fullscreen, setFullscreen] = useState(false);
+  const src = useMemo(() => svgDataUrl(block.svg), [block.svg]);
+  return (
+    <div className="figure">
+      <div className="figure-head">
+        <div className="figure-title">
+          <OreTag variant="primary" outlined>SVG</OreTag>
+          <span className="figure-status status-svg">矢量图</span>
+        </div>
+        <div className="figure-actions">
+          <OreButton variant="default" color="secondary"
+                     onClick={() => copyText(block.svg, toast, 'SVG 源码已复制')}>复制源码</OreButton>
+          <OreButton variant="default" color="secondary" onClick={() => setFullscreen(true)}>全屏</OreButton>
+          <OreButton variant="default" color="secondary"
+                     onClick={() => downloadSvg(block.svg, toast)}>下载 SVG</OreButton>
+        </div>
+      </div>
+      <div className="figure-canvas">
+        <SvgImage src={src} alt="SVG 图形" />
+      </div>
+      {fullscreen && <SvgFullscreen src={src} onClose={() => setFullscreen(false)} />}
+    </div>
+  );
+}
+
 function BlockView({ block, recompile, toast }) {
   switch (block.type) {
     case 'text':
@@ -163,6 +189,8 @@ function BlockView({ block, recompile, toast }) {
       return <pre className="code"><code>{block.code}</code></pre>;
     case 'math':
       return <div className="math" dangerouslySetInnerHTML={{ __html: renderKatex(block.tex, block.display) }} />;
+    case 'svg':
+      return <SvgBlock block={block} toast={toast} />;
     case 'latex':
       return <Figure block={block} recompile={recompile} toast={toast} />;
     default:
@@ -170,7 +198,58 @@ function BlockView({ block, recompile, toast }) {
   }
 }
 
-export function MessageContent({ content, reasoning = '', streaming = false, toast }) {
+function AskCard({ ask, onAnswer }) {
+  const [text, setText] = useState('');
+  if (!ask) return null;
+  const options = Array.isArray(ask.options) ? ask.options : [];
+  if (ask.answered) {
+    return <div className="ask-card ask-answered">已回答</div>;
+  }
+  return (
+    <div className="ask-card">
+      <div className="ask-title">需要你确认</div>
+      {options.length > 0 && (
+        <div className="ask-options">
+          {options.map((o) => (
+            <OreButton key={o} color="secondary" onClick={() => onAnswer?.(o)}>{o}</OreButton>
+          ))}
+        </div>
+      )}
+      <form className="ask-form" onSubmit={(e) => e.preventDefault()}>
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              if (text.trim()) onAnswer?.(text.trim());
+            }
+          }}
+          placeholder="输入回答…"
+        />
+        <OreButton variant="hero" onClick={() => { if (text.trim()) onAnswer?.(text.trim()); }}>发送</OreButton>
+      </form>
+    </div>
+  );
+}
+
+function AttachmentList({ attachments }) {
+  if (!attachments?.length) return null;
+  return (
+    <div className="msg-attachments">
+      {attachments.map((a) => (
+        <a key={a.id || a.file || a.url} className="msg-attachment" href={a.url} target="_blank" rel="noopener noreferrer">
+          {a.type?.startsWith('image/')
+            ? <img src={a.url} alt={a.name} loading="lazy" />
+            : <span className="attach-icon">📄</span>}
+          <span>{a.name}</span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast }) {
   const [blocks, setBlocks] = useState(() => cache.get(keyOf(content, false)) || null);
   const [force, setForce] = useState(0);
   const toastRef = useRef(toast);
@@ -228,6 +307,7 @@ export function MessageContent({ content, reasoning = '', streaming = false, toa
   if (streaming) {
     return (
       <div className="msg-content">
+        <AttachmentList attachments={attachments} />
         {reasoning && (
           <details className="reasoning" open={!content}>
             <summary>思考过程</summary>
@@ -243,6 +323,7 @@ export function MessageContent({ content, reasoning = '', streaming = false, toa
   }
   return (
     <div className="msg-content">
+      <AttachmentList attachments={attachments} />
       {reasoning && (
         <details className="reasoning">
           <summary>思考过程</summary>
@@ -254,11 +335,12 @@ export function MessageContent({ content, reasoning = '', streaming = false, toa
       ) : (
         blocks.map((b, i) => <BlockView key={i} block={b} recompile={recompile} toast={toast} />)
       )}
+      {ask && <AskCard ask={ask} onAnswer={onAnswer} />}
     </div>
   );
 }
 
-export function MessageRow({ message, model, streaming = false, toast }) {
+export function MessageRow({ message, model, streaming = false, toast, onAskAnswer }) {
   const isUser = message.role === 'user';
   const time = (() => {
     try { return new Date(message.createdAt || Date.now()).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
@@ -272,7 +354,9 @@ export function MessageRow({ message, model, streaming = false, toast }) {
           <span>{isUser ? '你' : `AI · ${model || ''}`}</span>
           <span className="msg-time">{time}</span>
         </div>
-        <MessageContent content={message.content || ''} reasoning={message.reasoning || ''} streaming={streaming} toast={toast} />
+        <MessageContent content={message.content || ''} reasoning={message.reasoning || ''}
+                        attachments={message.attachments || []} ask={message.ask}
+                        onAnswer={onAskAnswer} streaming={streaming} toast={toast} />
       </div>
     </div>
   );

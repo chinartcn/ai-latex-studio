@@ -12,6 +12,9 @@ export const PATHS = {
   settings: path.join(ROOT, 'data', 'settings.json'),
   db: path.join(ROOT, 'data', 'db.json'),
   data: path.join(ROOT, 'data'),
+  conversations: path.join(ROOT, 'data', 'conversations'),
+  uploads: path.join(ROOT, 'data', 'uploads'),
+  memories: path.join(ROOT, 'data', 'memories.json'),
   cache: path.join(ROOT, 'cache'),
   tex: path.join(ROOT, 'tex'),
   preamble: path.join(ROOT, 'tex', 'preamble.tex'),
@@ -52,6 +55,7 @@ const DEFAULTS = {
   TEX_MAX_SOURCE: '20000',
   RENDER_THROTTLE_MS: '350',
   INJECT_SKILL: 'true',
+  ENABLE_TOOLS: 'true',
 };
 
 export function env(key, fallback) {
@@ -87,6 +91,7 @@ export function getSettings() {
   s.TEX_CONCURRENCY = Math.max(1, Math.min(8, Number(env('TEX_CONCURRENCY')) || 2));
   s.TEX_MAX_SOURCE = Number(env('TEX_MAX_SOURCE')) || 20000;
   s.RENDER_THROTTLE_MS = Number(env('RENDER_THROTTLE_MS')) || 350;
+  s.ENABLE_TOOLS = env('ENABLE_TOOLS') !== 'false';
   s.OPENAI_TEMPERATURE = Number(s.OPENAI_TEMPERATURE);
   return s;
 }

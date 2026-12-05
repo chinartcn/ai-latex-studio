@@ -1,4 +1,7 @@
-import { getSettings, loadSkill } from './config.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { getSettings, loadSkill, PATHS } from './config.js';
 
 /** 把 baseURL 归一成 /chat/completions 完整地址 */
 export function completionURL(baseURL) {
@@ -19,7 +22,40 @@ export function completionURL(baseURL) {
   return query ? `${p}?${query}` : p;
 }
 
-export function buildMessages(history, userText, extra) {
+function attachmentPart(att) {
+  const file = path.join(PATHS.uploads, path.basename(String(att.file || '')));
+  let buf;
+  try { buf = fs.readFileSync(file); } catch { return null; }
+  const type = String(att.type || '');
+  const name = String(att.name || att.file || 'file');
+  if (type.startsWith('image/')) {
+    return { type: 'image_url', image_url: { url: `data:${type};base64,${buf.toString('base64')}` } };
+  }
+  if (type.startsWith('text/') || /\.(txt|md|markdown|json|csv|log|tex)$/i.test(name)) {
+    return { type: 'text', text: `[附件 ${name}]\n${buf.toString('utf8').slice(0, 30000)}` };
+  }
+  if (type === 'application/pdf' || /\.pdf$/i.test(name)) {
+    try {
+      const text = execFileSync('pdftotext', [file, '-'], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+      return { type: 'text', text: `[附件 ${name}]\n${text.slice(0, 30000)}` };
+    } catch { /* 没有 pdftotext 时退化为文件说明 */ }
+  }
+  return { type: 'text', text: `[附件 ${name}（${type || '未知类型'}，${buf.length} 字节）已上传]` };
+}
+
+function messageContent(text, attachments) {
+  const list = Array.isArray(attachments) ? attachments : [];
+  if (!list.length) return text;
+  const parts = [];
+  if (text) parts.push({ type: 'text', text });
+  for (const att of list) {
+    const p = attachmentPart(att);
+    if (p) parts.push(p);
+  }
+  return parts.length ? parts : text;
+}
+
+export function buildMessages(history, userText, extra, currentAttachments = []) {
   const settings = getSettings();
   const messages = [];
   const parts = [];
@@ -32,14 +68,20 @@ export function buildMessages(history, userText, extra) {
       );
     }
   }
+  if (String(settings.ENABLE_TOOLS) !== 'false') {
+    parts.push(
+      '你可以调用工具：ask_user 用于向用户提问；remember 用于把用户明确要求长期记住的信息写入长期记忆；' +
+      'recall 用于在回答涉及用户偏好、历史约定或个人信息前检索长期记忆。需要澄清时优先用 ask_user。',
+    );
+  }
   if (extra) parts.push(`\n附加要求：\n${extra}`);
   if (parts.length) messages.push({ role: 'system', content: parts.join('\n\n') });
 
   for (const m of history) {
     if (!m || !['user', 'assistant'].includes(m.role)) continue;
-    messages.push({ role: m.role, content: String(m.content || '') });
+    messages.push({ role: m.role, content: messageContent(String(m.content || ''), m.attachments) });
   }
-  messages.push({ role: 'user', content: userText });
+  messages.push({ role: 'user', content: messageContent(userText, currentAttachments) });
   return messages;
 }
 
@@ -58,7 +100,7 @@ async function readError(resp) {
  * 调用 OpenAI 格式 /chat/completions。
  * onDelta 存在时走 SSE 流式，返回拼接后的完整文本；否则返回普通 JSON 响应文本。
  */
-export async function chat({ messages, onDelta, onReasoning, signal, overrides = {} }) {
+export async function chat({ messages, onDelta, onReasoning, onToolCalls, tools, signal, overrides = {} }) {
   const s = { ...getSettings(), ...overrides };
   if (!s.OPENAI_API_KEY || s.OPENAI_API_KEY === 'sk-your-key-here') {
     throw new Error('尚未配置 API Key，请在右上角「设置」中填写，或编辑 .env 的 OPENAI_API_KEY');
@@ -71,6 +113,10 @@ export async function chat({ messages, onDelta, onReasoning, signal, overrides =
     temperature: Number.isFinite(Number(s.OPENAI_TEMPERATURE)) ? Number(s.OPENAI_TEMPERATURE) : 0.3,
     stream,
   };
+  if (Array.isArray(tools) && tools.length) {
+    payload.tools = tools;
+    payload.tool_choice = 'auto';
+  }
 
   const resp = await fetch(url, {
     method: 'POST',
@@ -88,8 +134,13 @@ export async function chat({ messages, onDelta, onReasoning, signal, overrides =
 
   if (!stream) {
     const data = await resp.json();
-    const text = data?.choices?.[0]?.message?.content;
-    if (typeof text !== 'string') throw new Error('上游响应缺少 choices[0].message.content');
+    const msg = data?.choices?.[0]?.message;
+    if (msg?.tool_calls?.length && typeof onToolCalls === 'function') onToolCalls(msg.tool_calls);
+    const text = msg?.content;
+    if (typeof text !== 'string') {
+      if (msg?.tool_calls?.length) return '';
+      throw new Error('上游响应缺少 choices[0].message.content');
+    }
     return text;
   }
 
@@ -99,11 +150,14 @@ export async function chat({ messages, onDelta, onReasoning, signal, overrides =
     const text = await resp.text();
     let data;
     try { data = JSON.parse(text); } catch { /* ignore */ }
-    const content = data?.choices?.[0]?.message?.content;
+    const msg = data?.choices?.[0]?.message;
+    if (msg?.tool_calls?.length && typeof onToolCalls === 'function') onToolCalls(msg.tool_calls);
+    const content = msg?.content;
     if (typeof content === 'string') {
-      onDelta(content);
+      if (content) onDelta(content);
       return content;
     }
+    if (msg?.tool_calls?.length) return '';
     throw new Error(`上游返回 JSON 而不是 SSE：${text.slice(0, 300)}`);
   }
 
@@ -112,6 +166,7 @@ export async function chat({ messages, onDelta, onReasoning, signal, overrides =
   const decoder = new TextDecoder();
   let buffer = '';
   let full = '';
+  const toolCalls = [];
 
   const handleEvent = (raw) => {
     const lines = raw.split(/\r?\n/);
@@ -133,6 +188,17 @@ export async function chat({ messages, onDelta, onReasoning, signal, overrides =
         full += delta;
         onDelta(delta);
       }
+      const tc = j?.choices?.[0]?.delta?.tool_calls;
+      if (Array.isArray(tc)) {
+        for (const part of tc) {
+          const idx = Number.isInteger(part?.index) ? part.index : toolCalls.length;
+          if (!toolCalls[idx]) toolCalls[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } };
+          const cur = toolCalls[idx];
+          if (part?.id) cur.id = part.id;
+          if (part?.function?.name) cur.function.name += part.function.name;
+          if (part?.function?.arguments) cur.function.arguments += part.function.arguments;
+        }
+      }
     }
   };
 
@@ -151,5 +217,7 @@ export async function chat({ messages, onDelta, onReasoning, signal, overrides =
   }
   buffer += decoder.decode();
   if (buffer.trim()) handleEvent(buffer.replace(/\r/g, ''));
+  const calls = toolCalls.filter(Boolean);
+  if (calls.length && typeof onToolCalls === 'function') onToolCalls(calls);
   return full;
 }

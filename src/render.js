@@ -30,6 +30,8 @@ export function parseBlocks(content) {
       const lang = (m[2] || '').toLowerCase();
       if (LATEX_LANGS.has(lang)) {
         blocks.push({ type: 'latex', tex: m[3].trim(), lang });
+      } else if (lang === 'svg') {
+        blocks.push({ type: 'svg', svg: m[3].trim(), lang });
       } else {
         blocks.push({ type: 'code', code: m[3].replace(/\n$/, ''), lang: m[2] || '' });
       }

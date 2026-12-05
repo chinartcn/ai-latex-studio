@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createConversation, deleteConversation, getConversation, getHealth, getSettings,
-  listConversations, patchConversation, putSettings, streamChat,
+  listConversations, patchConversation, putSettings, streamChat, uploadFile,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
 import { OreButton, OreDivider, OreSpinner, OreSwitch, OreTag } from './components/Ore.jsx';
 import { SettingsDrawer, SkillModal } from './components/SettingsDrawer.jsx';
 import { LatexEditor } from './components/LatexEditor.jsx';
+import { MemoryModal } from './components/MemoryModal.jsx';
 
 const EXAMPLES = [
   { label: '推导 softmax 梯度', prompt: '用 $$ 推导 softmax 的梯度，并解释每一步' },
@@ -24,15 +25,19 @@ export default function App() {
   const [currentId, setCurrentId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
+  const [attachments, setAttachments] = useState([]);
+  const [uploading, setUploading] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [hint, setHint] = useState('');
   const [toastText, setToastText] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [showSkill, setShowSkill] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
+  const [showMemory, setShowMemory] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const abortRef = useRef(null);
   const endRef = useRef(null);
+  const fileRef = useRef(null);
   const booted = useRef(false);
 
   const toast = useCallback((msg) => {
@@ -40,6 +45,31 @@ export default function App() {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => setToastText(''), 2600);
   }, []);
+
+  const addFiles = async (files) => {
+    const list = [...files].filter(Boolean).slice(0, Math.max(0, 6 - attachments.length));
+    if (!list.length) return;
+    setUploading(true);
+    try {
+      const uploaded = await Promise.all(list.map(async (f) => {
+        const data = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = reject;
+          r.readAsDataURL(f);
+        });
+        return uploadFile({ name: f.name, type: f.type, data });
+      }));
+      setAttachments((prev) => [...prev, ...uploaded].slice(0, 6));
+    } catch (e) {
+      toast(e.message || '上传失败');
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
+  const removeAttachment = (id) => setAttachments((prev) => prev.filter((a) => a.id !== id));
 
   const toggleTheme = useCallback(() => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -118,7 +148,8 @@ export default function App() {
   const send = useCallback(async (raw) => {
     if (streaming) return;
     const content = (raw ?? draft).trim();
-    if (!content) return;
+    const atts = attachments;
+    if (!content && !atts.length) return;
     try {
       let id = currentId;
       if (!id) {
@@ -129,8 +160,12 @@ export default function App() {
       }
       setDraft('');
       setHint('');
+      setAttachments([]);
+      setMessages((prev) => prev.map((m) => (
+        m.ask && !m.ask.answered ? { ...m, ask: { ...m.ask, answered: true } } : m
+      )));
       const now = new Date().toISOString();
-      const userMsg = { id: `tmp-u-${Date.now()}`, role: 'user', content, createdAt: now };
+      const userMsg = { id: `tmp-u-${Date.now()}`, role: 'user', content, createdAt: now, attachments: atts };
       const aiMsg = { id: `tmp-a-${Date.now()}`, role: 'assistant', content: '', createdAt: now, streaming: true };
       setMessages((prev) => [...prev, userMsg, aiMsg]);
       setStreaming(true);
@@ -151,6 +186,9 @@ export default function App() {
             i === prev.length - 1
               ? { ...m, reasoning: ((m.reasoning || '') + ev.delta).slice(-4000) }
               : m));
+        } else if (ev.type === 'ask') {
+          setMessages((prev) => prev.map((m, i) =>
+            i === prev.length - 1 ? { ...ev.message, streaming: false } : m));
         } else if (ev.type === 'done') {
           setMessages((prev) => prev.map((m, i) =>
             i === prev.length - 1
@@ -165,7 +203,7 @@ export default function App() {
         } else if (ev.type === 'error') {
           throw new Error(ev.error);
         }
-      }, controller.signal);
+      }, controller.signal, atts);
 
       await loadConversations();
     } catch (e) {
@@ -178,7 +216,7 @@ export default function App() {
       abortRef.current = null;
       setStreaming(false);
     }
-  }, [streaming, draft, currentId, settings.stream, loadConversations, toast]);
+  }, [streaming, draft, attachments, currentId, settings.stream, loadConversations, toast]);
 
   const onStreamToggle = async (v) => {
     try {
@@ -231,6 +269,9 @@ export default function App() {
           </div>
           <div className="sidebar-label">工具</div>
           <div className="sidebar-tools">
+            <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowMemory(true); }}>
+              🧠 记忆
+            </OreButton>
             <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowSkill(true); }} title="查看 AI 写作规范">
               skill.md
             </OreButton>
@@ -261,15 +302,37 @@ export default function App() {
                 <div className="welcome-note">主题：{theme === 'dark' ? '黑夜' : '白日'} · 右上角一键切换</div>
               </div>
             ) : (
-              messages.map((m) => (
-                <MessageRow key={m.id} message={m} model={settings.model} streaming={Boolean(m.streaming)} toast={toast} />
-              ))
+              messages.map((m, idx) => {
+                const answered = m.ask && messages.slice(idx + 1).some((x) => x.role === 'user');
+                const item = answered && !m.ask.answered ? { ...m, ask: { ...m.ask, answered: true } } : m;
+                return (
+                  <MessageRow key={m.id} message={item} model={settings.model}
+                              streaming={Boolean(m.streaming)} toast={toast}
+                              onAskAnswer={(text) => send(text)} />
+                );
+              })
             )}
             <div ref={endRef} />
           </div>
 
           <div className="composer">
             <div className="composer-hint">{hint}</div>
+            <input ref={fileRef} type="file" multiple hidden
+                   accept="image/*,.txt,.md,.markdown,.json,.csv,.log,.tex,.pdf"
+                   onChange={(e) => addFiles(e.target.files)} />
+            {attachments.length > 0 && (
+              <div className="attach-list">
+                {attachments.map((a) => (
+                  <div className="attach-chip" key={a.id}>
+                    {a.type?.startsWith('image/')
+                      ? <img src={a.url} alt={a.name} />
+                      : <span className="attach-icon">📄</span>}
+                    <span className="attach-name" title={a.name}>{a.name}</span>
+                    <button className="attach-remove" onClick={() => removeAttachment(a.id)} aria-label="移除附件">×</button>
+                  </div>
+                ))}
+              </div>
+            )}
             <textarea
               className="composer-input"
               rows={3}
@@ -280,12 +343,15 @@ export default function App() {
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
             />
             <div className="composer-bar">
+              <OreButton color="secondary" onClick={() => fileRef.current?.click()} disabled={streaming || uploading}>
+                {uploading ? '上传中…' : '📎 附件'}
+              </OreButton>
               <div className="switch-wrap">
                 <OreSwitch checked={Boolean(settings.stream)} onChange={onStreamToggle} disabled={streaming} />
                 <span>流式输出</span>
               </div>
               <span className="composer-tip">公式与图形在回复结束后自动排版</span>
-              <OreButton variant="hero" onClick={() => send()} disabled={streaming} loading={streaming}>
+              <OreButton variant="hero" onClick={() => send()} disabled={streaming || uploading} loading={streaming}>
                 {streaming ? '生成中' : '发送 ↵'}
               </OreButton>
             </div>
@@ -297,6 +363,7 @@ export default function App() {
                       onSaved={(s) => { setSettings(s); loadHealth(); }} toast={toast} />
       <SkillModal open={showSkill} onClose={() => setShowSkill(false)} toast={toast} />
       <LatexEditor open={showEditor} onClose={() => setShowEditor(false)} toast={toast} />
+      <MemoryModal open={showMemory} onClose={() => setShowMemory(false)} toast={toast} />
       <div className={`toast ${toastText ? '' : 'hidden'}`}>{toastText}</div>
       {!health && <div className="boot"><OreSpinner /> 正在连接服务…</div>}
     </div>
