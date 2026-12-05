@@ -19,8 +19,8 @@ function mergeServerMessages(local, server) {
       used.add(m.id);
       continue;
     }
-    // 本地已有但服务端没有的回答：保留，避免被同步覆盖掉
-    if (m.role === 'assistant' && !m.streaming && !String(m.id || '').startsWith('tmp-')) {
+    // 本地已有但服务端没有的回答：保留，避免被同步覆盖掉；生成中的草稿也必须保留，否则后续增量没有落点
+    if (m.role === 'assistant' && (m.streaming || m.draft || !String(m.id || '').startsWith('tmp-'))) {
       out.push(m);
     }
   }
@@ -28,6 +28,43 @@ function mergeServerMessages(local, server) {
     if (!used.has(m.id) && !out.some((x) => x.id === m.id)) out.push(m);
   }
   return out;
+}
+
+/** 把 /live 的落盘消息与生成快照合并进当前消息列表；生成中始终保留一条流式占位 */
+function mergeLiveMessages(prev, live) {
+  let merged = mergeServerMessages(prev, live.messages);
+  if (!live.generating) return merged;
+  const snap = live.snapshot;
+  const snapshot = {
+    id: `live-a-${Date.now()}`,
+    role: 'assistant',
+    content: snap?.full || '',
+    reasoning: snap?.reasoning || '',
+    ui: snap?.ui || [],
+    math: snap?.math || [],
+    tools: snap?.tools || [],
+    createdAt: new Date().toISOString(),
+    streaming: true,
+  };
+  const last = merged[merged.length - 1];
+  if (last && last.role === 'assistant' && (last.streaming || last.draft)) {
+    return merged.map((m, i) => (i === merged.length - 1 ? { ...m, ...snapshot, id: m.id } : m));
+  }
+  return [...merged, snapshot];
+}
+
+/** SSE 断开后的兜底：轮询 /live，把快照持续合并进最后一条 assistant，直到生成结束 */
+async function pollLiveUntilDone(id, isCurrent, applyLive) {
+  for (let i = 0; i < 400; i += 1) {
+    if (!isCurrent()) return;
+    try {
+      const live = await getLive(id);
+      if (!isCurrent()) return;
+      applyLive(live);
+      if (!live.generating) return;
+    } catch { /* 网络抖动，继续重试 */ }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
 }
 
 /** 同一个 widget_id 重复渲染时更新已有卡片，避免追加出重复界面 */
@@ -86,22 +123,6 @@ function mergeFloat(prev, widget, closed = false) {
   return next;
 }
 
-/** 轮询直到生成结束，只在结束时一次性载入完整消息，避免覆盖已经流式显示的内容 */
-async function syncUntilDone(id, isCurrent, getConv, apply, onWait) {
-  onWait?.();
-  for (let i = 0; i < 400; i += 1) {
-    if (!isCurrent()) return;
-    try {
-      const conv = await getConv(id);
-      if (!isCurrent()) return;
-      if (!conv.generating) {
-        apply(conv.messages || []);
-        return;
-      }
-    } catch { /* 网络抖动，继续重试 */ }
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-  }
-}
 import { OreButton, OreDivider, OreSpinner, OreSwitch, OreTag } from './components/Ore.jsx';
 import { SettingsDrawer, SkillModal } from './components/SettingsDrawer.jsx';
 import { LatexEditor } from './components/LatexEditor.jsx';
@@ -409,6 +430,11 @@ export default function App() {
       try { attachRef.current.abort(); } catch { /* ignore */ }
       attachRef.current = null;
     }
+    // 恢复流成为唯一消费者，避免与仍在进行的发送流同时写消息
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
     const controller = new AbortController();
     attachRef.current = controller;
     attachIdRef.current = id;
@@ -528,20 +554,18 @@ export default function App() {
         setStreaming(false);
         setHint('');
         void loadConversations();
-        // 流异常结束（尤其刷新后）时，轮询到生成结束并载入完整回复
+        // 流异常结束（尤其刷新后）时，轮询 /live 并持续写入快照，避免看起来卡住不输出
         if (!settled && currentIdRef.current === id) {
           setStreaming(true);
-          void syncUntilDone(
+          void pollLiveUntilDone(
             id,
             () => currentIdRef.current === id,
-            getConversation,
-            (msgs) => {
+            (live) => {
               if (currentIdRef.current !== id) return;
-              setMessages(msgs);
-              setStreaming(false);
-              setHint('');
+              setMessages((prev) => mergeLiveMessages(prev, live));
+              setStreaming(Boolean(live.generating));
+              setHint(live.generating ? '等待生成完成…' : '');
             },
-            () => setHint('等待生成完成…'),
           );
         }
       }
@@ -646,37 +670,22 @@ export default function App() {
     try {
       const live = await getLive(convId);
       if (currentIdRef.current !== convId) return;
-      const snap = live.snapshot;
-      setMessages((prev) => {
-        let merged = mergeServerMessages(prev, live.messages);
-        // 生成中的部分内容尚未落盘，用服务端快照补一条流式消息，避免同步后丢字
-        if (live.generating && snap
-            && (snap.full || snap.reasoning || snap.ui?.length || snap.math?.length || snap.tools?.length)) {
-          const snapshot = {
-            id: `live-a-${Date.now()}`,
-            role: 'assistant',
-            content: snap.full || '',
-            reasoning: snap.reasoning || '',
-            ui: snap.ui || [],
-            math: snap.math || [],
-            tools: snap.tools || [],
-            createdAt: new Date().toISOString(),
-            streaming: true,
-          };
-          const last = merged[merged.length - 1];
-          if (last && last.role === 'assistant' && (last.streaming || last.draft)) {
-            merged = merged.map((m, i) => (i === merged.length - 1 ? { ...m, ...snapshot, id: m.id } : m));
-          } else {
-            merged = [...merged, snapshot];
-          }
-        }
-        return merged;
-      });
+      setMessages((prev) => mergeLiveMessages(prev, live));
       setAgentsList(live.agents || []);
       setFloatWins(live.windows || []);
       if (live.generating) {
         setStreaming(true);
-        if (attachIdRef.current !== convId) setTimeout(() => { void attachStream(convId); }, 0);
+        // 同步即重建唯一的恢复流：停掉旧的发送/恢复流，避免残留连接不再产出事件
+        if (attachRef.current) {
+          try { attachRef.current.abort(); } catch { /* ignore */ }
+          attachRef.current = null;
+        }
+        attachIdRef.current = null;
+        if (abortRef.current) {
+          abortRef.current.abort();
+          abortRef.current = null;
+        }
+        setTimeout(() => { void attachStream(convId); }, 0);
       } else {
         setStreaming(false);
         setHint('');
