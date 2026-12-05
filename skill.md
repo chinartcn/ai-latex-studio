@@ -52,7 +52,15 @@ version: 1.1.0
 \usepackage{neuralnetwork}
 ```
 
-已加载的 TikZ 库：`arrows.meta`、`positioning`、`shapes`、`shapes.geometric`、`shapes.misc`、`calc`、`fit`、`backgrounds`、`chains`、`decorations.pathreplacing`、`matrix`、`patterns`、`intersections`。
+已加载的 TikZ 库：
+
+- 基础与定位：`arrows.meta`、`arrows`、`positioning`、`calc`、`fit`、`backgrounds`、`chains`
+- 形状：`shapes`、`shapes.geometric`、`shapes.misc`、`shapes.symbols`、`shapes.arrows`、`shapes.callouts`、`shapes.multipart`
+- 路径与装饰：`decorations.pathreplacing`、`decorations.pathmorphing`、`decorations.markings`、`decorations.text`、`patterns`、`intersections`、`bending`、`through`、`quotes`、`angles`
+- 图表与结构：`matrix`、`trees`、`mindmap`、`automata`、`er`、`graphs`、`graphs.standard`
+- 其他：`plotmarks`、`shadings`、`fadings`、`perspective`、`spy`、`turtle`、`knots`、`hobby`、`lindenmayersystems`、`calendar`、`folding`
+
+额外宏包按需自动加载：`circuitikz`（电路图）、`forest`（树形图）、`tikz-cd`（交换图）。
 
 `neuralnetwork.sty` 由项目内置（`tex/neuralnetwork.sty`），不依赖系统是否安装该宏包。
 

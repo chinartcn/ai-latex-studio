@@ -11,14 +11,23 @@
 \usepackage{amsmath,amssymb,mathtools}
 \usepackage{xcolor}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,shapes,shapes.geometric,shapes.misc,
-  calc,fit,backgrounds,chains,decorations.pathreplacing,matrix,patterns,intersections}
+\usetikzlibrary{arrows.meta,arrows,positioning,
+  shapes,shapes.geometric,shapes.misc,shapes.symbols,shapes.arrows,shapes.callouts,shapes.multipart,
+  calc,fit,backgrounds,chains,matrix,patterns,intersections,
+  decorations.pathreplacing,decorations.pathmorphing,decorations.markings,decorations.text,
+  quotes,angles,through,bending,automata,trees,mindmap,er,graphs,graphs.standard,
+  plotmarks,shadings,fadings,perspective,spy,turtle,knots,hobby,
+  lindenmayersystems,calendar,folding}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.18}
 \usepackage{neuralnetwork}
+% 以下按需自动加载：
+% \usepackage{circuitikz}   使用 circuitikz 环境时
+% \usepackage{forest}       使用 forest 环境时
+% \usepackage{tikz-cd}      使用 tikzcd 环境时
 ```
 
-所以片段里可直接用：数学、颜色、TikZ 全部上述库、PGFPlots、neuralnetwork。
+所以片段里可直接用：数学、颜色、上述全部 TikZ 库、PGFPlots、neuralnetwork，以及 `circuitikz`、`forest`、`tikzcd` 环境。
 
 ## 2. 如何扩展
 
@@ -46,17 +55,17 @@
 | `listings` / `minted` | 代码高亮 | minted 需要 shell-escape，受限制 |
 | `algorithm2e` / `algorithmicx` | 伪代码 | 完整文档 |
 | `cancel` | 约分标记 | 需显式加载 |
-| `tikz-cd` | 交换图 | 可用 `tikzcd` 环境，需确认已加载 |
-| `forest` | 树形图 | 需显式加载 |
 | `ctex` | 中文 | 依赖中文字体，见 [tips.md](tips.md) |
 
 ## 4. TikZ 库补充
 
-默认已含常见库；若需要 `automata`、`decorations.markings`、`decorations.pathmorphing`、`mindmap`、`trees` 等，请写入 `tex/preamble.tex`：
+默认已含常用库（自动化机、树、思维导图、装饰、图论、3D 透视、电路图等）。仍需要的冷门库，写入 `tex/preamble.tex`：
 
 ```latex
-\usetikzlibrary{automata,decorations.markings,decorations.pathmorphing,trees}
+\usetikzlibrary{一两个未包含的库}
 ```
+
+`circuitikz`、`forest`、`tikz-cd` 已内置为可选宏包：片段里出现 `circuitikz`、`forest`、`tikzcd` 环境时会自动加载，不需要自己写 `\usepackage`。
 
 ## 5. 限制
 

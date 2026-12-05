@@ -159,7 +159,26 @@ export function needsTeX(src) {
 const DOC_CLASS_RE = /^[ \t]*\\documentclass\b/m;
 const BEGIN_DOC_RE = /\\begin\s*\{document\}/;
 const END_DOC_RE = /\\end\s*\{document\}/;
-const TIKZ_LIBS = 'arrows.meta,positioning,shapes,shapes.geometric,shapes.misc,calc,fit,backgrounds,chains,decorations.pathreplacing,matrix,patterns,intersections';
+const TIKZ_LIBS = [
+  'arrows.meta', 'arrows', 'positioning',
+  'shapes', 'shapes.geometric', 'shapes.misc', 'shapes.symbols', 'shapes.arrows', 'shapes.callouts', 'shapes.multipart',
+  'calc', 'fit', 'backgrounds', 'chains', 'matrix', 'patterns', 'intersections',
+  'decorations.pathreplacing', 'decorations.pathmorphing', 'decorations.markings', 'decorations.text',
+  'quotes', 'angles', 'through', 'bending',
+  'automata', 'trees', 'mindmap', 'er',
+  'graphs', 'graphs.standard',
+  'plotmarks', 'shadings', 'fadings', 'perspective', 'spy', 'turtle', 'knots', 'hobby',
+  'lindenmayersystems', 'calendar', 'folding',
+].join(',');
+
+const EXTRA_TEX_PACKAGES = ['circuitikz', 'forest', 'tikz-cd'];
+
+function usesExtraPackage(src, pkg) {
+  if (pkg === 'circuitikz') return /\\begin\s*\{circuitikz\}/.test(src);
+  if (pkg === 'forest') return /\\begin\s*\{forest\}/.test(src);
+  if (pkg === 'tikz-cd') return /\\begin\s*\{tikzcd\}/.test(src);
+  return false;
+}
 
 const TIKZ_USE_RE = /\\begin\s*\{(?:tikzpicture|axis|semilogxaxis|loglogaxis|circuitikz|forest|graph|tikzcd)\}|\\tikz\b|\\draw\b|\\node\b|\\path\b|\\fill\b|\\filldraw\b/;
 const PGF_USE_RE = /\\begin\s*\{(?:axis|semilogxaxis|loglogaxis)\}|\\addplot\b/;
@@ -178,6 +197,9 @@ function ensureDocumentPackages(src) {
     if (!hasPackage(src, 'tikz')) inject.push('\\usepackage{tikz}');
     const missing = TIKZ_LIBS.split(',').filter((lib) => !src.includes(lib));
     if (missing.length) inject.push(`\\usetikzlibrary{${missing.join(',')}}`);
+  }
+  for (const pkg of EXTRA_TEX_PACKAGES) {
+    if (usesExtraPackage(src, pkg) && !hasPackage(src, pkg)) inject.push(`\\usepackage{${pkg}}`);
   }
   if (PGF_USE_RE.test(src) && !hasPackage(src, 'pgfplots')) {
     inject.push('\\usepackage{pgfplots}\n\\pgfplotsset{compat=1.18}');
@@ -278,10 +300,11 @@ function buildDocument(src, mode) {
 \\usepackage{amsmath,amssymb,mathtools}
 \\usepackage{xcolor}
 \\usepackage{tikz}
-\\usetikzlibrary{arrows.meta,positioning,shapes,shapes.geometric,shapes.misc,calc,fit,backgrounds,chains,decorations.pathreplacing,matrix,patterns,intersections}
+\\usetikzlibrary{${TIKZ_LIBS}}
 \\usepackage{pgfplots}
 \\pgfplotsset{compat=1.18}
 \\usepackage{neuralnetwork}
+${EXTRA_TEX_PACKAGES.filter((pkg) => usesExtraPackage(src, pkg)).map((pkg) => `\\usepackage{${pkg}}`).join('\n')}
 \\pagestyle{empty}
 ${loadPreamble()}
 \\begin{document}
@@ -442,29 +465,48 @@ export async function renderLatex(src, { force = false } = {}) {
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ailatex-'));
       try {
         const isFullDoc = /\\documentclass/.test(src);
-        const texSource = isFullDoc ? src : buildDocument(src, tc.mode);
-        fs.writeFileSync(path.join(tmp, 'main.tex'), texSource, 'utf8');
+        let texSource = isFullDoc ? src : buildDocument(src, tc.mode);
+        const texFile = path.join(tmp, 'main.tex');
+        fs.writeFileSync(texFile, texSource, 'utf8');
 
-        let c1;
-        if (tc.engine === 'node-tectonic') {
-          copyLocalTexInputs(tmp);
-          c1 = await compileWithTectonic(tmp);
-        } else if (tc.tex === 'tectonic') {
-          // 系统/ Termux 安装的 tectonic（Android/Bionic 环境不能用 npm 的 glibc 二进制）
-          copyLocalTexInputs(tmp);
-          const tectonicArgs = [
-            ...(settings.TEX_DISABLE_SHELL_ESCAPE ? ['--untrusted'] : []),
-            '--outdir', tmp, 'main.tex',
-          ];
-          c1 = await run(tc.texPath || 'tectonic', tectonicArgs, {
-            cwd: tmp,
-            env: { XDG_CACHE_HOME: path.join(PATHS.cache, 'tex') },
-          });
-        } else {
+        const runEngine = async () => {
+          if (tc.engine === 'node-tectonic') {
+            copyLocalTexInputs(tmp);
+            return compileWithTectonic(tmp);
+          }
+          if (tc.tex === 'tectonic') {
+            // 系统/ Termux 安装的 tectonic（Android/Bionic 环境不能用 npm 的 glibc 二进制）
+            copyLocalTexInputs(tmp);
+            const tectonicArgs = [
+              ...(settings.TEX_DISABLE_SHELL_ESCAPE ? ['--untrusted'] : []),
+              '--outdir', tmp, 'main.tex',
+            ];
+            return run(tc.texPath || 'tectonic', tectonicArgs, {
+              cwd: tmp,
+              env: { XDG_CACHE_HOME: path.join(PATHS.cache, 'tex') },
+            });
+          }
           const shellArgs = settings.TEX_DISABLE_SHELL_ESCAPE ? ['-no-shell-escape'] : [];
           const common = [...shellArgs, '-interaction=nonstopmode', '-halt-on-error', `-output-directory=${tmp}`, 'main.tex'];
-          c1 = await run(tc.tex, common, { cwd: tmp });
+          return run(tc.tex, common, { cwd: tmp });
+        };
+
+        let c1 = await runEngine();
+
+        // 常见误写：\usetikzlibrary{rounded corners} 把样式当库名。
+        // 这类行会让整篇文档在导言区报 Missing \begin{document}，删掉该行后重试。
+        for (let attempt = 0; attempt < 3 && !c1.ok; attempt += 1) {
+          const m = /main\.tex:(\d+):/.exec(c1.log || '');
+          if (!m) break;
+          const lines = texSource.split('\n');
+          const idx = Number(m[1]) - 1;
+          if (!/\\usetikzlibrary\b/.test(lines[idx] || '')) break;
+          lines.splice(idx, 1);
+          texSource = lines.join('\n');
+          fs.writeFileSync(texFile, texSource, 'utf8');
+          c1 = await runEngine();
         }
+
         if (!c1.ok) {
           result = { kind: 'error', tex: src, error: 'LaTeX 编译失败', log: c1.log.slice(-6000) };
         } else {

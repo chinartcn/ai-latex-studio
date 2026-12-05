@@ -42,7 +42,7 @@
 
 - 同一内容不要反复调用；结果会带 `math_id`，可用 `inspect_artifact` / `reuse_artifact`。
 - 纯公式优先直接用 `$$...$$`（KaTeX 更快）；含 TikZ、`\documentclass`、复杂宏时才用本工具。
-- 默认自动加载 amsmath/amssymb/mathtools/xcolor/tikz/pgfplots/neuralnetwork 及常见 TikZ 库。
+- 默认自动加载 amsmath/amssymb/mathtools/xcolor/tikz/pgfplots/neuralnetwork 及常用 TikZ 库；`circuitikz`、`forest`、`tikzcd` 环境会按需自动加载对应宏包。
 - 需要额外宏包或 TikZ 库时，写入 `tex/preamble.tex`，不要在片段里写 `\usepackage`。
 - 禁止 shell-escape；`\includegraphics` 等外部文件不可用。
 - 详细语法与排错见 `skill/LaTeX/`。

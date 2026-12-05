@@ -1,8 +1,14 @@
 # TikZ / PGFPlots / 图形
 
-服务端自动加载 `tikz`、`pgfplots`（compat=1.18）、`neuralnetwork`，以及下列 TikZ 库：
+服务端自动加载 `tikz`、`pgfplots`（compat=1.18）、`neuralnetwork`，以及常用 TikZ 库：
 
-`arrows.meta, positioning, shapes, shapes.geometric, shapes.misc, calc, fit, backgrounds, chains, decorations.pathreplacing, matrix, patterns, intersections`
+- 定位与路径：`arrows.meta`、`arrows`、`positioning`、`calc`、`fit`、`backgrounds`、`chains`、`through`、`bending`、`quotes`、`angles`
+- 形状：`shapes`、`shapes.geometric`、`shapes.misc`、`shapes.symbols`、`shapes.arrows`、`shapes.callouts`、`shapes.multipart`
+- 装饰：`decorations.pathreplacing`、`decorations.pathmorphing`、`decorations.markings`、`decorations.text`、`patterns`、`intersections`
+- 结构：`matrix`、`trees`、`mindmap`、`automata`、`er`、`graphs`、`graphs.standard`
+- 其他：`plotmarks`、`shadings`、`fadings`、`perspective`、`spy`、`turtle`、`knots`、`hobby`、`lindenmayersystems`、`calendar`、`folding`
+
+`circuitikz`、`forest`、`tikz-cd` 会在出现对应环境时自动加载。
 
 ## 1. 基本绘图
 
