@@ -199,9 +199,10 @@ function run(cmd, args, opts = {}) {
       clearTimeout(timer);
       resolve({ ok: false, log: `${log}\n${e.message}` });
     });
-    p.on('close', (code) => {
+    p.on('close', (code, signal) => {
       clearTimeout(timer);
-      resolve({ ok: code === 0, log });
+      const tail = code === 0 ? '' : `\n[进程退出: code=${code}${signal ? `, signal=${signal}` : ''}]`;
+      resolve({ ok: code === 0, log: `${log}${tail}` });
     });
   });
 }
@@ -281,7 +282,8 @@ export async function renderLatex(src, { force = false } = {}) {
     .digest('hex');
   if (!force) {
     const hit = readCache(key);
-    if (hit) return hit;
+    // 只复用成功结果；旧版本会把超时/网络错误也写进缓存，导致一直显示编译失败
+    if (hit && hit.kind === 'svg') return hit;
   }
 
   if (!tc.ready) {
@@ -291,7 +293,6 @@ export async function renderLatex(src, { force = false } = {}) {
         ? `未检测到可用 TeX 引擎：${tc.reason}`
         : '未检测到可用 TeX 引擎（tectonic、node-tectonic 或系统 latex/pdflatex）。Termux 可运行 pkg install tectonic poppler；其他平台可安装 Tectonic 或 TeX Live 后重试。纯公式仍由 KaTeX 正常渲染。',
     };
-    writeCache(key, result);
     return result;
   }
 
@@ -349,7 +350,8 @@ export async function renderLatex(src, { force = false } = {}) {
   } finally {
     release();
   }
-  writeCache(key, result);
+  // 只缓存成功结果，避免一次超时/网络失败被永久固化
+  if (result.kind === 'svg') writeCache(key, result);
   return result;
 }
 
