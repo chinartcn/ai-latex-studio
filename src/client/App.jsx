@@ -211,6 +211,14 @@ export default function App() {
     await loadConversations();
   };
 
+  const stopStream = useCallback(() => {
+    if (!abortRef.current) return;
+    abortRef.current.abort();
+    abortRef.current = null;
+    setHint('已中断生成');
+    setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false, interrupted: true } : m)));
+  }, []);
+
   const send = useCallback(async (raw) => {
     if (streaming) return;
     const content = (raw ?? draft).trim();
@@ -310,6 +318,7 @@ export default function App() {
                   reasoning: ev.message?.reasoning || m.reasoning || '',
                   ui: ev.message?.ui || m.ui || [],
                   math: ev.message?.math || m.math || [],
+                  svgs: ev.message?.svgs || m.svgs || [],
                   tools: ev.message?.tools || m.tools || [],
                   streaming: false,
                 }
@@ -467,9 +476,13 @@ export default function App() {
                 <span>流式输出</span>
               </div>
               <span className="composer-tip">公式与图形在回复结束后自动排版</span>
-              <OreButton variant="hero" onClick={() => send()} disabled={streaming || uploading} loading={streaming}>
-                {streaming ? '生成中' : '发送 ↵'}
-              </OreButton>
+              {streaming ? (
+                <OreButton color="secondary" onClick={stopStream}>■ 停止生成</OreButton>
+              ) : (
+                <OreButton variant="hero" onClick={() => send()} disabled={uploading} loading={false}>
+                  发送 ↵
+                </OreButton>
+              )}
             </div>
           </div>
 

@@ -619,6 +619,7 @@ export function MessageRow({ message, model, streaming = false, toast, onAskAnsw
       <div className="bubble">
         <div className="msg-meta">
           <span>{isUser ? '你' : `AI · ${model || ''}`}</span>
+          {message.interrupted && <span className="msg-interrupted">已中断</span>}
           <span className="msg-time">{time}</span>
         </div>
         <div ref={bodyRef}

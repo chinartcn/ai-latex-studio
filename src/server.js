@@ -260,7 +260,10 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   const messages = buildMessages(history, text, s.EXTRA_SYSTEM_PROMPT, attachments, uiContext);
 
   if (!useStream) {
-    const content = await chat({ messages });
+    const abort = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+    const content = await chat({ messages, signal: abort.signal });
+    if (abort.signal.aborted) return;
     const assistant = store.appendMessage(c.id, 'assistant', content);
     return res.json({ user: userMsg, message: assistant });
   }
@@ -306,10 +309,12 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
     let convo = messages;
     const maxRounds = s.MAX_TOOL_ROUNDS || 20;
     for (let round = 0; round < maxRounds; round += 1) {
+      if (abort.signal.aborted) break;
       let calls = [];
       const run = (withTools) => chat({
         messages: convo,
         tools: withTools ? tools : undefined,
+        signal: abort.signal,
         onDelta: (d) => { full += d; send({ type: 'delta', delta: d }); },
         onReasoning: (d) => { reasoning += d; send({ type: 'reasoning', delta: d }); },
         onToolCalls: (tc) => { calls = tc; },
