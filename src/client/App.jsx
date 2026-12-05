@@ -5,6 +5,41 @@ import {
   streamChat, uploadFile,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
+
+/** 只更新最后一条 assistant 消息；如果最后一条不是 assistant，则补一条，避免把输出写进用户消息 */
+function patchLastAssistant(setMessages, fn) {
+  setMessages((prev) => {
+    const last = prev[prev.length - 1];
+    if (last && last.role === 'assistant') {
+      return prev.map((m, i) => (i === prev.length - 1 ? fn(m) : m));
+    }
+    return [...prev, fn({
+      id: `tmp-a-${Date.now()}`,
+      role: 'assistant',
+      content: '',
+      createdAt: new Date().toISOString(),
+      streaming: true,
+      tools: [],
+    })];
+  });
+}
+
+/** 轮询直到生成结束，只在结束时一次性载入完整消息，避免覆盖已经流式显示的内容 */
+async function syncUntilDone(id, isCurrent, getConv, apply, onWait) {
+  onWait?.();
+  for (let i = 0; i < 400; i += 1) {
+    if (!isCurrent()) return;
+    try {
+      const conv = await getConv(id);
+      if (!isCurrent()) return;
+      if (!conv.generating) {
+        apply(conv.messages || []);
+        return;
+      }
+    } catch { /* 网络抖动，继续重试 */ }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+}
 import { OreButton, OreDivider, OreSpinner, OreSwitch, OreTag } from './components/Ore.jsx';
 import { SettingsDrawer, SkillModal } from './components/SettingsDrawer.jsx';
 import { LatexEditor } from './components/LatexEditor.jsx';
@@ -51,6 +86,7 @@ export default function App() {
   const stickToBottom = useRef(true);
   const fileRef = useRef(null);
   const booted = useRef(false);
+  const currentIdRef = useRef(null);
 
   const toast = useCallback((msg) => {
     setToastText(msg);
@@ -130,7 +166,7 @@ export default function App() {
 
   /* 刷新后重新接上正在生成的流：先渲染 resume 快照，再消费后续事件 */
   const attachStream = useCallback(async (id) => {
-    if (!id) return;
+    if (!id || currentIdRef.current !== id) return;
     if (attachRef.current) {
       if (attachIdRef.current === id) return;
       try { attachRef.current.abort(); } catch { /* ignore */ }
@@ -142,26 +178,42 @@ export default function App() {
     setStreaming(true);
     setHint('正在恢复生成…');
     stickToBottom.current = true;
+    let settled = false;
+    let gotEvent = false;
 
-    const updateLast = (fn) => {
-      setMessages((prev) => prev.map((m, i) => (i === prev.length - 1 ? fn(m) : m)));
-    };
+    // 某些代理会挂住 SSE 连接：迟迟没有任何事件时主动断开，改为轮询最终结果
+    const firstTimer = setTimeout(() => {
+      if (!gotEvent && attachRef.current === controller) controller.abort();
+    }, 6000);
+
+    const updateLast = (fn) => patchLastAssistant(setMessages, fn);
 
     try {
       await resumeChat(id, (ev) => {
+        // 已经切走或换了连接时，忽略迟到的旧事件
+        if (attachIdRef.current !== id) return;
+        gotEvent = true;
+        clearTimeout(firstTimer);
         if (ev.type === 'resume') {
           setHint('');
-          setMessages((prev) => [...prev, {
-            id: `tmp-a-${Date.now()}`,
-            role: 'assistant',
-            content: ev.full || '',
-            reasoning: ev.reasoning || '',
-            ui: Array.isArray(ev.ui) ? ev.ui : [],
-            math: Array.isArray(ev.math) ? ev.math : [],
-            tools: Array.isArray(ev.tools) ? ev.tools : [],
-            createdAt: new Date().toISOString(),
-            streaming: true,
-          }]);
+          setMessages((prev) => {
+            const snapshot = {
+              id: `tmp-a-${Date.now()}`,
+              role: 'assistant',
+              content: ev.full || '',
+              reasoning: ev.reasoning || '',
+              ui: Array.isArray(ev.ui) ? ev.ui : [],
+              math: Array.isArray(ev.math) ? ev.math : [],
+              tools: Array.isArray(ev.tools) ? ev.tools : [],
+              createdAt: new Date().toISOString(),
+              streaming: true,
+            };
+            const last = prev[prev.length - 1];
+            if (last && last.role === 'assistant' && last.streaming) {
+              return prev.map((m, i) => (i === prev.length - 1 ? { ...m, ...snapshot, id: m.id } : m));
+            }
+            return [...prev, snapshot];
+          });
         } else if (ev.type === 'delta') {
           updateLast((m) => ({ ...m, content: (m.content || '') + ev.delta }));
         } else if (ev.type === 'reasoning') {
@@ -209,15 +261,19 @@ export default function App() {
             tools: [],
           }]);
         } else if (ev.type === 'done') {
+          settled = true;
           updateLast((m) => ({ ...m, ...ev.message, streaming: false }));
         } else if (ev.type === 'aborted') {
+          settled = true;
           setHint('已中断生成');
           setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false, interrupted: true } : m)));
         } else if (ev.type === 'error') {
+          settled = true;
           setHint(ev.error || '生成失败');
           setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
         } else if (ev.type === 'idle') {
           // 连接时生成已经结束，直接读取最新会话
+          settled = true;
           getConversation(id).then((conv) => {
             if (attachIdRef.current === id) setMessages(conv.messages || []);
           }).catch(() => {});
@@ -226,18 +282,36 @@ export default function App() {
     } catch (e) {
       if (e.name !== 'AbortError') toast(e.message || '恢复生成失败');
     } finally {
+      clearTimeout(firstTimer);
       if (attachRef.current === controller) {
         attachRef.current = null;
         attachIdRef.current = null;
         setStreaming(false);
         setHint('');
         void loadConversations();
+        // 流异常结束（尤其刷新后）时，轮询到生成结束并载入完整回复
+        if (!settled && currentIdRef.current === id) {
+          setStreaming(true);
+          void syncUntilDone(
+            id,
+            () => currentIdRef.current === id,
+            getConversation,
+            (msgs) => {
+              if (currentIdRef.current !== id) return;
+              setMessages(msgs);
+              setStreaming(false);
+              setHint('');
+            },
+            () => setHint('等待生成完成…'),
+          );
+        }
       }
     }
   }, [loadConversations, toast]);
 
   const openConversation = useCallback(async (id) => {
-    // 切换会话时先断开旧的前端流；服务端生成不受影响，回来时可重新接上
+    // 先让旧会话的迟到事件失效，再断开前端流；服务端生成不受影响，回来时可重新接上
+    currentIdRef.current = null;
     if (attachRef.current) {
       attachRef.current.abort();
       attachRef.current = null;
@@ -249,7 +323,9 @@ export default function App() {
     }
     setStreaming(false);
     const conv = await getConversation(id);
+    currentIdRef.current = id;
     setCurrentId(id);
+    try { localStorage.setItem('activeConversation', id); } catch { /* ignore */ }
     setMessages(conv.messages || []);
     stickToBottom.current = true;
     setSidebarOpen(false);
@@ -267,7 +343,10 @@ export default function App() {
         await createConversation();
         list = await loadConversations();
       }
-      if (list[0]) await openConversation(list[0].id);
+      let saved = '';
+      try { saved = localStorage.getItem('activeConversation') || ''; } catch { /* ignore */ }
+      const target = list.find((c) => c.id === saved) || list[0];
+      if (target) await openConversation(target.id);
     })().catch((e) => toast(e.message));
   }, []); // 仅挂载时
 
@@ -309,9 +388,22 @@ export default function App() {
   }, []);
 
   const newChat = async () => {
+    currentIdRef.current = null;
+    if (attachRef.current) {
+      attachRef.current.abort();
+      attachRef.current = null;
+      attachIdRef.current = null;
+    }
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    setStreaming(false);
     const c = await createConversation();
     await loadConversations();
+    currentIdRef.current = c.id;
     setCurrentId(c.id);
+    try { localStorage.setItem('activeConversation', c.id); } catch { /* ignore */ }
     setMessages([]);
     setHint('');
     stickToBottom.current = true;
@@ -324,7 +416,14 @@ export default function App() {
     const list = await loadConversations();
     if (id === currentId) {
       if (list[0]) await openConversation(list[0].id);
-      else { const c = await createConversation(); await loadConversations(); setCurrentId(c.id); setMessages([]); }
+      else {
+        const c = await createConversation();
+        await loadConversations();
+        currentIdRef.current = c.id;
+        setCurrentId(c.id);
+        try { localStorage.setItem('activeConversation', c.id); } catch { /* ignore */ }
+        setMessages([]);
+      }
     }
   };
 
@@ -357,12 +456,15 @@ export default function App() {
     const content = (raw ?? draft).trim();
     const atts = attachments;
     if (!content && !atts.length) return;
+    const controller = new AbortController();
     try {
       let id = currentId;
       if (!id) {
         const c = await createConversation();
         id = c.id;
+        currentIdRef.current = id;
         setCurrentId(id);
+        try { localStorage.setItem('activeConversation', id); } catch { /* ignore */ }
         await loadConversations();
       }
       setDraft('');
@@ -378,33 +480,29 @@ export default function App() {
       setStreaming(true);
 
       const useStream = Boolean(settings.stream);
-      const controller = new AbortController();
       abortRef.current = controller;
 
       await streamChat(id, content, useStream, (ev) => {
+        // 切换会话后旧请求可能仍有迟到事件，不能写进当前会话
+        if (currentIdRef.current !== id || abortRef.current !== controller) return;
         if (ev.type === 'start') {
           setMessages((prev) => prev.map((m) => (m.id === userMsg.id ? { ...m, id: ev.user?.id || m.id } : m)));
           void loadConversations();
         } else if (ev.type === 'delta') {
-          setMessages((prev) => prev.map((m, i) =>
-            i === prev.length - 1 ? { ...m, content: m.content + ev.delta } : m));
+          patchLastAssistant(setMessages, (m) => ({ ...m, content: (m.content || '') + ev.delta }));
         } else if (ev.type === 'reasoning') {
-          setMessages((prev) => prev.map((m, i) =>
-            i === prev.length - 1
-              ? { ...m, reasoning: ((m.reasoning || '') + ev.delta).slice(-4000) }
-              : m));
+          patchLastAssistant(setMessages, (m) => ({
+            ...m,
+            reasoning: ((m.reasoning || '') + ev.delta).slice(-4000),
+          }));
         } else if (ev.type === 'ui') {
-          setMessages((prev) => prev.map((m, i) =>
-            i === prev.length - 1 ? { ...m, ui: [...(m.ui || []), ev.widget] } : m));
+          patchLastAssistant(setMessages, (m) => ({ ...m, ui: [...(m.ui || []), ev.widget] }));
         } else if (ev.type === 'math') {
-          setMessages((prev) => prev.map((m, i) =>
-            i === prev.length - 1 ? { ...m, math: [...(m.math || []), ev.math] } : m));
+          patchLastAssistant(setMessages, (m) => ({ ...m, math: [...(m.math || []), ev.math] }));
         } else if (ev.type === 'tool') {
-          setMessages((prev) => prev.map((m, i) =>
-            i === prev.length - 1 ? { ...m, tools: [...(m.tools || []), ev.tool] } : m));
+          patchLastAssistant(setMessages, (m) => ({ ...m, tools: [...(m.tools || []), ev.tool] }));
         } else if (ev.type === 'tool_update') {
-          setMessages((prev) => prev.map((m, i) => {
-            if (i !== prev.length - 1) return m;
+          patchLastAssistant(setMessages, (m) => {
             const list = Array.isArray(m.tools) ? m.tools : [];
             const found = list.some((t) => t.id === ev.tool?.id);
             return {
@@ -413,7 +511,7 @@ export default function App() {
                 ? list.map((t) => (t.id === ev.tool.id ? { ...t, ...ev.tool } : t))
                 : [...list, ev.tool],
             };
-          }));
+          });
         } else if (ev.type === 'ui_update') {
           setMessages((prev) => prev.map((m) => (
             m.ui?.length
@@ -421,8 +519,7 @@ export default function App() {
               : m
           )));
         } else if (ev.type === 'ask') {
-          setMessages((prev) => prev.map((m, i) =>
-            i === prev.length - 1 ? { ...ev.message, streaming: false } : m));
+          patchLastAssistant(setMessages, () => ({ ...ev.message, streaming: false }));
         } else if (ev.type === 'ask_answer') {
           setMessages((prev) => prev.map((m) => (
             m.id === ev.id && ev.message ? { ...m, ...ev.message } : m
@@ -442,20 +539,17 @@ export default function App() {
             tools: [],
           }]);
         } else if (ev.type === 'done') {
-          setMessages((prev) => prev.map((m, i) =>
-            i === prev.length - 1
-              ? {
-                  ...m,
-                  id: ev.message?.id || m.id,
-                  content: ev.message?.content || m.content,
-                  reasoning: ev.message?.reasoning || m.reasoning || '',
-                  ui: ev.message?.ui || m.ui || [],
-                  math: ev.message?.math || m.math || [],
-                  svgs: ev.message?.svgs || m.svgs || [],
-                  tools: ev.message?.tools || m.tools || [],
-                  streaming: false,
-                }
-              : m));
+          patchLastAssistant(setMessages, (m) => ({
+            ...m,
+            id: ev.message?.id || m.id,
+            content: ev.message?.content || m.content,
+            reasoning: ev.message?.reasoning || m.reasoning || '',
+            ui: ev.message?.ui || m.ui || [],
+            math: ev.message?.math || m.math || [],
+            svgs: ev.message?.svgs || m.svgs || [],
+            tools: ev.message?.tools || m.tools || [],
+            streaming: false,
+          }));
         } else if (ev.type === 'error') {
           throw new Error(ev.error);
         }
@@ -463,14 +557,16 @@ export default function App() {
 
       await loadConversations();
     } catch (e) {
-      if (e.name === 'AbortError') return;
+      if (e.name === 'AbortError' || currentIdRef.current !== id) return;
       setHint(e.message || String(e));
       toast(e.message || '请求失败');
       // 出错时把流式占位消息收敛成已完成状态，避免一直转圈
       setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
     } finally {
-      abortRef.current = null;
-      setStreaming(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setStreaming(false);
+      }
     }
   }, [streaming, draft, attachments, currentId, settings.stream, loadConversations, toast]);
 
