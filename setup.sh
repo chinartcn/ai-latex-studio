@@ -65,13 +65,15 @@ ok "npm 依赖就绪"
 
 # node-tectonic 的引擎二进制在平台包 node-tectonic-<os>-<arch> 里，
 # 它是 optionalDependency，可能被 --omit=optional 或镜像缺失静默跳过。
-if node -e "require.resolve('node-tectonic')" >/dev/null 2>&1; then
-  if ! node -e "try{const t=require('node-tectonic');process.exit(t.binaryPath()&&require('fs').existsSync(t.binaryPath())?0:1)}catch(e){process.exit(1)}" >/dev/null 2>&1; then
-    PLATFORM_PKG="$(node -e "try{process.stdout.write(require('node-tectonic').platformPackageName()||'')}catch(e){}" 2>/dev/null)"
-    if [ -n "$PLATFORM_PKG" ]; then
-      info "补齐 Tectonic 平台二进制：$PLATFORM_PKG …"
-      npm install --no-save "$PLATFORM_PKG" --no-audit --no-fund \
-        || warn "平台包 $PLATFORM_PKG 安装失败，TikZ / neuralnetwork 图形将无法编译"
+if [ -z "${PREFIX:-}" ] || [ "${PREFIX#*com.termux}" = "$PREFIX" ]; then
+  if node -e "require.resolve('node-tectonic')" >/dev/null 2>&1; then
+    if ! node -e "try{const t=require('node-tectonic');process.exit(t.binaryPath()&&require('fs').existsSync(t.binaryPath())?0:1)}catch(e){process.exit(1)}" >/dev/null 2>&1; then
+      PLATFORM_PKG="$(node -e "try{process.stdout.write(require('node-tectonic').platformPackageName()||'')}catch(e){}" 2>/dev/null)"
+      if [ -n "$PLATFORM_PKG" ]; then
+        info "补齐 Tectonic 平台二进制：$PLATFORM_PKG …"
+        npm install --no-save "$PLATFORM_PKG" --no-audit --no-fund \
+          || warn "平台包 $PLATFORM_PKG 安装失败，TikZ / neuralnetwork 图形将无法编译"
+      fi
     fi
   fi
 fi
@@ -104,6 +106,14 @@ install_tex() {
     ok "TeX 工具链：pdflatex + pdftocairo"
     return 0
   fi
+  if has tectonic && has pdftocairo; then
+    ok "TeX 工具链：tectonic + pdftocairo"
+    return 0
+  fi
+  if has tectonic && has pdf2svg; then
+    ok "TeX 工具链：tectonic + pdf2svg"
+    return 0
+  fi
   # npm 内置 Tectonic（node-tectonic）优先，无需安装系统 TeX Live
   if node -e "const t=require('node-tectonic');process.exit(require('fs').existsSync(t.binaryPath())?0:1)" >/dev/null 2>&1; then
     if has pdftocairo; then
@@ -118,6 +128,16 @@ install_tex() {
   fi
   if [ "${SKIP_TEX_INSTALL:-0}" = "1" ]; then
     warn "已跳过 TeX 安装：公式可用，TikZ / neuralnetwork 图形将以源码展示"
+    return 0
+  fi
+
+  if has pkg && [ -n "${PREFIX:-}" ] && [ "${PREFIX#*com.termux}" != "$PREFIX" ]; then
+    info "检测到 Termux，安装 tectonic + poppler（提供 pdftocairo）…"
+    if pkg install -y tectonic poppler; then
+      ok "Termux TeX 工具链安装完成：tectonic + pdftocairo"
+    else
+      warn "Termux 软件包安装失败，可手动运行：pkg install tectonic poppler"
+    fi
     return 0
   fi
 

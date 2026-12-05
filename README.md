@@ -147,9 +147,16 @@ ai-latex-studio/
 1. `latex` → `main.dvi` → `dvisvgm --exact --zoom=-1` → SVG（矢量质量最好）
 2. `pdflatex` → `main.pdf` → `pdftocairo -svg` → SVG
 3. `pdflatex` → `main.pdf` → `pdf2svg` → SVG
-4. **node-tectonic（默认内置）** → `main.pdf` → `pdftocairo -svg` / `pdf2svg` → SVG
+4. **系统 `tectonic`** → `main.pdf` → `pdftocairo -svg` / `pdf2svg` → SVG
+5. **node-tectonic（默认内置）** → `main.pdf` → `pdftocairo -svg` / `pdf2svg` → SVG
 
-前 3 项需要系统 TeX Live；没有系统 TeX 时会自动使用 npm 依赖里的 node-tectonic，无需额外安装。Tectonic 首次编译会按需下载宏包，缓存放在项目的 `cache/tex/`。系统 TeX 与内置 Tectonic 都不存在时，服务照常启动，公式由 KaTeX 渲染、图形降级为源码。
+前 4 项使用系统命令；没有系统 TeX 时会自动使用 npm 依赖里的 node-tectonic。Tectonic 首次编译会按需下载宏包，缓存放在项目的 `cache/tex/`。系统 TeX 与内置 Tectonic 都不存在时，服务照常启动，公式由 KaTeX 渲染、图形降级为源码。
+
+**Termux（Android）用户**：不要用 npm 的 `node-tectonic-linux-x64`，它是 glibc 二进制，Termux 跑不起来。直接安装 Termux 官方包：
+
+```bash
+pkg install tectonic poppler   # poppler 提供 pdftocairo
+```
 
 ---
 
@@ -225,7 +232,8 @@ LaTeX 是图灵完备的，服务端编译**本质上是在本机执行用户提
 运行 `./setup.sh` 或手动 `npm install && npm run build`，然后重启 `./start.sh`。开发模式用 `npm run dev`（需同时运行 `npm start`）。
 
 **Q：图形块显示「未检测到可用 TeX 引擎」？**
-先确认 `node_modules/node-tectonic-*/bin/tectonic` 存在。`node-tectonic` 只是 JS 包装层，真正的引擎在平台包 `node-tectonic-<os>-<arch>` 里，它是 optionalDependency；`npm install --omit=optional`、npm 配置了 `omit=optional`，或镜像源缺少平台包时，npm 会**静默跳过且仍返回成功**。修复：
+- **Termux / Android**：`pkg install tectonic poppler`，不要用 npm 的 Linux 平台包。
+- **普通 Linux / macOS / Windows**：先确认 `node_modules/node-tectonic-*/bin/tectonic` 存在。`node-tectonic` 只是 JS 包装层，真正的引擎在平台包 `node-tectonic-<os>-<arch>` 里，它是 optionalDependency；`npm install --omit=optional`、npm 配置了 `omit=optional`，或镜像源缺少平台包时，npm 会**静默跳过且仍返回成功**。修复：
 
 ```bash
 npm install --include=optional

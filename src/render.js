@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { PATHS, getSettings } from './config.js';
 
@@ -60,6 +60,14 @@ function which(cmd) {
   return null;
 }
 
+function binVersion(cmd) {
+  try {
+    return execFileSync(cmd, ['--version'], { encoding: 'utf8', timeout: 3000 }).trim().split('\n')[0] || null;
+  } catch {
+    return null;
+  }
+}
+
 // node-tectonic 是 npm 内置的 TeX 引擎（原生二进制随 optionalDependencies 安装），
 // 不依赖系统 TeX Live；首次编译按需下载宏包并缓存。
 let tectonicModule;
@@ -94,6 +102,10 @@ export function detectToolchain(force = false) {
     toolchain = { mode: 'pdf', tex: 'pdflatex', conv: 'pdftocairo', ready: true };
   } else if (which('pdflatex') && which('pdf2svg')) {
     toolchain = { mode: 'pdf', tex: 'pdflatex', conv: 'pdf2svg', ready: true };
+  } else if (which('tectonic') && which('pdftocairo')) {
+    toolchain = { mode: 'pdf', tex: 'tectonic', conv: 'pdftocairo', ready: true, engine: 'tectonic', version: binVersion('tectonic') };
+  } else if (which('tectonic') && which('pdf2svg')) {
+    toolchain = { mode: 'pdf', tex: 'tectonic', conv: 'pdf2svg', ready: true, engine: 'tectonic', version: binVersion('tectonic') };
   } else if (tectonic && which('pdftocairo')) {
     toolchain = { mode: 'pdf', tex: 'tectonic', conv: 'pdftocairo', ready: true, engine: 'node-tectonic', version: tectonic.tectonicVersion };
   } else if (tectonic && which('pdf2svg')) {
@@ -163,6 +175,7 @@ function run(cmd, args, opts = {}) {
           openin_any: 'p',
           openout_any: 'p',
           SOURCE_DATE_EPOCH: '0',
+          ...(opts.env || {}),
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
@@ -271,7 +284,7 @@ export async function renderLatex(src, { force = false } = {}) {
       kind: 'unavailable', tex: src,
       reason: tc.reason
         ? `未检测到可用 TeX 引擎：${tc.reason}`
-        : '未检测到可用 TeX 引擎（node-tectonic 或系统 latex/pdflatex）。请安装内置 Tectonic 平台包或系统 TeX 后重试；纯公式仍由 KaTeX 正常渲染。',
+        : '未检测到可用 TeX 引擎（tectonic、node-tectonic 或系统 latex/pdflatex）。Termux 可运行 pkg install tectonic poppler；其他平台可安装 Tectonic 或 TeX Live 后重试。纯公式仍由 KaTeX 正常渲染。',
     };
     writeCache(key, result);
     return result;
@@ -287,9 +300,20 @@ export async function renderLatex(src, { force = false } = {}) {
       fs.writeFileSync(path.join(tmp, 'main.tex'), texSource, 'utf8');
 
       let c1;
-      if (tc.tex === 'tectonic') {
+      if (tc.engine === 'node-tectonic') {
         copyLocalTexInputs(tmp);
         c1 = await compileWithTectonic(tmp);
+      } else if (tc.tex === 'tectonic') {
+        // 系统/ Termux 安装的 tectonic（Android/Bionic 环境不能用 npm 的 glibc 二进制）
+        copyLocalTexInputs(tmp);
+        const tectonicArgs = [
+          ...(settings.TEX_DISABLE_SHELL_ESCAPE ? ['--untrusted'] : []),
+          '--outdir', tmp, 'main.tex',
+        ];
+        c1 = await run('tectonic', tectonicArgs, {
+          cwd: tmp,
+          env: { XDG_CACHE_HOME: path.join(PATHS.cache, 'tex') },
+        });
       } else {
         const shellArgs = settings.TEX_DISABLE_SHELL_ESCAPE ? ['-no-shell-escape'] : [];
         const common = [...shellArgs, '-interaction=nonstopmode', '-halt-on-error', `-output-directory=${tmp}`, 'main.tex'];

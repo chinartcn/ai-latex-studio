@@ -145,9 +145,12 @@ const server = app.listen(s.PORT, s.HOST, () => {
   console.log('\n  AI LaTeX Studio');
   console.log(`  ➜  本地访问:  http://localhost:${s.PORT}`);
   console.log(`  ➜  AI 模型 :  ${s.OPENAI_MODEL}  (${s.OPENAI_BASE_URL})`);
+  const texName = tc.engine === 'node-tectonic'
+    ? `node-tectonic ${tc.version}`
+    : `${tc.tex}${tc.version ? ` ${tc.version}` : ''}`;
   const texLabel = tc.ready
-    ? `${tc.engine === 'node-tectonic' ? `node-tectonic ${tc.version}` : tc.tex} + ${tc.conv}（TikZ/neuralnetwork 可用）`
-    : '未检测到，图形以源码展示；重新执行 npm install 安装内置 Tectonic';
+    ? `${texName} + ${tc.conv}（TikZ/neuralnetwork 可用）`
+    : '未检测到，图形以源码展示；Termux 可运行 pkg install tectonic poppler';
   console.log(`  ➜  TeX 引擎:  ${texLabel}`);
   console.log(`  ➜  前端    :  ${distReady ? 'React + Showdown + Ore UI（dist/ 已构建）' : '尚未构建，请先运行 ./setup.sh'}\n`);
 });
