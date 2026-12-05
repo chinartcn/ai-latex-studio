@@ -557,9 +557,53 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 }
 .boot { position: fixed; right: 18px; bottom: 18px; font-size: 12px; color: var(--ui-muted); display: flex; gap: 8px; align-items: center; }
 
+/* ----------------------------- 后台任务栏 ----------------------------- */
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.jobs-bar { flex: 0 0 auto; border-top: 1px solid var(--ui-line); background: var(--ui-panel); padding: 0 20px 10px; }
+.jobs-toggle {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 2px 6px;
+  border: 0; background: transparent; color: var(--ui-ink); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.jobs-count { font-weight: 650; }
+.jobs-running { font-size: 11px; color: #d98324; border: 1px solid #d9832455; border-radius: 999px; padding: 1px 8px; }
+.jobs-caret { margin-left: auto; color: var(--ui-muted); }
+.jobs-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.jobs-list { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; }
+.job-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid transparent; background: var(--ui-bg); color: var(--ui-ink); font: inherit;
+  font-size: 12px; text-align: left; cursor: pointer;
+}
+.job-row:hover, .job-row.active { border-color: var(--ui-border, #444); }
+.job-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ui-muted); flex: 0 0 auto; }
+.job-dot.job-running { background: #d98324; animation: pulse 1.2s infinite; }
+.job-dot.job-done { background: #3f9e63; }
+.job-dot.job-error, .job-dot.job-timeout { background: #d9534f; }
+.job-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ui-muted); }
+.job-status { font-size: 11px; }
+.job-status.job-done { color: #3f9e63; }
+.job-status.job-error, .job-status.job-timeout { color: #d9534f; }
+.job-status.job-running { color: #d98324; }
+.job-time { color: var(--ui-muted); font-size: 11px; }
+.job-code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-muted); }
+.job-detail { border: 1px solid var(--ui-line); border-radius: 8px; padding: 10px; background: var(--ui-bg); }
+.job-detail-head { display: flex; align-items: center; gap: 10px; font-size: 12px; margin-bottom: 8px; }
+.job-close { margin-left: auto; border: 0; background: transparent; color: var(--ui-muted); cursor: pointer; font: inherit; font-size: 12px; }
+.job-label { font-size: 11px; color: var(--ui-muted); margin: 6px 0 3px; text-transform: uppercase; letter-spacing: .04em; }
+.job-pre {
+  max-height: 180px; overflow: auto; margin: 0; padding: 8px; border-radius: 6px;
+  background: rgba(0,0,0,.22); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
+}
+
 /* ----------------------------- 数学工具结果 ----------------------------- */
 .math-list { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 4px; }
 .math-title { font-size: 12.5px; color: var(--ui-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 42vw; }
+.artifact-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px; color: var(--ui-muted); opacity: .85;
+  border: 1px dashed var(--ui-border, #444); border-radius: 5px; padding: 0 5px;
+}
 
 /* ----------------------------- 页面 UI 组件 ----------------------------- */
 .widget-list { display: flex; flex-direction: column; gap: 12px; margin: 12px 0 4px; }

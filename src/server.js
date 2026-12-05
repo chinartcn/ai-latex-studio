@@ -8,7 +8,8 @@ import { chat, buildMessages } from './ai.js';
 import { TOOL_DEFS, executeTool } from './tools.js';
 import * as workspace from './workspace.js';
 import * as widgets from './widgets.js';
-import { renderMessage, renderLatex, detectToolchain } from './render.js';
+import { renderMessage, renderLatex, detectToolchain, parseBlocks } from './render.js';
+import * as jobs from './jobs.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -18,6 +19,19 @@ store.ensureDirs();
 fs.mkdirSync(PATHS.uploads, { recursive: true });
 workspace.ensureWorkspace();
 widgets.ensureWidgetsDir();
+jobs.markInterruptedJobs();
+
+/** 从助手消息里提取 ```svg 块，分配稳定的 svg_id，便于之后按 id 查看/复用 */
+function svgMeta(content) {
+  try {
+    const svgs = parseBlocks(content)
+      .filter((b) => b.type === 'svg')
+      .map((b) => ({ id: `svg_${store.uid()}`, svg: b.svg, createdAt: new Date().toISOString() }));
+    return svgs.length ? { svgs } : {};
+  } catch {
+    return {};
+  }
+}
 
 /* 正在等待用户操作的阻塞式 UI：widgetId -> { resolve } */
 const pendingUi = new Map();
@@ -131,6 +145,20 @@ app.post('/api/memories', (req, res) => {
   res.status(201).json(m);
 });
 app.delete('/api/memories/:id', (req, res) => res.json({ ok: memory.deleteMemory(req.params.id) }));
+
+/* ----------------------------- 后台任务 ----------------------------- */
+app.get('/api/jobs', (req, res) => {
+  const conversationId = String(req.query.conversationId || '');
+  res.json(jobs.listJobs(conversationId || null, Number(req.query.limit) || 50));
+});
+app.get('/api/jobs/:id', (req, res) => {
+  const job = jobs.getJob(req.params.id);
+  if (!job) return res.status(404).json({ error: '任务不存在' });
+  res.json(job);
+});
+app.post('/api/jobs/:id/kill', (req, res) => {
+  res.json({ ok: jobs.killJob(req.params.id) });
+});
 
 /* ----------------------------- 页面 UI ----------------------------- */
 app.get('/api/widgets/:id', (req, res) => {
@@ -390,6 +418,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       ...uiMeta(),
       ...mathMeta(),
       ...toolMeta(),
+      ...svgMeta(full),
     });
     send({ type: 'done', message: assistant });
   } catch (e) {
@@ -399,6 +428,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         ...uiMeta(),
         ...mathMeta(),
         ...toolMeta(),
+        ...svgMeta(full),
       });
     }
     send({ type: 'error', error: e?.message || String(e) });

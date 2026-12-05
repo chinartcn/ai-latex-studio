@@ -263,7 +263,7 @@ $$
 | 工具 | 用途 | 关键参数 | 返回 |
 | --- | --- | --- | --- |
 | `ask_user` | 向用户提问并**阻塞**本轮 | `question`；`options?`（字符串或 `{label,value}`，最多 6 个） | 用户回答（本轮继续） |
-| `node_run` | 编写并运行 Node.js 代码 | `code`；`timeout_ms?` | 退出码、stdout/stderr |
+| `node_run` | 编写并运行 Node.js 代码，可后台运行 | `code`；`background?`；`timeout_ms?` | 输出或 `job_id` |
 | `fs_read` | 读取 `workspace/` 内文件 | `path`；`offset?`；`limit?` | 带行号文本 |
 | `fs_write` | 写入 / 追加 `workspace/` 内文件 | `path`；`content`；`append?` | 写入结果 |
 | `fs_list` | 列出 `workspace/` 目录 | `path?`；`recursive?` | 文件列表 |
@@ -272,6 +272,9 @@ $$
 | `math_plot` | 绘制一元函数图像并显示 | `expression`；`xmin?` `xmax?` `ymin?` `ymax?` `samples?`；`title?` | 渲染卡片（`math_id`） |
 | `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`file?`；`html_file?`；`js_file?`；`widget_id?` | `widget_id` 与用户操作回调 |
 | `list_ui` | 列出本会话所有 UI 组件 | `limit?` | 组件 id、状态、最近回调 |
+| `list_artifacts` | 列出本会话所有带 id 的产物 | `kind?`；`limit?` | 后台任务/LaTeX/SVG/界面/提问 |
+| `inspect_artifact` | 按 id 查看产物详情 | `id` | 任务进度/源码/问答 |
+| `reuse_artifact` | 按 id 再次调用产物 | `id`；`background?`；`timeout_ms?` | 重跑/重新编译/重新展示 |
 | `remember` | 写入长期记忆 | `title`（必填）；`content`；`tags?` | 确认信息 |
 | `recall` | 检索长期记忆完整内容 | `query?` | 记忆标题与正文列表 |
 
@@ -359,4 +362,22 @@ function render({ ore, data, widget }) {
 - `latex_render({ latex, title? })`：本地 TeX 编译，结果以图片卡片显示在对话中，返回 `math_id`。适合复杂公式、TikZ、表格、完整文档；简单公式也可以直接写 `$$...$$` 交给前端 KaTeX。
 - `math_plot({ expression, xmin?, xmax?, ymin?, ymax?, title?, samples? })`：用 pgfplots 画 `y=f(x)`，默认 `x∈[-5,5]`、220 个采样点，结果以图片卡片显示。
 - 这三个工具的结果已经由系统展示，**不要**再把同一段 LaTeX 或同一张图用代码块重复输出；最多用一句话说明结论。
+
+### 8.6 后台任务与统一 id
+
+- `node_run({ code, background: true })`：立即返回 `job_id`，本轮不等待。后台任务会显示在聊天框下方「n 个后台任务」中，用户可展开查看代码、stdout/stderr 与状态。
+- 查看后台进度：`inspect_artifact({ id: "job_..." })`，返回状态、耗时、退出码和输出；`list_artifacts({ kind: "job" })` 可列出全部任务。
+- 所有可复用产物都有 id：
+  - `job_...` 后台/前台 Node 任务
+  - `math_...` `latex_render` / `math_plot` 生成的图
+  - `svg_...` 回复中 ```svg 块生成的矢量图
+  - `ask_...` 提问
+  - widget id（`render_ui`）
+- `list_artifacts` 列出当前会话全部 id；`inspect_artifact` 查看详情；`reuse_artifact` 再次调用：
+  - `job_`：重跑原代码（`background: true` 可再次放后台）
+  - `math_`：重新编译并展示
+  - `svg_`：返回 SVG 源码，便于修改或复用
+  - widget id：重新展示界面
+  - `ask_`：返回原问题和回答
+- 长任务优先用 `background: true`，否则会占用工具轮次直至超时。
 

@@ -1,6 +1,8 @@
 import * as memory from './memory.js';
 import * as workspace from './workspace.js';
 import * as widgets from './widgets.js';
+import * as store from './store.js';
+import * as jobs from './jobs.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -8,6 +10,50 @@ import { renderLatex } from './render.js';
 import { evaluateExpression, formatNumber } from './math.js';
 
 export const TOOL_DEFS = [
+  {
+    type: 'function',
+    function: {
+      name: 'list_artifacts',
+      description: '列出当前对话里所有带 id 的产物：后台任务（job_）、LaTeX/数学图（math_）、SVG（svg_）、交互界面（widget id）、提问（ask_）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['job', 'latex', 'svg', 'ui', 'ask'], description: '可选：只看某一类' },
+          limit: { type: 'number', description: '最多列出多少个，默认 60' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'inspect_artifact',
+      description: '按 id 查看产物详情。job_ 可查看后台任务的代码、进度、stdout/stderr 和退出码；math_ 查看 LaTeX 源码；svg_ 查看 SVG 源码；widget 查看界面配置；ask_ 查看问答。',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '产物 id，例如 job_xxx、math_xxx、svg_xxx、ask_xxx 或 widget id' },
+        },
+        required: ['id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'reuse_artifact',
+      description: '按 id 再次调用产物：job_ 重新运行该任务（可指定前台/后台）；math_ 重新编译并显示该 LaTeX；svg_ 返回 SVG 源码以便复用/修改；widget id 重新展示该界面；ask_ 返回原问题与回答。',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '要再次调用的产物 id' },
+          background: { type: 'boolean', description: '仅 job_ 有效：是否再次放到后台运行，默认 false' },
+          timeout_ms: { type: 'number', description: '仅 job_ 有效：超时毫秒数' },
+        },
+        required: ['id'],
+      },
+    },
+  },
   {
     type: 'function',
     function: {
@@ -30,12 +76,13 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'node_run',
-      description: '编写并运行一段 Node.js 代码。代码只能在 workspace/ 目录内读文件、写文件（Node 权限模型强制限制），适合做计算、批处理、生成文件等。返回退出码与 stdout/stderr。',
+      description: '编写并运行一段 Node.js 代码。代码只能在 workspace/ 目录内读文件、写文件（Node 权限模型强制限制），适合做计算、批处理、生成文件等。设置 background=true 可在后台运行并立即返回 job_id，之后用 inspect_artifact 查看进度。',
       parameters: {
         type: 'object',
         properties: {
           code: { type: 'string', description: '完整可运行的 Node.js 代码。ESM 与 CommonJS 均可。cwd 为 workspace/。' },
-          timeout_ms: { type: 'number', description: '超时毫秒数，默认 60000，最大 600000' },
+          timeout_ms: { type: 'number', description: '超时毫秒数。前台默认 60000；后台默认 600000，最大 3600000' },
+          background: { type: 'boolean', description: '是否在后台运行。适合长任务：立即返回 job_id，不阻塞本轮' },
         },
         required: ['code'],
       },
@@ -437,6 +484,57 @@ function execListUi(ctx, args) {
   }).join('\n') + '\n需要修改或再次展示时，用 render_ui 并传对应的 widget_id。';
 }
 
+function collectArtifacts(conversationId) {
+  const conv = conversationId ? store.getConversation(conversationId) : null;
+  const map = new Map();
+  for (const m of conv?.messages || []) {
+    for (const a of m.math || []) {
+      if (a?.id) map.set(a.id, { id: a.id, kind: 'latex', title: a.title || 'LaTeX', at: a.createdAt, status: 'ready' });
+    }
+    for (const s of m.svgs || []) {
+      if (s?.id) map.set(s.id, { id: s.id, kind: 'svg', title: 'SVG 图形', at: s.createdAt, size: String(s.svg || '').length });
+    }
+    for (const w of m.ui || []) {
+      if (w?.id) map.set(w.id, { id: w.id, kind: 'ui', title: w.title || '交互界面', at: w.updatedAt || w.createdAt, status: w.status || 'active' });
+    }
+    if (m.ask?.id) {
+      map.set(m.ask.id, {
+        id: m.ask.id, kind: 'ask', title: m.ask.question || '提问', at: m.createdAt,
+        status: m.ask.answered ? 'answered' : (m.ask.timedOut ? 'timeout' : 'pending'),
+      });
+    }
+  }
+  for (const j of jobs.listJobs(conversationId, 100)) {
+    map.set(j.id, { id: j.id, kind: 'job', title: String(j.code || '').split('\n')[0].slice(0, 60), at: j.startedAt, status: j.status });
+  }
+  return [...map.values()];
+}
+
+function findArtifact(conversationId, id) {
+  if (!id) return null;
+  if (String(id).startsWith('job_')) {
+    const job = jobs.getJob(id);
+    return job ? { kind: 'job', data: job } : null;
+  }
+  const conv = conversationId ? store.getConversation(conversationId) : null;
+  for (const m of conv?.messages || []) {
+    if (String(id).startsWith('math_')) {
+      const hit = (m.math || []).find((a) => a.id === id);
+      if (hit) return { kind: 'latex', data: hit };
+    } else if (String(id).startsWith('svg_')) {
+      const hit = (m.svgs || []).find((a) => a.id === id);
+      if (hit) return { kind: 'svg', data: hit };
+    } else if (String(id).startsWith('ask_')) {
+      if (m.ask?.id === id) return { kind: 'ask', data: m.ask };
+    } else {
+      const hit = (m.ui || []).find((a) => a.id === id);
+      if (hit) return { kind: 'ui', data: hit };
+    }
+  }
+  const w = widgets.getWidget(id);
+  return w ? { kind: 'ui', data: widgets.publicWidget(w) } : null;
+}
+
 export async function executeTool(name, args, ctx = {}) {
   try {
     if (name === 'remember') {
@@ -466,8 +564,90 @@ export async function executeTool(name, args, ctx = {}) {
     if (name === 'math_plot') {
       return await execMathPlot(args, ctx);
     }
+    if (name === 'list_artifacts') {
+      const labels = { job: '后台任务', latex: 'LaTeX', svg: 'SVG', ui: '界面', ask: '提问' };
+      const limit = Math.max(1, Math.min(200, Number(args?.limit) || 60));
+      let list = collectArtifacts(ctx?.conversationId);
+      if (args?.kind) list = list.filter((a) => a.kind === args.kind);
+      if (!list.length) return '当前对话还没有可用 id 的产物。';
+      return list.slice(0, limit)
+        .map((a) => `- ${a.id} [${labels[a.kind] || a.kind}]${a.status ? ` ${a.status}` : ''}${a.title ? ` ${a.title}` : ''}`)
+        .join('\n') + '\n用 inspect_artifact 查看详情，用 reuse_artifact 再次调用。';
+    }
+    if (name === 'inspect_artifact') {
+      const id = String(args?.id || '');
+      const hit = findArtifact(ctx?.conversationId, id);
+      if (!hit) return `未找到 id：${id}`;
+      if (hit.kind === 'job') return jobs.jobText(hit.data, { detail: true });
+      if (hit.kind === 'latex') {
+        const d = hit.data;
+        return `math_id=${d.id}\n标题：${d.title || '(无)'}\n已编译 SVG：${String(d.svg || '').length} 字符\nLaTeX 源码：\n${d.tex}`;
+      }
+      if (hit.kind === 'svg') {
+        const d = hit.data;
+        return `svg_id=${d.id}\n大小：${String(d.svg || '').length} 字符\nSVG 源码（截断）：\n${String(d.svg || '').slice(0, 8000)}`;
+      }
+      if (hit.kind === 'ui') {
+        const d = widgets.getWidget(id) || hit.data;
+        return `widget_id=${d.id}\n标题：${d.title || '(无)'}\n模式：${d.mode} 状态：${d.status} 版本：${d.version}\n` +
+          `模板：${d.template}\nJS（截断）：\n${String(d.js || '').slice(0, 2500)}`;
+      }
+      if (hit.kind === 'ask') {
+        const d = hit.data;
+        const opts = (d.options || []).map((o) => o.label || o).join(' / ');
+        return `ask_id=${d.id}\n问题：${d.question}\n选项：${opts || '(无)'}\n` +
+          `状态：${d.answered ? '已回答' : (d.timedOut ? '已超时' : '等待回答')}${d.answer ? `\n回答：${d.answer}` : ''}`;
+      }
+      return '未知产物类型';
+    }
+    if (name === 'reuse_artifact') {
+      const id = String(args?.id || '');
+      if (id.startsWith('job_')) {
+        const job = jobs.getJob(id);
+        if (!job) return `未找到任务：${id}`;
+        if (!job.code) return `任务 ${id} 没有保存代码，无法重跑`;
+        if (args?.background) {
+          const next = jobs.startBackgroundNode({ conversationId: ctx?.conversationId, code: job.code, timeoutMs: args?.timeout_ms });
+          return `已重新在后台启动（原 ${id} → 新 job_id=${next.id}）。用 inspect_artifact 查看进度。`;
+        }
+        const out = await workspace.runNode(job.code, { timeoutMs: args?.timeout_ms || job.timeoutMs || 60000 });
+        return `已重新运行 ${id}：\n${out}`;
+      }
+      const hit = findArtifact(ctx?.conversationId, id);
+      if (!hit) return `未找到 id：${id}`;
+      if (hit.kind === 'latex') {
+        return await execLatexRender({ latex: hit.data.tex, title: hit.data.title }, ctx);
+      }
+      if (hit.kind === 'svg') {
+        return `svg_id=${id} 的源码如下。可修改后重新输出 \`\`\`svg，或写入文件后用 render_ui 展示：\n${String(hit.data.svg || '').slice(0, 10000)}`;
+      }
+      if (hit.kind === 'ui') {
+        const w = widgets.getWidget(id);
+        if (!w) return `未找到界面：${id}`;
+        const pub = widgets.publicWidget(w);
+        if (Array.isArray(ctx?.uiWidgets)) ctx.uiWidgets.push(pub);
+        ctx?.send?.({ type: 'ui', widget: pub });
+        return `已重新展示界面 widget_id=${id}（标题「${w.title}」）。如需修改，用 render_ui 传 widget_id。`;
+      }
+      if (hit.kind === 'ask') {
+        const d = hit.data;
+        const opts = (d.options || []).map((o) => o.label || o).join(' / ');
+        return `ask_id=${id}\n问题：${d.question}\n选项：${opts || '(无)'}\n` +
+          `状态：${d.answered ? `已回答：${d.answer}` : (d.timedOut ? '已超时' : '仍未回答')}。` +
+          (d.answered ? '可直接使用该回答继续。' : '提问无法复活；需要再次询问请调用 ask_user。');
+      }
+      return '未知产物类型';
+    }
     if (name === 'node_run') {
       if (!String(args?.code || '').trim()) return '代码不能为空';
+      if (args?.background) {
+        const job = jobs.startBackgroundNode({
+          conversationId: ctx?.conversationId,
+          code: args.code,
+          timeoutMs: args?.timeout_ms,
+        });
+        return `已在后台启动（job_id=${job.id}）。用 inspect_artifact({id:"${job.id}"}) 查看进度；用户也能在聊天框下方看到后台任务。`;
+      }
       return await workspace.runNode(args.code, { timeoutMs: args?.timeout_ms });
     }
     if (name === 'fs_read') {

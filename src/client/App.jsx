@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  answerAsk, createConversation, deleteConversation, getConversation, getHealth, getSettings,
-  listConversations, patchConversation, postUiCallback, putSettings, streamChat, uploadFile,
+  answerAsk, createConversation, deleteConversation, getConversation, getHealth, getJob, getSettings,
+  listConversations, listJobs, patchConversation, postUiCallback, putSettings, streamChat, uploadFile,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
 import { OreButton, OreDivider, OreSpinner, OreSwitch, OreTag } from './components/Ore.jsx';
@@ -16,6 +16,10 @@ const EXAMPLES = [
 ];
 
 let toastTimer = null;
+
+const jobStatusLabel = (s) => ({
+  running: '运行中', done: '已完成', error: '失败', timeout: '超时', interrupted: '已中断',
+}[s] || s);
 
 export default function App() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark');
@@ -35,6 +39,9 @@ export default function App() {
   const [showEditor, setShowEditor] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [jobs, setJobs] = useState([]);
+  const [jobsOpen, setJobsOpen] = useState(false);
+  const [jobDetail, setJobDetail] = useState(null);
   const abortRef = useRef(null);
   const endRef = useRef(null);
   const messagesRef = useRef(null);
@@ -145,6 +152,31 @@ export default function App() {
     if (!stickToBottom.current) return;
     endRef.current?.scrollIntoView({ behavior: streaming ? 'auto' : 'smooth', block: 'end' });
   }, [messages, streaming]);
+
+  // 轮询当前会话的后台任务，聊天框下方显示数量与详情
+  useEffect(() => {
+    let alive = true;
+    let timer;
+    const tick = async () => {
+      if (!currentId) { setJobs([]); return; }
+      try {
+        const list = await listJobs(currentId);
+        if (alive) setJobs(list);
+      } catch { /* 忽略轮询错误 */ }
+      if (alive) timer = setTimeout(tick, 2500);
+    };
+    tick();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [currentId]);
+
+  const openJob = async (id) => {
+    if (jobDetail?.id === id) { setJobDetail(null); return; }
+    try {
+      setJobDetail(await getJob(id));
+    } catch (e) {
+      toast(e.message || '读取任务失败');
+    }
+  };
 
   const onMessagesScroll = useCallback(() => {
     const el = messagesRef.current;
@@ -440,6 +472,58 @@ export default function App() {
               </OreButton>
             </div>
           </div>
+
+          {jobs.length > 0 && (
+            <div className="jobs-bar">
+              <button className="jobs-toggle" onClick={() => setJobsOpen((v) => !v)}>
+                <span className="jobs-count">{jobs.length} 个后台任务</span>
+                {jobs.some((j) => j.status === 'running') && (
+                  <span className="jobs-running">{jobs.filter((j) => j.status === 'running').length} 个运行中</span>
+                )}
+                <span className="jobs-caret">{jobsOpen ? '▾' : '▸'}</span>
+              </button>
+              {jobsOpen && (
+                <div className="jobs-panel">
+                  <div className="jobs-list">
+                    {jobs.map((j) => (
+                      <button key={j.id} className={`job-row${jobDetail?.id === j.id ? ' active' : ''}`}
+                              onClick={() => openJob(j.id)}>
+                        <span className={`job-dot job-${j.status}`} />
+                        <span className="job-id">{j.id}</span>
+                        <span className={`job-status job-${j.status}`}>{jobStatusLabel(j.status)}</span>
+                        <span className="job-time">{j.ms != null ? `${(j.ms / 1000).toFixed(1)}s` : '—'}</span>
+                        <span className="job-code">{String(j.code || '').split('\n')[0].slice(0, 70)}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {jobDetail && (
+                    <div className="job-detail">
+                      <div className="job-detail-head">
+                        <span className="job-id">{jobDetail.id}</span>
+                        <span className={`job-status job-${jobDetail.status}`}>{jobStatusLabel(jobDetail.status)}</span>
+                        {jobDetail.exitCode != null && <span>退出码 {jobDetail.exitCode}</span>}
+                        {jobDetail.ms != null && <span>{jobDetail.ms} ms</span>}
+                        <button className="job-close" onClick={() => setJobDetail(null)}>关闭</button>
+                      </div>
+                      <pre className="job-pre">{jobDetail.code || ''}</pre>
+                      {jobDetail.out ? (
+                        <>
+                          <div className="job-label">stdout</div>
+                          <pre className="job-pre">{jobDetail.out}</pre>
+                        </>
+                      ) : null}
+                      {jobDetail.err ? (
+                        <>
+                          <div className="job-label">stderr</div>
+                          <pre className="job-pre">{jobDetail.err}</pre>
+                        </>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </main>
       </div>
 

@@ -16,6 +16,7 @@ export const PATHS = {
   uploads: path.join(ROOT, 'data', 'uploads'),
   memories: path.join(ROOT, 'data', 'memories.json'),
   widgets: path.join(ROOT, 'data', 'widgets'),
+  jobs: path.join(ROOT, 'data', 'jobs'),
   workspace: path.join(ROOT, 'workspace'),
   cache: path.join(ROOT, 'cache'),
   tex: path.join(ROOT, 'tex'),

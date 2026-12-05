@@ -37,6 +37,9 @@ export const postUiCallback = (widgetId, action, payload) =>
 export const answerAsk = (askId, answer) =>
   api(`/api/ask/${encodeURIComponent(askId)}/answer`, { method: 'POST', body: JSON.stringify({ answer }) });
 export const getWidget = (id) => api(`/api/widgets/${id}`);
+export const listJobs = (conversationId) =>
+  api(`/api/jobs?conversationId=${encodeURIComponent(conversationId || '')}`);
+export const getJob = (id) => api(`/api/jobs/${encodeURIComponent(id)}`);
 
 /** SSE 流式对话：onEvent({type:'start'|'delta'|'done'|'error', ...}) */
 export async function streamChat(id, content, stream, onEvent, signal, attachments = []) {

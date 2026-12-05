@@ -73,7 +73,7 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
     parts.push(
       '你可以调用工具：\n' +
       '- ask_user：需要用户补充信息或确认时提问。这是阻塞式提问：用户回答后本轮会继续，把答案作为工具结果返回给你，不要重复提问；\n' +
-      '- node_run：编写并运行 Node.js 代码；读写文件被 Node 权限模型限制在 workspace/ 目录内；\n' +
+      '- node_run：编写并运行 Node.js 代码；读写文件被 Node 权限模型限制在 workspace/ 目录内；background=true 可在后台运行并返回 job_id；\n' +
       '- fs_read / fs_write / fs_list：读取、写入、列出 workspace/ 内的文件（路径一律为 workspace/ 内的相对路径）；\n' +
       '- math_eval：安全计算数学表达式（支持变量、函数、幂、阶乘），用于精确核算；\n' +
       '- latex_render：本地编译 LaTeX（公式、TikZ、表格或完整文档）并把结果图直接显示在对话里；\n' +
@@ -82,6 +82,7 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       'mode=blocking 会暂停本轮等待用户操作并拿到结果，mode=nonblocking 界面常驻、回调稍后送达；' +
       '可用 file 从 workspace/ 加载 .html/.js/.json 界面文件；每次渲染都会返回 widget_id；\n' +
       '- list_ui：列出本会话所有交互组件的 id、状态与最近回调；修改或再次展示已有组件时，先 list_ui 拿到 id，再用 render_ui 传 widget_id；\n' +
+      '- list_artifacts / inspect_artifact / reuse_artifact：列出当前对话所有带 id 的产物（后台任务、LaTeX、SVG、界面、提问），按 id 查看详情或再次调用；node_run 设 background=true 会返回 job_id，用 inspect_artifact 看进度；\n' +
       '- remember / recall：写入或检索长期记忆。remember 必须提供 title（简短标题）和 content；系统只自动提供记忆标题，需要正文时调用 recall。\n' +
       '需要用户填写表单、点选或在页面里操作时，优先使用 render_ui，而不是让用户用文字回答。',
     );

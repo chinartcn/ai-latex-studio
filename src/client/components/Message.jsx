@@ -155,7 +155,7 @@ function Figure({ block, recompile, toast }) {
   );
 }
 
-function SvgBlock({ block, toast }) {
+function SvgBlock({ block, toast, id }) {
   const [fullscreen, setFullscreen] = useState(false);
   const src = useMemo(() => svgDataUrl(block.svg), [block.svg]);
   return (
@@ -164,6 +164,7 @@ function SvgBlock({ block, toast }) {
         <div className="figure-title">
           <OreTag variant="primary" outlined>SVG</OreTag>
           <span className="figure-status status-svg">矢量图</span>
+          {id && <span className="artifact-id" title={id}>#{id}</span>}
         </div>
         <div className="figure-actions">
           <OreButton variant="default" color="secondary"
@@ -209,6 +210,7 @@ function MathFigure({ item, toast }) {
         <div className="figure-title">
           <OreTag variant="primary" outlined>MATH</OreTag>
           <span className="figure-status status-svg">本地编译</span>
+          {item.id && <span className="artifact-id" title={item.id}>#{item.id}</span>}
           {item.title && <span className="math-title" title={item.title}>{item.title}</span>}
         </div>
         <div className="figure-actions">
@@ -236,7 +238,7 @@ function MathList({ items, toast }) {
   );
 }
 
-function BlockView({ block, recompile, toast }) {
+function BlockView({ block, recompile, toast, svgId }) {
   switch (block.type) {
     case 'text':
       return <div className="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(block.text) }} />;
@@ -245,7 +247,7 @@ function BlockView({ block, recompile, toast }) {
     case 'math':
       return <div className="math" dangerouslySetInnerHTML={{ __html: renderKatex(block.tex, block.display) }} />;
     case 'svg':
-      return <SvgBlock block={block} toast={toast} />;
+      return <SvgBlock block={block} toast={toast} id={svgId} />;
     case 'svg-error':
       return <SvgErrorBlock block={block} toast={toast} />;
     case 'latex':
@@ -346,7 +348,7 @@ function AskCard({ ask, onAnswer }) {
   };
   return (
     <div className="ask-card">
-      <div className="ask-title">需要你确认</div>
+      <div className="ask-title">需要你确认{ask.id && <span className="artifact-id" title={ask.id}>#{ask.id}</span>}</div>
       {options.length > 0 && (
         <div className="ask-options">
           {options.map((o) => (
@@ -469,7 +471,7 @@ export function WidgetCard({ widget, theme, onCallback }) {
   );
 }
 
-export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast, ui = [], math = [], onUiCallback, theme = 'dark', tools = [] }) {
+export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast, ui = [], math = [], svgs = [], onUiCallback, theme = 'dark', tools = [] }) {
   const [blocks, setBlocks] = useState(() => cache.get(keyOf(content, false)) || null);
   const [force, setForce] = useState(0);
   const toastRef = useRef(toast);
@@ -564,7 +566,13 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
       {blocks === null ? (
         <div className="typing"><OreSpinner /> 正在排版公式与图形…</div>
       ) : (
-        blocks.map((b, i) => <BlockView key={i} block={b} recompile={recompile} toast={toast} />)
+        (() => {
+          let svgIndex = 0;
+          return blocks.map((b, i) => {
+            const svgId = b.type === 'svg' ? (svgs[svgIndex++]?.id || '') : '';
+            return <BlockView key={i} block={b} recompile={recompile} toast={toast} svgId={svgId} />;
+          });
+        })()
       )}
       <MathList items={math} toast={toast} />
       {widgetList}
@@ -620,7 +628,7 @@ export function MessageRow({ message, model, streaming = false, toast, onAskAnsw
                           attachments={message.attachments || []} ask={message.ask}
                           onAnswer={onAskAnswer} streaming={streaming} toast={toast}
                           ui={message.ui || []} onUiCallback={onUiCallback} theme={theme}
-                          math={message.math || []} tools={message.tools || []} />
+                          math={message.math || []} svgs={message.svgs || []} tools={message.tools || []} />
         </div>
         {collapsible && overflowing && (
           <button className="collapse-toggle" onClick={() => setExpanded((v) => !v)}>

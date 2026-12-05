@@ -104,7 +104,8 @@ function pickExt(code) {
   return '.mjs';
 }
 
-export async function runNode(code, { timeoutMs = 60000 } = {}) {
+/** 准备一次受权限模型约束的 Node 运行，供前台与后台任务共用 */
+export function prepareNodeRun(code) {
   ensureWorkspace();
   const flag = detectPermissionFlag();
   if (!flag) {
@@ -122,14 +123,19 @@ export async function runNode(code, { timeoutMs = 60000 } = {}) {
     ...(fs.existsSync(nodeModules) ? [`--allow-fs-read=${nodeModules}`] : []),
     file,
   ];
+  const env = { ...process.env };
+  delete env.NODE_OPTIONS;
+  return { args, cwd: WS, env, file };
+}
+
+export async function runNode(code, { timeoutMs = 60000 } = {}) {
+  const { args, env, file } = prepareNodeRun(code);
 
   const limit = 20000;
-  const childEnv = { ...process.env };
-  delete childEnv.NODE_OPTIONS;
   const run = (ms) => new Promise((resolve) => {
     const child = spawn(process.execPath, args, {
       cwd: WS,
-      env: childEnv,
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
