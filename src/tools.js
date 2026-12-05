@@ -138,7 +138,7 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'math_eval',
-      description: '计算数学表达式，支持变量、常量与常见函数（sin/cos/tan/tanh/sqrt/ln/log/exp/sigmoid 等）、幂 ^、阶乘 !。' +
+      description: '使用 mathjs 计算数学表达式，支持变量、常量、常见函数（sin/cos/tan/tanh/sqrt/ln/log/exp/sigmoid 等）、幂 ^、取模 %、阶乘 !、隐式乘法（2pi、3x）。' +
         '支持用分号或换行分隔多条语句和赋值，例如 "t=1; z=0; sigma=1/(1+exp(-z)); dLdz=sigma-t"，后面的语句可使用前面的变量；返回每条赋值的结果。',
       parameters: {
         type: 'object',

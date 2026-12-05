@@ -1,6 +1,6 @@
 # math_eval
 
-精确计算数学表达式，适合多步推导、核算数值、验证公式，不产生图形。
+基于 `mathjs` 计算数学表达式，适合多步推导、核算数值、验证公式，不产生图形。
 
 ## 参数
 
@@ -44,14 +44,16 @@ x + y = 10
 
 ## 支持的语法
 
-- 四则运算：`+ - * /`，幂 `^`（也接受 `**`），取模 `%`
+- 四则运算：`+ - * /`，幂 `^`（也接受 `**`），取模 `%` 或 `mod(a,b)`
+- 隐式乘法：`2pi`、`3x`、`2(3+4)`、`(a+b)(c+d)`
 - 阶乘：`5!`
 - 括号：`()`、`[]`
-- 常量：`pi`、`e`、`tau`、`phi`、`inf`
+- 常量：`pi`、`e`、`tau`、`phi`、`inf`、`PI`、`E`
 - 三角与双曲：`sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh cot sec csc`
 - 指数对数：`exp expm1 ln log log10 log2 log1p`
 - 其他：`sqrt cbrt abs floor ceil trunc round sign min max pow hypot deg rad sigmoid relu`
 - 变量：通过 `variables` 预置，或在多语句中赋值
+- 科学计数法：`1e-3`、`2.5e6`
 
 ## 示例
 
@@ -86,5 +88,6 @@ x + y = 10
 - 赋值只影响本次计算，不会写入长期记忆或文件。
 - 变量名只能由字母、数字、下划线组成，且不能以数字开头。
 - 这是数值计算，不做符号化简；需要公式展示请用 `latex_render`。
-- 只支持实数；结果为 `NaN` 时视为计算失败。
+- 只支持实数；复数、矩阵、带单位的结果会返回不支持提示。
+- 结果为 `NaN` 时视为计算失败。
 - 浮点误差可能存在，展示时按需四舍五入。
