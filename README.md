@@ -158,6 +158,14 @@ ai-latex-studio/
 pkg install tectonic poppler   # poppler 提供 pdftocairo
 ```
 
+如果提示 `tectonic` 包不可用（32 位 `android-arm` 常见），改用完整 TeX：
+
+```bash
+pkg install texlive poppler    # 提供 pdflatex + pdftocairo
+```
+
+安装后确认 `which tectonic` 指向 `$PREFIX/bin/tectonic`，而不是项目里的 `node_modules/.bin/tectonic`；项目已自动跳过 npm 的 tectonic 包装脚本，优先使用系统 `tectonic`。
+
 ---
 
 ## 渲染机制

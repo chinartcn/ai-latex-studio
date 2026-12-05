@@ -49,7 +49,11 @@ export function parseBlocks(content) {
 /* ------------------------------------------------------------------ */
 
 function which(cmd) {
-  const dirs = (process.env.PATH || '').split(path.delimiter);
+  const npmBin = `${path.sep}node_modules${path.sep}.bin`;
+  const dirs = (process.env.PATH || '').split(path.delimiter)
+    // npm start 会把 node_modules/.bin 放在 PATH 最前面；
+    // 这里必须跳过 node-tectonic 自带的 tectonic shim，否则会盖住系统的 tectonic。
+    .filter((d) => !d.endsWith(npmBin) && !d.endsWith(`${npmBin}${path.sep}`));
   for (const d of dirs) {
     const p = path.join(d, cmd);
     try {
@@ -96,16 +100,17 @@ export function detectToolchain(force = false) {
   if (toolchain && !force) return toolchain;
   if (force) { tectonicModule = undefined; tectonicError = ''; }
   const tectonic = getTectonic();
+  const sysTectonic = which('tectonic');
   if (which('latex') && which('dvisvgm')) {
     toolchain = { mode: 'dvi', tex: 'latex', conv: 'dvisvgm', ready: true };
   } else if (which('pdflatex') && which('pdftocairo')) {
     toolchain = { mode: 'pdf', tex: 'pdflatex', conv: 'pdftocairo', ready: true };
   } else if (which('pdflatex') && which('pdf2svg')) {
     toolchain = { mode: 'pdf', tex: 'pdflatex', conv: 'pdf2svg', ready: true };
-  } else if (which('tectonic') && which('pdftocairo')) {
-    toolchain = { mode: 'pdf', tex: 'tectonic', conv: 'pdftocairo', ready: true, engine: 'tectonic', version: binVersion('tectonic') };
-  } else if (which('tectonic') && which('pdf2svg')) {
-    toolchain = { mode: 'pdf', tex: 'tectonic', conv: 'pdf2svg', ready: true, engine: 'tectonic', version: binVersion('tectonic') };
+  } else if (sysTectonic && which('pdftocairo')) {
+    toolchain = { mode: 'pdf', tex: 'tectonic', texPath: sysTectonic, conv: 'pdftocairo', ready: true, engine: 'tectonic', version: binVersion(sysTectonic) };
+  } else if (sysTectonic && which('pdf2svg')) {
+    toolchain = { mode: 'pdf', tex: 'tectonic', texPath: sysTectonic, conv: 'pdf2svg', ready: true, engine: 'tectonic', version: binVersion(sysTectonic) };
   } else if (tectonic && which('pdftocairo')) {
     toolchain = { mode: 'pdf', tex: 'tectonic', conv: 'pdftocairo', ready: true, engine: 'node-tectonic', version: tectonic.tectonicVersion };
   } else if (tectonic && which('pdf2svg')) {
@@ -310,7 +315,7 @@ export async function renderLatex(src, { force = false } = {}) {
           ...(settings.TEX_DISABLE_SHELL_ESCAPE ? ['--untrusted'] : []),
           '--outdir', tmp, 'main.tex',
         ];
-        c1 = await run('tectonic', tectonicArgs, {
+        c1 = await run(tc.texPath || 'tectonic', tectonicArgs, {
           cwd: tmp,
           env: { XDG_CACHE_HOME: path.join(PATHS.cache, 'tex') },
         });

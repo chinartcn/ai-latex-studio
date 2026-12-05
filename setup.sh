@@ -135,8 +135,13 @@ install_tex() {
     info "检测到 Termux，安装 tectonic + poppler（提供 pdftocairo）…"
     if pkg install -y tectonic poppler; then
       ok "Termux TeX 工具链安装完成：tectonic + pdftocairo"
+      return 0
+    fi
+    warn "tectonic 包不可用（32 位 android-arm 常见），尝试安装 texlive + poppler…"
+    if pkg install -y texlive poppler; then
+      ok "Termux TeX 工具链安装完成：pdflatex + pdftocairo"
     else
-      warn "Termux 软件包安装失败，可手动运行：pkg install tectonic poppler"
+      warn "Termux 软件包安装失败，可手动尝试：pkg install texlive poppler"
     fi
     return 0
   fi
