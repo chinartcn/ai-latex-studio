@@ -78,6 +78,7 @@
 - LaTeX 代码块用 ` ```latex ` 或 ` ```tex `。
 - 不要在外层再包 `$` 或 `\[`（TikZ 文档本身不是公式）。
 - 一段代码块只放一个完整可编译片段。
+- 服务端会自动修复常见结构问题：补 `\begin{document}`/`\end{document}`、为完整文档补 TikZ/PGFPlots/neuralnetwork/amsmath 宏包、去掉片段里误带的 `\documentclass`/`\usepackage`。
 - SVG 用 ` ```svg `，必须是合法 `<svg>...</svg>`，不能是 HTML 片段。
 
 ## 9. 交叉引用与编号

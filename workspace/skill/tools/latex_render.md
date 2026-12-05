@@ -15,6 +15,13 @@
 2. **TikZ / 环境**：`\begin{tikzpicture}...\end{tikzpicture}`、`\begin{axis}...`、`\begin{table}...`。
 3. **完整文档**：以 `\documentclass` 开头，按原样编译，不再自动加导言。
 
+编译前会自动修复常见结构问题：
+
+- 有 `\documentclass` 但漏了 `\begin{document}`：自动补全为完整文档。
+- 完整文档里用了 TikZ / PGFPlots / neuralnetwork / amsmath 但忘了 `\usepackage`：自动补到 `\begin{document}` 之前。
+- 片段里误带 `\documentclass`、`\usepackage`、`\begin{document}`：自动去掉后按片段包裹。
+- 缺少结尾 `\end{document}`：自动补齐。
+
 ## 示例
 
 ```json

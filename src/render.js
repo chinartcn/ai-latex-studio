@@ -154,6 +154,116 @@ export function needsTeX(src) {
   return DRAW_RE.test(src);
 }
 
+/* ------------------------- 文档结构识别与修复 ------------------------- */
+
+const DOC_CLASS_RE = /^[ \t]*\\documentclass\b/m;
+const BEGIN_DOC_RE = /\\begin\s*\{document\}/;
+const END_DOC_RE = /\\end\s*\{document\}/;
+const TIKZ_LIBS = 'arrows.meta,positioning,shapes,shapes.geometric,shapes.misc,calc,fit,backgrounds,chains,decorations.pathreplacing,matrix,patterns,intersections';
+
+const TIKZ_USE_RE = /\\begin\s*\{(?:tikzpicture|axis|semilogxaxis|loglogaxis|circuitikz|forest|graph|tikzcd)\}|\\tikz\b|\\draw\b|\\node\b|\\path\b|\\fill\b|\\filldraw\b/;
+const PGF_USE_RE = /\\begin\s*\{(?:axis|semilogxaxis|loglogaxis)\}|\\addplot\b/;
+const NN_USE_RE = /\\begin\s*\{neuralnetwork\}|\\inputlayer\b|\\hiddenlayer\b|\\outputlayer\b|\\linklayers\b/;
+const MATH_USE_RE = /\\begin\s*\{(?:equation|align|gather|multline|split|cases|matrix|pmatrix|bmatrix|vmatrix|Vmatrix)\}|\\(?:frac|sqrt|sum|prod|int|lim|mathbb|mathcal|boldsymbol|operatorname|text)\b/;
+const COLOR_USE_RE = /\\(?:textcolor|colorbox|color)\b/;
+
+function hasPackage(src, name) {
+  return new RegExp(`\\\\usepackage\\s*(?:\\[[^\\]]*\\])?\\s*\\{[^}]*\\b${name}\\b`).test(src);
+}
+
+/** 为完整文档补齐内容实际用到、但用户忘了加载的宏包 */
+function ensureDocumentPackages(src) {
+  const inject = [];
+  if (TIKZ_USE_RE.test(src)) {
+    if (!hasPackage(src, 'tikz')) inject.push('\\usepackage{tikz}');
+    const missing = TIKZ_LIBS.split(',').filter((lib) => !src.includes(lib));
+    if (missing.length) inject.push(`\\usetikzlibrary{${missing.join(',')}}`);
+  }
+  if (PGF_USE_RE.test(src) && !hasPackage(src, 'pgfplots')) {
+    inject.push('\\usepackage{pgfplots}\n\\pgfplotsset{compat=1.18}');
+  }
+  if (NN_USE_RE.test(src) && !hasPackage(src, 'neuralnetwork')) {
+    inject.push('\\usepackage{neuralnetwork}');
+  }
+  if (MATH_USE_RE.test(src) && !hasPackage(src, 'amsmath') && !hasPackage(src, 'mathtools')) {
+    inject.push('\\usepackage{amsmath,amssymb}');
+  }
+  if (COLOR_USE_RE.test(src) && !hasPackage(src, 'xcolor') && !hasPackage(src, 'color')) {
+    inject.push('\\usepackage{xcolor}');
+  }
+  if (!inject.length) return src;
+
+  const m = BEGIN_DOC_RE.exec(src);
+  if (!m) return `${inject.join('\n')}\n${src}`;
+  const at = m.index;
+  return `${src.slice(0, at)}${inject.join('\n')}\n${src.slice(at)}`;
+}
+
+/** 只有 \documentclass 没有 \begin{document} 时，把正文补成完整文档 */
+const PREAMBLE_LINE_RE = /^[ \t]*\\(?:documentclass|usepackage|RequirePackage|PassOptionsToPackage|NeedsTeXFormat|ProvidesClass|ProvidesPackage|LoadClass|usetikzlibrary|pgfplotsset|tikzset|pgfkeys|newcommand|renewcommand|providecommand|DeclareMathOperator|DeclarePairedDelimiter|def|gdef|edef|xdef|let|setlength|addtolength|setcounter|linespread|geometry|title|author|date|affil|email|institute)\b/;
+
+/** 把同一行开头的 \documentclass / \usepackage 等剥离出来，剩下的当作正文 */
+function splitPreambleLine(line) {
+  let rest = String(line);
+  const head = [];
+  for (;;) {
+    const m = /^\s*(\\(?:documentclass|usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{[^}]*\}|\\usetikzlibrary\s*\{[^}]*\}|\\pgfplotsset\s*\{[^}]*\})/.exec(rest);
+    if (!m) break;
+    head.push(m[1].trim());
+    rest = rest.slice(m[0].length);
+  }
+  return { head: head.join('\n'), tail: rest.trim() };
+}
+
+function promoteIncompleteDocument(src) {
+  const lines = String(src).split(/\r?\n/);
+  const pre = [];
+  const body = [];
+  let inPre = true;
+  for (const line of lines) {
+    if (inPre) {
+      const t = line.trim();
+      if (!t || t.startsWith('%')) { pre.push(line); continue; }
+      if (PREAMBLE_LINE_RE.test(line)) {
+        const { head, tail } = splitPreambleLine(line);
+        if (head) pre.push(head);
+        else pre.push(line);
+        if (tail) {
+          inPre = false;
+          body.push(tail);
+        }
+        continue;
+      }
+      inPre = false;
+    }
+    body.push(line);
+  }
+  return `${pre.join('\n')}\n\\begin{document}\n${body.join('\n').trim()}\n\\end{document}\n`;
+}
+
+/** 片段里误带的 \documentclass / \usepackage / \begin{document} 去掉，交给自动导言 */
+function stripFragmentPreamble(src) {
+  return String(src)
+    .replace(/\\documentclass\s*(?:\[[^\]]*\])?\s*\{[^}]*\}/g, '')
+    .replace(/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{[^}]*\}/g, '')
+    .replace(/\\begin\s*\{document\}/g, '')
+    .replace(/\\end\s*\{document\}/g, '')
+    .trim();
+}
+
+/** 统一修复输入源码：补全文档、补宏包，或清理片段里的导言命令 */
+export function prepareTexSource(raw) {
+  let src = String(raw ?? '').trim();
+  if (!src) return '';
+  if (DOC_CLASS_RE.test(src)) {
+    if (!BEGIN_DOC_RE.test(src)) src = promoteIncompleteDocument(src);
+    src = ensureDocumentPackages(src);
+    if (!END_DOC_RE.test(src)) src = `${src}\n\\end{document}\n`;
+    return src;
+  }
+  return stripFragmentPreamble(src);
+}
+
 function loadPreamble() {
   try { return fs.readFileSync(PATHS.preamble, 'utf8'); } catch { return ''; }
 }
@@ -296,7 +406,7 @@ function writeCache(key, value) {
  */
 export async function renderLatex(src, { force = false } = {}) {
   const settings = getSettings();
-  src = String(src ?? '').trim();
+  src = prepareTexSource(src);
   if (!src) return { kind: 'text', tex: '' };
   if (src.length > settings.TEX_MAX_SOURCE) {
     return { kind: 'error', tex: src, error: `源码过长（${src.length} > ${settings.TEX_MAX_SOURCE} 字符）` };
