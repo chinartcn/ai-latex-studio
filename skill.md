@@ -276,7 +276,8 @@ $$
 | `fs_write` | 写入 / 追加 `workspace/` 内文件 | `path`；`content`；`append?` | 写入结果 |
 | `fs_list` | 列出 `workspace/` 目录 | `path?`；`recursive?` | 文件列表 |
 | `math_eval` | 用 mathjs 做普通数值计算 | `expression`；`variables?` | 数值结果 |
-| `math_symbolic` | 用 nerdamer 做符号运算并渲染 | `operation`；`expression`；`variable?` `order?` `lower?` `upper?` `at?` `substitutions?` | 结果 + LaTeX 图（`math_id`） |
+| `math_symbolic` | 用 nerdamer 做符号运算并渲染 | `operation`；`expression`；`variable?` `order?` `lower?` `upper?` `at?` `substitutions?` `render?` | 结果 + LaTeX 图（`math_id`）；`render:false` 只返回文本 |
+| `math` | 执行 .math 脚本（Math DSL） | `code?`；`file?`；`render?` | 逐条结果；`render:true` 时渲染最后一个符号结果 |
 | `latex_render` | 本地编译 LaTeX 并显示在对话里 | `latex`；`title?` | 渲染卡片（`math_id`） |
 | `math_plot` | 绘制一元函数图像并显示 | `expression`；`xmin?` `xmax?` `ymin?` `ymax?` `samples?`；`title?` | 渲染卡片（`math_id`） |
 | `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`file?`；`html_file?`；`js_file?`；`widget_id?` | `widget_id` 与用户操作回调 |
@@ -369,7 +370,8 @@ function render({ ore, data, widget }) {
 
 - `math_eval({ expression, variables? })`：基于 `mathjs` 求值。支持 `+ - * / % ^`、括号、阶乘 `!`、隐式乘法（如 `2pi`、`3x`、`2(x+1)`），常量 `pi/e/tau/phi/inf`，函数 `sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh cot sec csc sqrt cbrt abs ln log log10 log2 log1p exp expm1 floor ceil trunc round sign min max pow hypot deg rad sigmoid relu` 等。三角函数用弧度。还支持用分号或换行分隔的多条语句与 `name = 表达式` 赋值，后面的语句可直接使用前面的变量，例如 `t=1; z=0; sigma=1/(1+exp(-z)); dLdz=sigma-t`。只返回实数结果，复数/矩阵/带单位的结果会提示不支持。
 - `latex_render({ latex, title? })`：本地 TeX 编译，结果以图片卡片显示在对话中，返回 `math_id`。适合复杂公式、TikZ、表格、完整文档；简单公式也可以直接写 `$$...$$` 交给前端 KaTeX。
-- `math_symbolic({ operation, expression, variable?, ... })`：基于 nerdamer 做符号计算，支持 `simplify` 化简、`expand` 展开、`factor` 因式分解、`solve` 解方程、`diff` 求导、`integrate` 不定积分、`defint` 定积分、`limit` 极限、`substitute` 代入；`defint` 用 `lower/upper`，`limit` 用 `at`，代入用 `substitutions`。结果会自动编译成 LaTeX 图并返回 `math_id`。**普通数值计算仍用 `math_eval`，不要用符号工具替代算术。**
+- `math({ code?, file?, render? })`：执行 `.math` 脚本。低级写法是 mathjs 数值表达式、变量、函数定义与 `print`；高级写法是 `simplify/expand/factor/solve/diff/integrate/defint/limit/subst` 符号命令。数值变量会自动代入符号命令，符号结果可赋值后继续使用。`code` 与 `file` 二选一，`file` 读取 `workspace/` 内的 `.math` 文件。默认 `render:false` 只求解不画图；`render:true` 只渲染最后一个符号结果。脚本语法见 `skill/tools/math.md`。
+- `math_symbolic({ operation, expression, variable?, ... })`：基于 nerdamer 做符号计算，支持 `simplify` 化简、`expand` 展开、`factor` 因式分解、`solve` 解方程、`diff` 求导、`integrate` 不定积分、`defint` 定积分、`limit` 极限、`substitute` 代入；`defint` 用 `lower/upper`，`limit` 用 `at`，代入用 `substitutions`；`render:false` 时只求解不画图。默认结果会自动编译成 LaTeX 图并返回 `math_id`。**普通数值计算仍用 `math_eval`，不要用符号工具替代算术。**
 - `math_plot({ expression, xmin?, xmax?, ymin?, ymax?, title?, samples? })`：用 pgfplots 画 `y=f(x)`，默认 `x∈[-5,5]`、220 个采样点，结果以图片卡片显示。
 - 这三个工具的结果已经由系统展示，**不要**再把同一段 LaTeX 或同一张图用代码块重复输出；最多用一句话说明结论。
 

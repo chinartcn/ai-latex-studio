@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { renderLatex } from './render.js';
 import { evaluateProgram, formatNumber } from './math.js';
 import { symbolicCompute } from './symbolic.js';
+import { runMathScript } from './mathdsl.js';
 
 export const TOOL_DEFS = [
   {
@@ -174,8 +175,24 @@ export const TOOL_DEFS = [
           upper: { type: 'string', description: '仅 defint：积分上限，可写 1、pi、inf' },
           at: { type: 'string', description: '仅 limit：趋近点，可写 0、pi、inf' },
           substitutions: { type: 'object', description: '仅 substitute：代入表，例如 {"x":2,"y":"a+1"}' },
+          render: { type: 'boolean', description: '是否把结果编译成 LaTeX 图，默认 true；false 时只求解不画图' },
         },
         required: ['operation', 'expression'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'math',
+      description: '执行 .math 脚本（Math DSL）：低级支持数值表达式、变量、函数定义、print；高级支持 simplify/expand/factor/solve/diff/integrate/defint/limit/subst 符号命令。数值变量会自动代入符号命令，符号结果可赋值后继续使用。默认只求解不画图；render:true 时只渲染最后一个符号结果。code 与 file 二选一。',
+      parameters: {
+        type: 'object',
+        properties: {
+          code: { type: 'string', description: '.math 脚本内容；与 file 二选一' },
+          file: { type: 'string', description: 'workspace/ 内的 .math 文件路径；与 code 二选一' },
+          render: { type: 'boolean', description: '默认 false（只求解不画图）；true 时编译并显示最后一个符号结果' },
+        },
       },
     },
   },
@@ -358,6 +375,55 @@ function publishMath(ctx, { tex, title, svg }) {
   return item;
 }
 
+async function execMathScript(args, ctx) {
+  let source = String(args?.code || '').trim();
+  let fileName = '';
+  if (!source) {
+    const rel = String(args?.file || '').trim();
+    if (!rel) return '请提供 code 或 file（.math 脚本）';
+    if (!/\.math$/i.test(rel)) return `file 需要是 .math 文件：${rel}`;
+    try {
+      const p = workspace.safePath(rel);
+      const st = fs.statSync(p);
+      if (!st.isFile()) return `不是文件：${rel}`;
+      if (st.size > 256 * 1024) return `脚本不能超过 256KB：${rel}`;
+      source = fs.readFileSync(p, 'utf8');
+      fileName = rel;
+    } catch (e) {
+      return `读取脚本失败：${e?.message || e}`;
+    }
+  }
+
+  let res;
+  try {
+    res = runMathScript(source);
+  } catch (e) {
+    return `Math 脚本执行失败：${e?.message || e}`;
+  }
+
+  let suffix = '';
+  if (args?.render === true) {
+    if (res.lastTex) {
+      const displayTex = `\\[${res.lastTex}\\]`;
+      const rendered = await renderLatex(displayTex);
+      if (rendered.kind === 'svg') {
+        const item = publishMath(ctx, { tex: displayTex, title: `Math · ${res.lastLabel}`, svg: rendered.svg });
+        suffix = `\n最后一个结果已显示（math_id=${item.id}）。不要重复渲染。`;
+      } else if (rendered.kind === 'unavailable') {
+        suffix = '\n本地 TeX 引擎不可用，可直接使用上面的结果。';
+      } else {
+        suffix = '\nLaTeX 渲染失败，可直接使用上面的结果。';
+      }
+    } else {
+      suffix = '\n脚本没有符号结果，未渲染。';
+    }
+  } else {
+    suffix = '\n（render=false：只求解，未画图）';
+  }
+
+  return `${fileName ? `脚本：${fileName}\n` : ''}${res.output}${suffix}`;
+}
+
 async function execMathSymbolic(args, ctx) {
   let res;
   try {
@@ -366,15 +432,19 @@ async function execMathSymbolic(args, ctx) {
     return `符号计算失败：${e?.message || e}`;
   }
   const displayTex = `\\[${res.tex}\\]`;
-  const rendered = await renderLatex(displayTex);
   let suffix = '';
-  if (rendered.kind === 'svg') {
-    const item = publishMath(ctx, { tex: displayTex, title: `符号计算 · ${res.label}`, svg: rendered.svg });
-    suffix = `\n已显示在对话中（math_id=${item.id}）。不要重复渲染。`;
-  } else if (rendered.kind === 'unavailable') {
-    suffix = '\n本地 TeX 引擎不可用，可直接使用上面的 LaTeX。';
+  if (args?.render === false) {
+    suffix = '\n（render=false：仅求解，未画图）';
   } else {
-    suffix = '\nLaTeX 渲染失败，可直接使用上面的 LaTeX。';
+    const rendered = await renderLatex(displayTex);
+    if (rendered.kind === 'svg') {
+      const item = publishMath(ctx, { tex: displayTex, title: `符号计算 · ${res.label}`, svg: rendered.svg });
+      suffix = `\n已显示在对话中（math_id=${item.id}）。不要重复渲染。`;
+    } else if (rendered.kind === 'unavailable') {
+      suffix = '\n本地 TeX 引擎不可用，可直接使用上面的 LaTeX。';
+    } else {
+      suffix = '\nLaTeX 渲染失败，可直接使用上面的 LaTeX。';
+    }
   }
   return `${res.label}结果：${res.result}\nLaTeX：${res.tex}${res.note ? `\n说明：${res.note}` : ''}${suffix}`;
 }
@@ -613,6 +683,9 @@ export async function executeTool(name, args, ctx = {}) {
       } catch (e) {
         return `计算失败：${e?.message || e}`;
       }
+    }
+    if (name === 'math') {
+      return await execMathScript(args, ctx);
     }
     if (name === 'math_symbolic') {
       return await execMathSymbolic(args, ctx);

@@ -16,6 +16,7 @@
 | `upper` | string | 否 | 仅 `defint`：积分上限，可写 `1`、`pi`、`inf` |
 | `at` | string | 否 | 仅 `limit`：趋近点，可写 `0`、`pi`、`inf` |
 | `substitutions` | object | 否 | 仅 `substitute`：代入表，例如 `{"x":2,"y":"a+1"}` |
+| `render` | boolean | 否 | 是否编译成 LaTeX 图，默认 `true`；`false` 时只求解不画图 |
 
 ## 运算示例
 
@@ -121,7 +122,8 @@ LaTeX：x+1
 已显示在对话中（math_id=math_xxx）。不要重复渲染。
 ```
 
-- 结果已自动渲染成图片卡片，**不要**再用 `latex_render` 或代码块重复输出同一公式。
+- 结果默认自动渲染成图片卡片，**不要**再用 `latex_render` 或代码块重复输出同一公式。
+- 只需要求解、不需要图片时传 `"render": false`，工具只返回文本结果与 LaTeX，不启动 TeX 编译。
 - 结果中的 `math_id` 可通过 `inspect_artifact` / `reuse_artifact` 查看和复用。
 - 若含未求出初等原函数、数值近似等情况，会附加“说明”。
 

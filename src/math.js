@@ -71,6 +71,19 @@ export function evaluateExpression(expression, variables = {}) {
   return evalInScope(expression, { ...CONSTANTS, ...variables });
 }
 
+/** 创建带常量与扩展函数的持久作用域，供 .math 脚本复用 */
+export function createMathScope(initial = {}) {
+  return { ...CONSTANTS, ...initial };
+}
+
+/** 在持久作用域中求值；赋值会写回 scope */
+export function evaluateInScope(expression, scope) {
+  return evalInScope(expression, scope);
+}
+
+/** mathjs 实例，供脚本定义函数等高级用法 */
+export const mathEngine = math;
+
 /** 按分号/换行切分多条语句；括号内的换行不切分 */
 function splitStatements(source) {
   const text = String(source ?? '');
