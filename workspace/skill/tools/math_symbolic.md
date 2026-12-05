@@ -9,7 +9,7 @@
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `operation` | string | 是 | `simplify` / `expand` / `factor` / `solve` / `diff` / `integrate` / `defint` / `limit` / `substitute` |
-| `expression` | string | 是 | 符号表达式或方程，例如 `(x^2-1)/(x-1)`、`x^2-5*x+6=0`、`sin(x)/x` |
+| `expression` | string | 是 | 符号表达式或方程，例如 `(x^2-1)/(x-1)`、`x^2-5*x+6=0`；也支持多条赋值语句 |
 | `variable` | string | 否 | 自变量或求解变量，默认 `x` |
 | `order` | number | 否 | 仅 `diff`：求导阶数，默认 1，最大 10 |
 | `lower` | string | 否 | 仅 `defint`：积分下限，可写 `0`、`pi`、`-inf` |
@@ -17,6 +17,35 @@
 | `at` | string | 否 | 仅 `limit`：趋近点，可写 `0`、`pi`、`inf` |
 | `substitutions` | object | 否 | 仅 `substitute`：代入表，例如 `{"x":2,"y":"a+1"}` |
 | `render` | boolean | 否 | 是否编译成 LaTeX 图，默认 `true`；`false` 时只求解不画图 |
+
+## 多语句与赋值
+
+`expression` 可以用分号或换行拆成多条语句，前面定义的变量会自动代入后面：
+
+```json
+{
+  "operation": "simplify",
+  "expression": "t=1; sigma=1/(1+exp(-z)); L=-t*log(sigma)-(1-t)*log(1-sigma); dLdz=sigma-t",
+  "variable": "z"
+}
+```
+
+规则：
+
+- `simplify` / `expand` / `factor`：逐条计算并返回每个赋值的结果。
+- `diff` / `integrate` / `defint` / `limit` / `substitute`：对**最后一条**表达式执行，前面的赋值作为代入条件。
+- `solve`：仍按单条方程处理，不会拆分方程中的 `=`。
+- 语句之间用 `;` 或换行分隔。
+
+例如对最后一条 `sigma*(1-sigma)` 求导：
+
+```json
+{
+  "operation": "diff",
+  "expression": "sigma=1/(1+exp(-z)); sigma*(1-sigma)",
+  "variable": "z"
+}
+```
 
 ## 运算示例
 

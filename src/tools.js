@@ -159,7 +159,9 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'math_symbolic',
-      description: '符号计算（nerdamer）：化简、展开、因式分解、解方程、求导、积分、定积分、极限、代入，结果会自动渲染成 LaTeX 图。仅用于符号运算；纯数值计算请用 math_eval。',
+      description: '符号计算（nerdamer）：化简、展开、因式分解、解方程、求导、积分、定积分、极限、代入，结果会自动渲染成 LaTeX 图。' +
+        'expression 支持用分号或换行写多条赋值语句，会按顺序代入；simplify/expand/factor 逐条处理，其它运算对最后一条表达式执行。' +
+        '仅用于符号运算；纯数值计算请用 math_eval。',
       parameters: {
         type: 'object',
         properties: {
@@ -168,7 +170,11 @@ export const TOOL_DEFS = [
             enum: ['simplify', 'expand', 'factor', 'solve', 'diff', 'integrate', 'defint', 'limit', 'substitute'],
             description: '运算类型：simplify 化简 / expand 展开 / factor 因式分解 / solve 解方程 / diff 求导 / integrate 不定积分 / defint 定积分 / limit 极限 / substitute 代入',
           },
-          expression: { type: 'string', description: '符号表达式或方程，例如 (x^2-1)/(x-1)、x^2-5*x+6=0、sin(x)/x' },
+          expression: {
+            type: 'string',
+            description: '符号表达式或方程，例如 (x^2-1)/(x-1)、x^2-5*x+6=0；' +
+              '也可写赋值脚本，如 t=1; s=1/(1+exp(-z)); L=-t*log(s)-(1-t)*log(1-s)，会按顺序代入，最后一条作为求导/积分等运算的目标',
+          },
           variable: { type: 'string', description: '自变量或求解变量，默认 x' },
           order: { type: 'number', description: '仅 diff：求导阶数，默认 1，最大 10' },
           lower: { type: 'string', description: '仅 defint：积分下限，可写 0、pi、-inf' },
