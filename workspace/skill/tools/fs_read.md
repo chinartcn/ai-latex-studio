@@ -35,6 +35,8 @@ notes/todo.md（共 42 行）
 ## 注意
 
 - 只能读 workspace/ 内的相对路径；`../` 或绝对路径会被拒绝。
+- 路径也接受 `workspace/` 前缀，例如 `workspace/notes/todo.md` 等同于 `notes/todo.md`。
+- 找不到文件时会按文件名在 workspace 内自动定位；只有唯一的同名文件才自动使用，多个同名会提示写完整路径。
 - 单文件上限 2MB；超出请改用 `node_run` 分块处理。
 - 目录不能读，请用 `fs_list`。
 - 行号前缀方便后续用 `offset` 续读。

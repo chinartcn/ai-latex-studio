@@ -92,7 +92,7 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'fs_read',
-      description: '读取 workspace/ 目录内的文本文件，返回带行号的内容。路径只能是 workspace/ 内的相对路径。',
+      description: '读取 workspace/ 目录内的文本文件，返回带行号的内容。路径只能是 workspace/ 内的相对路径（也接受 workspace/ 前缀）；找不到时会按文件名自动定位唯一的同名文件。',
       parameters: {
         type: 'object',
         properties: {
@@ -108,7 +108,7 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'fs_write',
-      description: '在 workspace/ 目录内写入文本文件，自动创建子目录。路径只能是 workspace/ 内的相对路径。',
+      description: '在 workspace/ 目录内写入文本文件，自动创建子目录。路径只能是 workspace/ 内的相对路径（也接受 workspace/ 前缀，会写到 workspace 根目录，避免生成嵌套目录）。',
       parameters: {
         type: 'object',
         properties: {
@@ -124,7 +124,7 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'fs_list',
-      description: '列出 workspace/ 目录内的文件与子目录（不列 .runtime）。',
+      description: '列出 workspace/ 目录内的文件与子目录（不列 .runtime）。返回的路径可直接作为 fs_read / fs_write 的 path。',
       parameters: {
         type: 'object',
         properties: {

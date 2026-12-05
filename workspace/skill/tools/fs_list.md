@@ -21,19 +21,19 @@
 
 ## 返回
 
-每行一个条目，目录带 `/`，文件带大小：
+首行说明路径基准，之后每行一个条目，目录带 `/`，文件带大小：
 
 ```
+workspace/ 内路径（可直接作为 fs_read / fs_write 的 path）：
 skill/
-skill/LaTeX/
 skill/LaTeX/README.md  4021 B
-skill/tools/
 ```
 
 空目录返回 `（空目录）`；单文件路径会直接返回该文件。
 
 ## 注意
 
+- 返回的路径可直接用作 `fs_read` / `fs_write` 的 `path`。
 - 自动跳过 `.runtime` 内部目录。
 - 最多返回 800 条。
 - 递归深度上限 5 层。

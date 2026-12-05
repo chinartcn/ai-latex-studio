@@ -27,6 +27,7 @@
 ## 注意
 
 - 只能写 workspace/ 内相对路径。
+- 路径也接受 `workspace/` 前缀：`workspace/notes/a.md` 会写到根目录的 `notes/a.md`，不会生成嵌套的 `workspace/workspace/`。
 - 单次内容上限 2MB；更大内容请拆分或改用 `node_run`。
 - 父目录不存在会自动创建。
 - 默认覆盖；需要保留原内容时传 `append:true`。

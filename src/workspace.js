@@ -18,18 +18,75 @@ function inside(p) {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+function cleanRel(input) {
+  let raw = String(input ?? '.').trim();
+  // 模型常把路径包在引号/反引号里，或使用反斜杠分隔
+  raw = raw.replace(/^[`'"\s]+|[`'"\s]+$/g, '').replace(/\\/g, '/');
+  return raw || '.';
+}
+
+function existsSafe(p) {
+  try { return fs.existsSync(p); } catch { return false; }
+}
+
+/** 允许用 workspace/foo 这种写法，等同于根目录下的 foo */
+function stripWorkspacePrefix(raw) {
+  return raw.replace(/^(?:\.\/)?workspace\/+/i, '');
+}
+
 export function safePath(input) {
-  const raw = String(input ?? '.').trim() || '.';
-  const p = path.resolve(WS, raw);
-  if (!inside(p)) {
+  const raw = cleanRel(input);
+  const direct = path.resolve(WS, raw);
+  if (!inside(direct)) {
     throw new Error(`路径超出 workspace 限制：${raw}（只允许 ${path.relative(PATHS.root, WS)}/ 内的文件）`);
   }
-  return p;
+
+  const stripped = stripWorkspacePrefix(raw);
+  if (stripped === raw) return direct;
+
+  const alt = path.resolve(WS, stripped);
+  if (!inside(alt)) return direct;
+  // 已存在的路径优先；都不存在时（新建文件）避免生成 workspace/workspace/...
+  if (existsSafe(direct)) return direct;
+  if (existsSafe(alt)) return alt;
+  return alt;
+}
+
+/** 按文件名在 workspace 内查找；仅用于读取时的兜底定位 */
+function findByBasename(name) {
+  const hits = [];
+  const walk = (dir, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of entries) {
+      if (ent.name === '.runtime') continue;
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (depth < 6) walk(full, depth + 1);
+      } else if (ent.name === name && hits.length < 20) {
+        hits.push(full);
+      }
+    }
+  };
+  walk(WS, 0);
+  return hits;
 }
 
 /* ----------------------------- 读 / 写 / 列目录 ----------------------------- */
 export function readFileText(rel, { offset = 1, limit = 400 } = {}) {
-  const p = safePath(rel);
+  let p = safePath(rel);
+  let relocated = '';
+  if (!existsSafe(p)) {
+    const hits = findByBasename(path.basename(p));
+    if (hits.length === 1) {
+      p = hits[0];
+      relocated = `（由 ${rel} 自动定位）`;
+    } else if (hits.length > 1) {
+      throw new Error(`文件不存在：${rel}；找到多个同名文件：${hits.map((h) => path.relative(WS, h)).slice(0, 5).join('、')}，请写完整路径`);
+    } else {
+      throw new Error(`文件不存在：${rel}（workspace 内没有该文件，可用 fs_list 查看）`);
+    }
+  }
   const stat = fs.statSync(p);
   if (stat.isDirectory()) throw new Error(`${rel} 是目录，请用 fs_list 查看`);
   const maxBytes = 2 * 1024 * 1024;
@@ -40,7 +97,7 @@ export function readFileText(rel, { offset = 1, limit = 400 } = {}) {
   const slice = lines.slice(start - 1, start - 1 + count);
   const numbered = slice.map((l, i) => `${String(start + i).padStart(5)} | ${l}`).join('\n');
   const truncated = start - 1 + slice.length < lines.length;
-  return `${path.relative(WS, p)}（共 ${lines.length} 行${truncated ? `，以下为第 ${start}-${start + slice.length - 1} 行` : ''}）\n${numbered}`;
+  return `${path.relative(WS, p)}${relocated}（共 ${lines.length} 行${truncated ? `，以下为第 ${start}-${start + slice.length - 1} 行` : ''}）\n${numbered}`;
 }
 
 export function writeFileText(rel, content, { append = false } = {}) {
@@ -72,7 +129,8 @@ export function listDir(rel = '.', { recursive = false } = {}) {
   };
   if (fs.statSync(p).isDirectory()) walk(p, 0);
   else out.push(path.relative(WS, p));
-  return out.length ? out.sort().join('\n') : '（空目录）';
+  if (out.length) return `workspace/ 内路径（可直接作为 fs_read / fs_write 的 path）：\n${out.sort().join('\n')}`;
+  return '（空目录）';
 }
 
 /* ----------------------------- node_run ----------------------------- */
