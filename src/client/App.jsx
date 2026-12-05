@@ -197,8 +197,6 @@ export default function App() {
             <span title={texTitle}>{texBadge.text}</span>
           </OreTag>
           <OreButton color="secondary" onClick={() => setShowEditor(true)} title="手动编辑 LaTeX 并编译预览">✎ 编辑器</OreButton>
-          <OreButton color="secondary" onClick={() => setShowSkill(true)} title="查看 AI 写作规范">skill.md</OreButton>
-          <OreButton color="secondary" onClick={() => setShowSettings(true)}>⚙ 设置</OreButton>
           <OreButton color="secondary" onClick={toggleTheme} ariaLabel="切换白日/黑夜">
             {theme === 'dark' ? '☀ 白日' : '☾ 黑夜'}
           </OreButton>
@@ -219,6 +217,15 @@ export default function App() {
                 <button className="conv-menu" title="删除" onClick={(e) => { e.stopPropagation(); removeChat(c.id, c.title); }}>✕</button>
               </div>
             ))}
+          </div>
+          <div className="sidebar-label">工具</div>
+          <div className="sidebar-tools">
+            <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowSkill(true); }} title="查看 AI 写作规范">
+              skill.md
+            </OreButton>
+            <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowSettings(true); }}>
+              ⚙ 设置
+            </OreButton>
           </div>
           <OreDivider />
           <div className="sidebar-foot">

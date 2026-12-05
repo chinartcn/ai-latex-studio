@@ -200,6 +200,8 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 .conv-menu { opacity: 0; border: 0; background: transparent; color: var(--ui-muted); cursor: pointer; padding: 2px 4px; border-radius: 4px; }
 .conv-item:hover .conv-menu { opacity: 1; }
 .conv-menu:hover { background: var(--ui-bg); color: var(--ui-ink); }
+.sidebar-tools { display: flex; flex-direction: column; gap: 6px; }
+.sidebar-tools ore-button { width: 100%; }
 .sidebar-foot { padding-top: 10px; font-size: 11px; color: var(--ui-muted); line-height: 1.8; }
 .sidebar-foot code { color: var(--ui-blue); }
 
@@ -459,16 +461,12 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 
 @media (max-width: 720px) {
   .topbar { height: auto; min-height: 56px; flex: 0 0 auto; padding: 8px 10px; gap: 8px; }
-  .brand { gap: 8px; }
+  .brand { gap: 8px; flex: 1; min-width: 0; }
   .brand-mark { width: 34px; height: 34px; flex-basis: 34px; font-size: 20px; }
-  .brand h1 { font-size: 14px; }
+  .brand h1 { font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
   .brand p { display: none; }
   .mobile-menu { display: grid; }
-  .topbar-actions {
-    gap: 4px; flex-wrap: nowrap; overflow-x: auto; max-width: 62vw;
-    padding: 2px 0; scrollbar-width: none;
-  }
-  .topbar-actions::-webkit-scrollbar { display: none; }
+  .topbar-actions { flex: 0 0 auto; gap: 4px; flex-wrap: nowrap; }
   .topbar-actions ore-button { padding: 4px 7px; font-size: 11px; white-space: nowrap; }
   .tex-badge { display: none; }
 
