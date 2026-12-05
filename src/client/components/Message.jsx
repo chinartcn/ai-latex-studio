@@ -27,7 +27,7 @@ function downloadSvg(svg, toast) {
   toast?.('SVG 已下载');
 }
 /* 不用 DOMParser 处理 SVG：HTML 解析器会改写 viewBox/gradientUnits 等属性大小写 */
-function cleanSvg(svg) {
+export function cleanSvg(svg) {
   return String(svg)
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')

@@ -353,6 +353,55 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 }
 .skill-content { flex: 1; margin: 0; border-radius: 0; }
 
+/* ---------------------------- LaTeX 编辑器 ---------------------------- */
+.editor-modal {
+  position: fixed; z-index: 21; inset: 3vh 4vw; background: var(--ui-panel);
+  border: 2px solid var(--ui-line); border-radius: 10px; box-shadow: var(--ui-shadow);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.editor-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; border-bottom: 2px solid var(--ui-line); background: var(--ui-panel-2);
+}
+.editor-head h2 { margin: 2px 0 0; font-size: 16px; }
+.editor-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.editor-body { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+.editor-pane, .editor-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.editor-pane { border-right: 2px solid var(--ui-line); }
+.editor-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 12px; background: var(--ui-panel-2); border-bottom: 1px solid var(--ui-line);
+  font-size: 12px; color: var(--ui-muted); flex-wrap: wrap;
+}
+.editor-toolbar kbd {
+  font-family: inherit; font-size: 11px; padding: 1px 4px; border-radius: 3px;
+  border: 1px solid var(--ui-line-strong); background: var(--ui-panel);
+}
+.editor-samples { display: flex; gap: 6px; flex-wrap: wrap; }
+.editor-samples ore-button { min-height: 24px; padding: 2px 8px; font-size: 11px; --ore-button-unit: 1px; }
+.editor-input {
+  flex: 1; width: 100%; resize: none; border: 0; outline: none; padding: 16px;
+  background: var(--ui-code-bg); color: var(--ui-code-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px; line-height: 1.65; tab-size: 2;
+}
+.editor-input::placeholder { color: var(--ui-muted); }
+.editor-foot {
+  padding: 8px 12px; border-top: 1px solid var(--ui-line);
+  font-size: 11px; color: var(--ui-muted); line-height: 1.5; background: var(--ui-panel-2);
+}
+.editor-output { flex: 1; overflow: auto; padding: 20px; text-align: center; background: var(--ui-panel); }
+.editor-svg svg { max-width: 100%; height: auto; }
+.editor-empty {
+  min-height: 200px; height: 100%; display: flex; align-items: center; justify-content: center;
+  gap: 8px; color: var(--ui-muted); font-size: 13px; text-align: center;
+}
+.editor-error { text-align: left; max-width: 720px; margin: 0 auto; }
+.editor-error-title { color: var(--ui-danger); font-weight: 700; margin-bottom: 8px; }
+.editor-error p { color: var(--ui-muted); font-size: 13px; line-height: 1.65; word-break: break-word; margin: 0; }
+.editor-error .figure-log { max-height: 280px; margin-top: 12px; border-radius: 6px; }
+.editor-dirty { color: var(--ui-warn-ink); }
+
 .toast {
   position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); z-index: 40;
   background: var(--ui-ink); color: var(--ui-panel); padding: 10px 18px; border-radius: 6px;
@@ -367,4 +416,9 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
   .composer { padding: 10px 14px 16px; }
   .brand p, .brand-suffix { display: none; }
   .topbar-actions ore-button { padding: 4px 9px; font-size: 12px; }
+  .editor-modal { inset: 0; border-radius: 0; }
+  .editor-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .editor-pane { border-right: 0; border-bottom: 2px solid var(--ui-line); }
+  .editor-head { padding: 10px 12px; }
+  .editor-head h2 { font-size: 14px; }
 }

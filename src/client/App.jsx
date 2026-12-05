@@ -6,6 +6,7 @@ import {
 import { MessageRow } from './components/Message.jsx';
 import { OreButton, OreDivider, OreSpinner, OreSwitch, OreTag } from './components/Ore.jsx';
 import { SettingsDrawer, SkillModal } from './components/SettingsDrawer.jsx';
+import { LatexEditor } from './components/LatexEditor.jsx';
 
 const EXAMPLES = [
   { label: '推导 softmax 梯度', prompt: '用 $$ 推导 softmax 的梯度，并解释每一步' },
@@ -28,6 +29,7 @@ export default function App() {
   const [toastText, setToastText] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [showSkill, setShowSkill] = useState(false);
+  const [showEditor, setShowEditor] = useState(false);
   const abortRef = useRef(null);
   const endRef = useRef(null);
   const booted = useRef(false);
@@ -190,6 +192,7 @@ export default function App() {
           <OreTag variant={texBadge.variant} outlined className="tex-badge">
             <span title={texTitle}>{texBadge.text}</span>
           </OreTag>
+          <OreButton color="secondary" onClick={() => setShowEditor(true)} title="手动编辑 LaTeX 并编译预览">✎ 编辑器</OreButton>
           <OreButton color="secondary" onClick={() => setShowSkill(true)} title="查看 AI 写作规范">skill.md</OreButton>
           <OreButton color="secondary" onClick={() => setShowSettings(true)}>⚙ 设置</OreButton>
           <OreButton color="secondary" onClick={toggleTheme} ariaLabel="切换白日/黑夜">
@@ -270,6 +273,7 @@ export default function App() {
       <SettingsDrawer open={showSettings} onClose={() => setShowSettings(false)}
                       onSaved={(s) => { setSettings(s); loadHealth(); }} toast={toast} />
       <SkillModal open={showSkill} onClose={() => setShowSkill(false)} toast={toast} />
+      <LatexEditor open={showEditor} onClose={() => setShowEditor(false)} toast={toast} />
       <div className={`toast ${toastText ? '' : 'hidden'}`}>{toastText}</div>
       {!health && <div className="boot"><OreSpinner /> 正在连接服务…</div>}
     </div>

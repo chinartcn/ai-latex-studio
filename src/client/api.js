@@ -22,6 +22,8 @@ export const patchConversation = (id, title) => api(`/api/conversations/${id}`, 
 export const deleteConversation = (id) => api(`/api/conversations/${id}`, { method: 'DELETE' });
 export const renderMessage = (content, force = false) =>
   api('/api/render-message', { method: 'POST', body: JSON.stringify({ content, force }) });
+export const renderSource = (source, force = false) =>
+  api('/api/render', { method: 'POST', body: JSON.stringify({ source, force }) });
 
 /** SSE 流式对话：onEvent({type:'start'|'delta'|'done'|'error', ...}) */
 export async function streamChat(id, content, stream, onEvent, signal) {

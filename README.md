@@ -34,6 +34,7 @@ npm run dev         # 终端 B：Vite :5173，/api 自动代理到 3000
 | 能力 | 说明 |
 | --- | --- |
 | React 前端 | Vite 构建，SPA fallback 由 Express 提供；组件化消息流、抽屉、弹窗 |
+| 手动编辑器 | 顶栏「✎ 编辑器」打开全屏编辑区：左侧写 LaTeX，右侧编译为 SVG；支持示例、`Ctrl/⌘ + Enter` 编译、下载 SVG |
 | Markdown | **Showdown**（GitHub flavor）渲染「剩下的」文本：标题 / 列表 / 表格 / 任务列表 / 引用 / 代码块 / 链接 |
 | 白日 / 黑夜 | 顶栏一键切换，`data-theme` + CSS 变量双主题，localStorage 记忆，首次跟随系统偏好 |
 | Ore UI | 采用 npm 包 **oreui-web**（Lit Web Components，MPL-2.0）的 `ore-button` / `ore-switch` / `ore-tag` / `ore-spinner` / `ore-divider`，并按 Ore UI 视觉语言定制方块按钮、实体阴影、石板底色与绿/蓝强调色 |
