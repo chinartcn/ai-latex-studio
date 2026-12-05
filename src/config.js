@@ -48,6 +48,7 @@ const DEFAULTS = {
   OPENAI_TEMPERATURE: '0.3',
   TEX_DISABLE_SHELL_ESCAPE: 'true',
   TEX_TIMEOUT_MS: '120000',
+  TEX_CONCURRENCY: '2',
   TEX_MAX_SOURCE: '20000',
   RENDER_THROTTLE_MS: '350',
   INJECT_SKILL: 'true',
@@ -83,6 +84,7 @@ export function getSettings() {
   s.HOST = env('HOST');
   s.TEX_DISABLE_SHELL_ESCAPE = env('TEX_DISABLE_SHELL_ESCAPE') !== 'false';
   s.TEX_TIMEOUT_MS = Number(env('TEX_TIMEOUT_MS')) || 120000;
+  s.TEX_CONCURRENCY = Math.max(1, Math.min(8, Number(env('TEX_CONCURRENCY')) || 2));
   s.TEX_MAX_SOURCE = Number(env('TEX_MAX_SOURCE')) || 20000;
   s.RENDER_THROTTLE_MS = Number(env('RENDER_THROTTLE_MS')) || 350;
   s.OPENAI_TEMPERATURE = Number(s.OPENAI_TEMPERATURE);

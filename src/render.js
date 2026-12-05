@@ -236,11 +236,11 @@ async function compileWithTectonic(cwd) {
   return { ok: r.success, log };
 }
 
-// 简单并发闸门：同时最多 2 个编译任务，避免大量图把机器打满
+// 并发闸门：默认 2 个编译任务，可用 TEX_CONCURRENCY 调整
 let running = 0;
 const waiters = [];
-async function acquire() {
-  if (running < 2) { running += 1; return; }
+async function acquire(limit) {
+  if (running < limit) { running += 1; return; }
   await new Promise((r) => waiters.push(r));
   running += 1;
 }
@@ -249,6 +249,9 @@ function release() {
   const next = waiters.shift();
   if (next) next();
 }
+
+// 同一段源码并发请求时只编译一次，其余请求复用同一个 Promise
+const inflight = new Map();
 
 function cacheFile(key) { return path.join(PATHS.cache, `${key}.json`); }
 
@@ -296,63 +299,75 @@ export async function renderLatex(src, { force = false } = {}) {
     return result;
   }
 
-  await acquire();
-  let result;
-  try {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ailatex-'));
-    try {
-      const isFullDoc = /\\documentclass/.test(src);
-      const texSource = isFullDoc ? src : buildDocument(src, tc.mode);
-      fs.writeFileSync(path.join(tmp, 'main.tex'), texSource, 'utf8');
+  // 同样的源码正在编译时直接复用，避免重复起 TeX 进程
+  if (!force && inflight.has(key)) return inflight.get(key);
 
-      let c1;
-      if (tc.engine === 'node-tectonic') {
-        copyLocalTexInputs(tmp);
-        c1 = await compileWithTectonic(tmp);
-      } else if (tc.tex === 'tectonic') {
-        // 系统/ Termux 安装的 tectonic（Android/Bionic 环境不能用 npm 的 glibc 二进制）
-        copyLocalTexInputs(tmp);
-        const tectonicArgs = [
-          ...(settings.TEX_DISABLE_SHELL_ESCAPE ? ['--untrusted'] : []),
-          '--outdir', tmp, 'main.tex',
-        ];
-        c1 = await run(tc.texPath || 'tectonic', tectonicArgs, {
-          cwd: tmp,
-          env: { XDG_CACHE_HOME: path.join(PATHS.cache, 'tex') },
-        });
-      } else {
-        const shellArgs = settings.TEX_DISABLE_SHELL_ESCAPE ? ['-no-shell-escape'] : [];
-        const common = [...shellArgs, '-interaction=nonstopmode', '-halt-on-error', `-output-directory=${tmp}`, 'main.tex'];
-        c1 = await run(tc.tex, common, { cwd: tmp });
-      }
-      if (!c1.ok) {
-        result = { kind: 'error', tex: src, error: 'LaTeX 编译失败', log: c1.log.slice(-6000) };
-      } else {
-        let c2;
-        if (tc.mode === 'dvi') {
-          c2 = await run('dvisvgm', ['--exact', '--zoom=-1', '--font-format=woff', '-o', 'out.svg', 'main.dvi'], { cwd: tmp });
-        } else if (tc.conv === 'pdf2svg') {
-          c2 = await run('pdf2svg', ['main.pdf', 'out.svg'], { cwd: tmp });
+  const job = (async () => {
+    await acquire(settings.TEX_CONCURRENCY);
+    let result;
+    try {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ailatex-'));
+      try {
+        const isFullDoc = /\\documentclass/.test(src);
+        const texSource = isFullDoc ? src : buildDocument(src, tc.mode);
+        fs.writeFileSync(path.join(tmp, 'main.tex'), texSource, 'utf8');
+
+        let c1;
+        if (tc.engine === 'node-tectonic') {
+          copyLocalTexInputs(tmp);
+          c1 = await compileWithTectonic(tmp);
+        } else if (tc.tex === 'tectonic') {
+          // 系统/ Termux 安装的 tectonic（Android/Bionic 环境不能用 npm 的 glibc 二进制）
+          copyLocalTexInputs(tmp);
+          const tectonicArgs = [
+            ...(settings.TEX_DISABLE_SHELL_ESCAPE ? ['--untrusted'] : []),
+            '--outdir', tmp, 'main.tex',
+          ];
+          c1 = await run(tc.texPath || 'tectonic', tectonicArgs, {
+            cwd: tmp,
+            env: { XDG_CACHE_HOME: path.join(PATHS.cache, 'tex') },
+          });
         } else {
-          c2 = await run('pdftocairo', ['-svg', 'main.pdf', 'out.svg'], { cwd: tmp });
+          const shellArgs = settings.TEX_DISABLE_SHELL_ESCAPE ? ['-no-shell-escape'] : [];
+          const common = [...shellArgs, '-interaction=nonstopmode', '-halt-on-error', `-output-directory=${tmp}`, 'main.tex'];
+          c1 = await run(tc.tex, common, { cwd: tmp });
         }
-        const svgPath = path.join(tmp, 'out.svg');
-        if (!c2.ok || !fs.existsSync(svgPath)) {
-          result = { kind: 'error', tex: src, error: 'SVG 转换失败', log: c2.log.slice(-6000) };
+        if (!c1.ok) {
+          result = { kind: 'error', tex: src, error: 'LaTeX 编译失败', log: c1.log.slice(-6000) };
         } else {
-          const raw = fs.readFileSync(svgPath, 'utf8');
-          result = { kind: 'svg', svg: sanitizeSvg(raw), tex: src };
+          let c2;
+          if (tc.mode === 'dvi') {
+            c2 = await run('dvisvgm', ['--exact', '--zoom=-1', '--font-format=woff', '-o', 'out.svg', 'main.dvi'], { cwd: tmp });
+          } else if (tc.conv === 'pdf2svg') {
+            c2 = await run('pdf2svg', ['main.pdf', 'out.svg'], { cwd: tmp });
+          } else {
+            c2 = await run('pdftocairo', ['-svg', 'main.pdf', 'out.svg'], { cwd: tmp });
+          }
+          const svgPath = path.join(tmp, 'out.svg');
+          if (!c2.ok || !fs.existsSync(svgPath)) {
+            result = { kind: 'error', tex: src, error: 'SVG 转换失败', log: c2.log.slice(-6000) };
+          } else {
+            const raw = fs.readFileSync(svgPath, 'utf8');
+            result = { kind: 'svg', svg: sanitizeSvg(raw), tex: src };
+          }
         }
+      } finally {
+        try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
       }
     } finally {
-      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
+      release();
     }
+    // 只缓存成功结果，避免一次超时/网络失败被永久固化
+    if (result.kind === 'svg') writeCache(key, result);
+    return result;
+  })();
+
+  if (!force) inflight.set(key, job);
+  try {
+    return await job;
   } finally {
-    release();
+    if (!force) inflight.delete(key);
   }
-  // 只缓存成功结果，避免一次超时/网络失败被永久固化
-  if (result.kind === 'svg') writeCache(key, result);
-  return result;
 }
 
 /** 渲染整条消息，返回可直接套 DOM 的块数组 */
