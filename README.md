@@ -166,6 +166,14 @@ pkg install texlive poppler    # 提供 pdflatex + pdftocairo
 
 安装后确认 `which tectonic` 指向 `$PREFIX/bin/tectonic`，而不是项目里的 `node_modules/.bin/tectonic`；项目已自动跳过 npm 的 tectonic 包装脚本，优先使用系统 `tectonic`。
 
+项目内置了 `vendor/tectonic-bundle-cache.zip`（约 5 MB，Tectonic bundle v33，兼容 0.16/0.17），包含 TikZ、pgfplots、neuralnetwork 等本项目常用宏包。`./setup.sh` 会自动解压到 `cache/tex/Tectonic`；手动安装时执行：
+
+```bash
+unzip -o vendor/tectonic-bundle-cache.zip -d cache/tex/Tectonic
+```
+
+这样首次编译不再下载这些宏包；只有用到缓存之外的新宏包时才会联网。
+
 ---
 
 ## 渲染机制

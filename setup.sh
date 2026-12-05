@@ -78,6 +78,23 @@ if [ -z "${PREFIX:-}" ] || [ "${PREFIX#*com.termux}" = "$PREFIX" ]; then
   fi
 fi
 
+# ---------- 2.5 预置 Tectonic 宏包缓存（离线可用）----------
+if [ -f vendor/tectonic-bundle-cache.zip ]; then
+  mkdir -p cache/tex/Tectonic
+  if has unzip; then
+    unzip -q -o vendor/tectonic-bundle-cache.zip -d cache/tex/Tectonic
+    ok "已解压预置 Tectonic 宏包缓存（TikZ / pgfplots / neuralnetwork）"
+  elif has busybox && busybox --list 2>/dev/null | grep -qx unzip; then
+    busybox unzip -q -o vendor/tectonic-bundle-cache.zip -d cache/tex/Tectonic
+    ok "已解压预置 Tectonic 宏包缓存"
+  elif has python3; then
+    python3 -m zipfile -e vendor/tectonic-bundle-cache.zip cache/tex/Tectonic
+    ok "已解压预置 Tectonic 宏包缓存"
+  else
+    warn "缺少 unzip，无法解压预置缓存；Termux 可运行 pkg install unzip 后重试"
+  fi
+fi
+
 # ---------- 3. 构建前端（Vite → dist/）----------
 info "构建前端 React 单页（含 KaTeX 字体与 oreui-web 样式）…"
 npm run build
