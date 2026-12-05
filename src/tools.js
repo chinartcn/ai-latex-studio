@@ -1,4 +1,5 @@
 import * as memory from './memory.js';
+import * as agents from './agents.js';
 import * as workspace from './workspace.js';
 import * as widgets from './widgets.js';
 import * as store from './store.js';
@@ -235,6 +236,59 @@ export const TOOL_DEFS = [
         },
         required: ['expression'],
       },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'spawn_agent',
+      description: '创建一个子 agent 在后台执行任务，立即返回 agent_id，不阻塞当前对话。' +
+        '子 agent 有独立的工具轮次上限，可通过 agent_send 与主 agent 或其它子 agent 通信；完成后结果会作为消息交给主 agent。',
+      parameters: {
+        type: 'object',
+        properties: {
+          task: { type: 'string', description: '交给子 agent 的完整任务描述，写清目标、约束和期望输出' },
+          name: { type: 'string', description: '可选名称，便于后续 agent_send / agent_list 识别' },
+          max_rounds: { type: 'number', description: '可选：该子 agent 自己的工具轮次上限，默认 40，最大 200' },
+        },
+        required: ['task'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'agent_send',
+      description: '给主 agent 或某个子 agent 发送运行时消息。to 可以是 "main"、agent_id 或子 agent 名称。',
+      parameters: {
+        type: 'object',
+        properties: {
+          to: { type: 'string', description: '目标："main"、agent_id 或子 agent 名称' },
+          message: { type: 'string', description: '要发送的消息内容' },
+        },
+        required: ['to', 'message'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'agent_inbox',
+      description: '读取发给当前 agent 的消息（读取后清空）。wait_ms > 0 时会等待新消息，超时后返回空。',
+      parameters: {
+        type: 'object',
+        properties: {
+          wait_ms: { type: 'number', description: '可选：最长等待毫秒数，默认 0（立即返回），最大 300000' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'agent_list',
+      description: '列出本会话所有子 agent 的 id、名称、状态、轮次和最近结果。',
+      parameters: { type: 'object', properties: {} },
     },
   },
   {
@@ -733,6 +787,52 @@ export async function executeTool(name, args, ctx = {}) {
     }
     if (name === 'math_plot') {
       return await execMathPlot(args, ctx);
+    }
+    if (name === 'spawn_agent') {
+      const task = String(args?.task || '').trim();
+      if (!task) return 'task 不能为空';
+      const out = agents.spawnAgent({
+        conversationId: ctx?.conversationId || '',
+        task,
+        name: args?.name,
+        maxRounds: args?.max_rounds,
+        allTools: TOOL_DEFS,
+        runTool: executeTool,
+      });
+      if (out.error) return out.error;
+      return `已创建子 agent：${out.agent.name}（${out.agent.id}），它正在后台执行，不会阻塞本轮。\n` +
+        '之后可用 agent_inbox 查看它发来的消息，或 agent_send 给它补充指令；完成后结果会自动交回。';
+    }
+    if (name === 'agent_send') {
+      const to = String(args?.to || '').trim();
+      const message = String(args?.message || '').trim();
+      if (!to) return '缺少 to';
+      if (!message) return 'message 不能为空';
+      const out = agents.sendMessage({
+        conversationId: ctx?.conversationId || '',
+        from: ctx?.agentId || 'main',
+        to,
+        text: message,
+      });
+      return out.ok ? `已发送给 ${out.targetName}（${out.target}）。` : out.error;
+    }
+    if (name === 'agent_inbox') {
+      const waitMs = Math.max(0, Number(args?.wait_ms) || 0);
+      const owner = ctx?.agentId || 'main';
+      const list = waitMs > 0
+        ? await agents.waitForMessages(ctx?.conversationId || '', owner, waitMs)
+        : agents.takeMessages(ctx?.conversationId || '', owner);
+      if (!list.length) return '暂无来自其它 agent 的消息。';
+      return agents.formatMessages(list);
+    }
+    if (name === 'agent_list') {
+      const list = agents.listAgents(ctx?.conversationId || '');
+      if (!list.length) return '当前会话还没有子 agent。';
+      return list.map((a) => (
+        `- ${a.id}「${a.name}」状态=${a.status} 轮次=${a.rounds}\n` +
+        `  任务：${String(a.task || '').slice(0, 120)}\n` +
+        `  最近结果：${String(a.result || a.output || '').slice(0, 300)}`
+      )).join('\n');
     }
     if (name === 'save_svg') {
       const id = String(args?.id || '').trim();

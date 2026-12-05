@@ -10,6 +10,7 @@ import * as workspace from './workspace.js';
 import * as widgets from './widgets.js';
 import { renderMessage, renderLatex, detectToolchain, parseBlocks } from './render.js';
 import * as jobs from './jobs.js';
+import * as agents from './agents.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -67,6 +68,8 @@ function createChatState(conversationId) {
     uiWidgets: [],
     mathItems: [],
     toolRuns: [],
+    cancelled: false,
+    saved: false,
     startedAt: new Date().toISOString(),
   };
   state.snapshot = () => ({
@@ -300,7 +303,24 @@ app.get('/api/conversations/:id/stream', (req, res) => {
 app.post('/api/conversations/:id/stop', (req, res) => {
   const state = activeChats.get(req.params.id);
   if (!state) return res.json({ ok: true, stopped: false });
+  state.cancelled = true;
   state.controller.abort(new Error('用户已停止生成'));
+  agents.stopConversation(req.params.id);
+  // 立刻释放会话锁，避免停止后立刻发消息仍提示“正在生成中”
+  if (activeChats.get(req.params.id) === state) activeChats.delete(req.params.id);
+  // 保存已生成的部分，避免停止后内容丢失；后续旧循环不再重复保存
+  if (!state.saved && state.full) {
+    state.saved = true;
+    try {
+      store.appendMessage(req.params.id, 'assistant', state.full, {
+        ...(state.reasoning ? { reasoning: state.reasoning } : {}),
+        ...(state.uiWidgets.length ? { ui: state.uiWidgets } : {}),
+        ...(state.mathItems.length ? { math: state.mathItems } : {}),
+        ...(state.toolRuns.length ? { tools: state.toolRuns } : {}),
+        ...svgMeta(state.full),
+      });
+    } catch { /* ignore */ }
+  }
   res.json({ ok: true, stopped: true });
 });
 
@@ -327,6 +347,8 @@ app.post('/api/conversations/:id/regenerate', (req, res) => {
 app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   const c = store.getConversation(req.params.id);
   if (!c) return res.status(404).json({ error: '会话不存在' });
+  const previous = activeChats.get(c.id);
+  if (previous?.cancelled) activeChats.delete(c.id);
   if (activeChats.has(c.id)) {
     return res.status(409).json({ error: '该会话正在生成中，请等待完成或先停止' });
   }
@@ -358,6 +380,9 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
     })),
   };
   const messages = buildMessages(history, text, s.EXTRA_SYSTEM_PROMPT, attachments, uiContext);
+  // 上一轮结束后子 agent 发回的消息，在下一次对话开始时补进上下文
+  const pendingAgent = agents.takeMessages(c.id, 'main');
+  if (pendingAgent.length) messages.push({ role: 'user', content: agents.formatMessages(pendingAgent) });
 
   if (!useStream) {
     const abort = new AbortController();
@@ -399,9 +424,14 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   try {
     const tools = s.ENABLE_TOOLS ? TOOL_DEFS : undefined;
     let convo = messages;
-    const maxRounds = s.MAX_TOOL_ROUNDS || 20;
+    const maxRounds = s.MAX_TOOL_ROUNDS || 60;
     for (let round = 0; round < maxRounds; round += 1) {
       if (abort.signal.aborted) break;
+      // 子 agent 在运行中发来的消息，在下一轮模型调用前注入
+      const incoming = agents.takeMessages(c.id, 'main');
+      if (incoming.length) {
+        convo = [...convo, { role: 'user', content: agents.formatMessages(incoming) }];
+      }
       let calls = [];
       const run = (withTools) => chat({
         messages: convo,
@@ -459,6 +489,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
             ...toolMeta(),
           });
           send({ type: 'ask', message: assistant });
+          state.saved = true; // 提问前的文字已存入 ask 消息，停止时不要重复保存
           // 提问前的组件/工具卡片已经挂在这条消息上，续写阶段不要重复渲染
           uiWidgets.length = 0;
           mathItems.length = 0;
@@ -490,6 +521,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
           reasoning = '';
           state.full = '';
           state.reasoning = '';
+          state.saved = false;
           send({ type: 'continue' });
           continue;
         }
@@ -512,16 +544,20 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         ...toolMessages,
       ];
     }
-    const assistant = store.appendMessage(c.id, 'assistant', full, {
-      ...(reasoning ? { reasoning } : {}),
-      ...uiMeta(),
-      ...mathMeta(),
-      ...toolMeta(),
-      ...svgMeta(full),
-    });
-    send({ type: 'done', message: assistant });
+    if (!state.cancelled) {
+      const assistant = store.appendMessage(c.id, 'assistant', full, {
+        ...(reasoning ? { reasoning } : {}),
+        ...uiMeta(),
+        ...mathMeta(),
+        ...toolMeta(),
+        ...svgMeta(full),
+      });
+      state.saved = true;
+      send({ type: 'done', message: assistant });
+    }
   } catch (e) {
-    if (full) {
+    if (!state.cancelled && full && !state.saved) {
+      state.saved = true;
       store.appendMessage(c.id, 'assistant', full, {
         ...(reasoning ? { reasoning } : {}),
         ...uiMeta(),
@@ -530,7 +566,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         ...svgMeta(full),
       });
     }
-    if (abort.signal.aborted) send({ type: 'aborted' });
+    if (state.cancelled || abort.signal.aborted) send({ type: 'aborted' });
     else send({ type: 'error', error: e?.message || String(e) });
   } finally {
     clearInterval(heartbeat);

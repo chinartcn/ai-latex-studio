@@ -81,6 +81,8 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       '- latex_render：本地编译 LaTeX（公式、TikZ、表格或完整文档）并把结果图直接显示在对话里；\n' +
       '- math_plot：本地用 pgfplots 绘制一元函数图像并显示在对话里；\n' +
       '- save_svg：把已编译的 math_/svg_ 产物保存为 workspace/ 内的 .svg 文件，之后可用 render_ui 的 ore.svg(path) 内嵌；\n' +
+      '- spawn_agent：非阻塞创建子 agent 在后台执行任务，立即返回 agent_id；子 agent 有独立的工具轮次上限，完成后结果会交回主 agent；\n' +
+      '- agent_send / agent_inbox / agent_list：和主 agent 或其它子 agent 运行时通信，读取消息、列出子 agent 状态；\n' +
       '- render_ui：在聊天页面渲染可交互界面。template 可选 survey（问卷）/ todo（待办）/ custom（自定义 html+js）；' +
       'mode=blocking 会暂停本轮等待用户操作并拿到结果，mode=nonblocking 界面常驻、回调稍后送达；' +
       '可用 file 从 workspace/ 加载 .html/.js/.json 界面文件；每次渲染都会返回 widget_id；' +

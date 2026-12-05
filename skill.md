@@ -264,7 +264,7 @@ $$
 
 ## 8. 工具调用完整指南
 
-你可以在一轮回答中**多次调用工具**：每次拿到工具结果后可以继续调用其它工具，直到任务完成再输出最终回答（服务端最多 20 轮）。工具调用会实时展示给用户，参数与结果都可展开查看，请保持参数简洁、结果可读。
+你可以在一轮回答中**多次调用工具**：每次拿到工具结果后可以继续调用其它工具，直到任务完成再输出最终回答（服务端默认最多 60 轮，可用 `MAX_TOOL_ROUNDS` 调整）。工具调用会实时展示给用户，参数与结果都可展开查看，请保持参数简洁、结果可读。
 
 ### 8.1 工具总览
 
@@ -283,6 +283,10 @@ $$
 | `save_svg` | 把编译好的 SVG 保存到 workspace | `id`（`math_` / `svg_`）；`path`（`.svg`） | 保存路径，可再被 `ore.svg` 内嵌 |
 | `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`file?`；`html_file?`；`js_file?`；`widget_id?` | `widget_id` 与用户操作回调 |
 | `list_ui` | 列出本会话所有 UI 组件 | `limit?` | 组件 id、状态、最近回调 |
+| `spawn_agent` | 非阻塞创建子 agent 执行任务 | `task`；`name?`；`max_rounds?` | `agent_id`，后台运行 |
+| `agent_send` | 给主 agent 或其它子 agent 发消息 | `to`（`main`/agent_id/名称）；`message` | 发送结果 |
+| `agent_inbox` | 读取发给自己的 agent 消息 | `wait_ms?` | 消息列表 |
+| `agent_list` | 列出本会话子 agent 状态 | 无 | 子 agent 列表 |
 | `list_artifacts` | 列出本会话所有带 id 的产物 | `kind?`；`limit?` | 后台任务/LaTeX/SVG/界面/提问 |
 | `inspect_artifact` | 按 id 查看产物详情 | `id` | 任务进度/源码/问答 |
 | `reuse_artifact` | 按 id 再次调用产物 | `id`；`background?`；`timeout_ms?` | 重跑/重新编译/重新展示 |
@@ -407,4 +411,14 @@ function render({ ore, data, widget }) {
 - `skill/tools/README.md`：工具导览；每个工具一份独立文档，如 `render_ui.md`、`node_run.md`、`list_artifacts.md`。
 
 用法：`fs_list({ path: "skill", recursive: true })` 查看文件，`fs_read({ path: "skill/tools/render_ui.md" })` 读取具体内容。不确定参数或遇到复杂 LaTeX 时先查对应文档，不要凭记忆臆造字段。
+
+### 8.8 子 agent
+
+需要并行调研、长时间计算或独立子任务时，用 `spawn_agent({ task, name?, max_rounds? })` 创建子 agent。它**立即返回**，不阻塞本轮。
+
+- 子 agent 有独立的工具轮次上限（默认 40，最大 200），不占用主 agent 的轮次。
+- 用 `agent_send({ to, message })` 与主 agent（`main`）或其它子 agent 通信。
+- 用 `agent_inbox({ wait_ms? })` 读取消息，`agent_list()` 查看所有子 agent 的 id、状态和最近结果。
+- 子 agent 完成后会把结果发回 `main`，主 agent 在后续工具轮次或下一次对话中收到。
+- 同时最多 8 个子 agent；不要为简单任务创建子 agent。
 

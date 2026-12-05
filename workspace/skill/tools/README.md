@@ -1,6 +1,6 @@
 # 工具导览
 
-本项目内置 18 个工具，按用途分为四类。每个工具都有独立文档，写明用途、参数、返回与示例。
+本项目内置 22 个工具，按用途分为四类。每个工具都有独立文档，写明用途、参数、返回与示例。
 
 ## 数学与排版
 
@@ -20,6 +20,10 @@
 | `ask_user` | 阻塞式提问，等用户回答后继续 | [ask_user.md](ask_user.md) |
 | `render_ui` | 渲染可交互界面（问卷/待办/自定义） | [render_ui.md](render_ui.md) |
 | `list_ui` | 列出本会话的交互组件 | [list_ui.md](list_ui.md) |
+| `spawn_agent` | 非阻塞创建子 agent | [spawn_agent.md](spawn_agent.md) |
+| `agent_send` | 给主 agent / 子 agent 发消息 | [agent_send.md](agent_send.md) |
+| `agent_inbox` | 读取 agent 消息 | [agent_inbox.md](agent_inbox.md) |
+| `agent_list` | 列出子 agent 状态 | [agent_list.md](agent_list.md) |
 
 ## 文件与执行
 
