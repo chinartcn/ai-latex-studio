@@ -102,6 +102,44 @@
 
     muted: function (text) { return '<p class="ore-muted">' + esc(text) + '</p>'; },
 
+    text: function (content) { return '<p class="ore-text">' + esc(content) + '</p>'; },
+
+    heading: function (text, level) {
+      var lv = Math.min(6, Math.max(1, Number(level) || 2));
+      return '<h' + lv + '>' + esc(text) + '</h' + lv + '>';
+    },
+
+    label: function (text) { return '<div class="ore-label">' + esc(text) + '</div>'; },
+
+    select: function (o) {
+      o = o || {};
+      var opts = Array.isArray(o.options) ? o.options : [];
+      var html = '<select class="ore-input" name="' + esc(o.name || '') + '">';
+      if (o.placeholder) html += '<option value="">' + esc(o.placeholder) + '</option>';
+      opts.forEach(function (it) {
+        var value = it && typeof it === 'object' ? it.value : it;
+        var label = it && typeof it === 'object' ? (it.label == null ? it.value : it.label) : it;
+        html += '<option value="' + esc(value == null ? '' : value) + '"' +
+          (String(o.value) === String(value) ? ' selected' : '') + '>' + esc(label) + '</option>';
+      });
+      return html + '</select>';
+    },
+
+    space: function (h) {
+      return '<div style="height:' + Math.max(0, Math.min(200, Number(h) || 8)) + 'px"></div>';
+    },
+
+    row: function (html) { return '<div class="ore-row">' + String(html || '') + '</div>'; },
+
+    col: function (html) { return '<div class="ore-col">' + String(html || '') + '</div>'; },
+
+    list: function (items) {
+      var arr = Array.isArray(items) ? items : [];
+      return '<ul class="ore-list">' + arr.map(function (it) {
+        return '<li>' + esc(typeof it === 'object' && it ? (it.text == null ? '' : it.text) : it) + '</li>';
+      }).join('') + '</ul>';
+    },
+
     mount: function (html) {
       app.innerHTML = String(html || '');
       reportHeight();
@@ -160,7 +198,25 @@
     reportHeight: reportHeight,
   };
 
-  window.ore = ore;
+  // 常见别名，避免模型凭直觉写出 ore.paragraph / ore.h1 时直接报错
+  ore.paragraph = ore.text;
+  ore.h1 = function (t) { return ore.heading(t, 1); };
+  ore.h2 = function (t) { return ore.heading(t, 2); };
+  ore.h3 = function (t) { return ore.heading(t, 3); };
+  ore.br = function () { return ore.space(8); };
+
+  // 未知 API 不再抛 TypeError：记录警告并返回空字符串，让界面其余部分继续渲染
+  var oreApi = new Proxy(ore, {
+    get: function (target, prop) {
+      if (prop in target) return target[prop];
+      if (typeof prop === 'string') {
+        console.warn('[ore] 未知 API：ore.' + prop + '（可用：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/list/row/col/space/formValue/mount/on/emit/status）');
+      }
+      return function () { return ''; };
+    },
+  });
+
+  window.ore = oreApi;
 
   // 所有带 data-ore-action 的元素点击后：优先交给注册的处理器，否则直接回传父页面
   document.addEventListener('click', function (ev) {
@@ -180,17 +236,37 @@
     if (d.__ore_theme) {
       document.documentElement.setAttribute('data-theme', d.__ore_theme);
     }
+    if (d.__ore_need_height) reportHeight();
   });
+
+  // 初始布局可能尚未完成（或父页面监听器晚于首次上报），多补几次并按内容变化持续上报
+  function watchHeight() {
+    reportHeight();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(reportHeight);
+    setTimeout(reportHeight, 50);
+    setTimeout(reportHeight, 250);
+    if (typeof ResizeObserver === 'function') {
+      try {
+        var ro = new ResizeObserver(function () { reportHeight(); });
+        ro.observe(document.body);
+        if (app) ro.observe(app);
+      } catch (e) { /* ignore */ }
+    }
+  }
 
   function boot() {
     try {
       if (typeof window.render === 'function') {
-        var ret = window.render({ ore: ore, data: data, widget: widget });
+        var ret = window.render({ ore: oreApi, data: data, widget: widget });
         if (typeof ret === 'string' && !app.innerHTML.trim()) ore.mount(ret);
       }
-      reportHeight();
+      watchHeight();
     } catch (err) {
-      app.innerHTML = '<pre class="ore-error">' + esc((err && err.stack) || err) + '</pre>';
+      var msg = (err && err.message) || String(err);
+      app.innerHTML = '<div class="ore-card ore-error-card"><h2>界面脚本出错</h2>' +
+        '<p class="ore-error">' + esc(msg) + '</p>' +
+        '<p class="ore-muted">可用 API：text、heading、label、select、button、input、textarea、checkbox、radio、rating、tag、card、list、row、col、space、formValue、mount、on、emit、status</p>' +
+        '<details><summary>错误详情</summary><pre class="ore-error">' + esc((err && err.stack) || msg) + '</pre></details></div>';
       reportHeight();
     }
   }

@@ -330,7 +330,7 @@ function AttachmentList({ attachments }) {
 export function WidgetCard({ widget, theme, onCallback }) {
   const frameRef = useRef(null);
   const [status, setStatus] = useState(widget.status || 'active');
-  const [height, setHeight] = useState(180);
+  const [height, setHeight] = useState(200);
 
   useEffect(() => { setStatus(widget.status || 'active'); }, [widget.status, widget.id]);
 
@@ -353,7 +353,7 @@ export function WidgetCard({ widget, theme, onCallback }) {
   }, [widget, onCallback]);
 
   const syncTheme = () => {
-    frameRef.current?.contentWindow?.postMessage({ __ore_theme: theme }, '*');
+    frameRef.current?.contentWindow?.postMessage({ __ore_theme: theme, __ore_need_height: true }, '*');
   };
 
   const statusText = status === 'answered' ? '已操作'

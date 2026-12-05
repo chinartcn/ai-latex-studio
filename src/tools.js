@@ -113,8 +113,10 @@ export const TOOL_DEFS = [
           html: { type: 'string', description: 'custom 模板的 HTML 片段（放在 #app 中）' },
           js: {
             type: 'string',
-            description: 'custom 模板的 JS。可定义 function render({ore, data, widget}) {...}，用 ore.mount(html) 渲染，' +
-              '用 ore.on(action, fn) 监听，用 ore.emit(action, payload) 回调给 AI。可用 ore.button/input/textarea/checkbox/radio/rating/tag/card/title/muted/formValue。',
+            description: 'custom 模板的 JS。定义 function render({ore, data, widget}) {...}，用 ore.mount(html) 渲染，' +
+              '用 ore.on(action, fn) 监听，用 ore.emit(action, payload) 回调给 AI。' +
+              '可用 API：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/list/row/col/space/formValue/status/mount。' +
+              '只能使用这些 API，不要臆造其它组件名。',
           },
         },
         required: ['title', 'mode'],

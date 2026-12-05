@@ -166,6 +166,15 @@ h2 { font-size: 16px; margin: 0 0 6px; font-weight: 650; }
 p { margin: 0 0 8px; }
 .ore-card { background: var(--ore-panel); border: 1px solid var(--ore-border); border-radius: 12px; padding: 14px; }
 .ore-muted { color: var(--ore-muted); font-size: 12.5px; margin: 0 0 10px; }
+.ore-text { margin: 0 0 8px; }
+.ore-label { font-weight: 600; margin-bottom: 5px; }
+.ore-list { margin: 4px 0 10px; padding-left: 20px; }
+.ore-list li { margin: 2px 0; }
+.ore-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ore-col { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 120px; }
+.ore-error-card { border-color: #ff7b72; }
+.ore-error-card details { margin-top: 8px; }
+.ore-error-card summary { cursor: pointer; color: var(--ore-muted); font-size: 12px; }
 .ore-btn { appearance: none; border: 1px solid var(--ore-border); background: var(--ore-panel-2);
   color: var(--ore-text); border-radius: 8px; padding: 8px 14px; font-size: 13.5px; cursor: pointer;
   transition: filter .15s, background .15s; }

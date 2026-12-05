@@ -321,10 +321,14 @@ function render({ ore, data, widget }) {
 
 可用的 `ore` API：
 
-- 组件：`button({label, action, payload, color, block})`、`input`、`textarea`、`checkbox`、`radio`、`rating`、`tag`、`card({title, desc, body, footer})`、`title`、`muted`、`divider`。
+- 文本：`text(content)`、`heading(text, level)`、`label(text)`、`muted(text)`、`title(text, sub)`、`divider()`、`space(px)`、`list(items)`。
+- 组件：`button({label, action, payload, color, block})`、`input`、`textarea`、`select({name, options, value})`、`checkbox`、`radio`、`rating`、`tag`、`card({title, desc, body, footer})`。
+- 布局：`row(html)`、`col(html)`。
 - 渲染：`mount(html)`、`append(html)`、`reportHeight()`。
 - 交互：`on(action, fn)`、`emit(action, payload)`、`formValue(root, name, type)`、`status(msg)`。
 - 数据：`data`（即传入的 `data` 字段）、`widget`（`{id,title,mode,template}`）、`esc(text)`。
+
+只能使用上面列出的 API。不要臆造 `ore.textareaArea`、`ore.paragraph` 之类的名字；如果用到不存在的 API，界面会显示「界面脚本出错」。
 
 规则：
 
