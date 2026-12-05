@@ -23,6 +23,7 @@
 - 函数定义：`f(x) = x^2 + 1`，之后可调用 `f(3)`。
 - 输出：`print(表达式)`、`show(表达式)`、`display(表达式)`。
 - 直接写表达式也会输出结果。
+- 控制流：`if / else if / else`、`for`、`while`、`break`、`continue`（见下文）。
 
 ### 数值示例
 
@@ -48,6 +49,59 @@ L5: k = 2
 L6: 定义函数 f(x)
 L7: f(3) = 18
 ```
+
+## 控制流
+
+### if / else
+
+条件用 mathjs 表达式，支持 `== != < > <= >=`、`&&`、`||`、`!`：
+
+```text
+if x > 0 {
+  print(1)
+} else if x == 0 {
+  print(2)
+} else {
+  print(3)
+}
+```
+
+花括号必须写；单行写法 `if x > 0 { print(1) }` 也支持。
+
+### for
+
+两种写法，均包含终点，可选 `step`：
+
+```text
+sum = 0
+for i = 1 to 5 {
+  sum = sum + i
+}
+print(sum)
+
+for i in 0..10 step 2 {
+  print(i)
+}
+```
+
+### while / break / continue
+
+```text
+i = 0
+while i < 10 {
+  i = i + 1
+  if i == 3 {
+    continue
+  }
+  if i >= 6 {
+    break
+  }
+  print(i)
+}
+```
+
+- `break` 跳出最近一层循环，`continue` 进入下一轮。
+- 循环最多执行 10000 次，脚本最多 10000 个执行步骤，输出最多 2000 行。
 
 ## 符号命令
 
@@ -140,9 +194,9 @@ Math 脚本执行失败：第 2 行「unknown + 1」：Undefined symbol unknown
 
 ## 注意
 
-- 当前是顺序脚本：支持变量、函数定义、`print`、符号赋值；**暂不支持 `if` / `for` / `while` 控制流**。
+- 支持变量、函数定义、`print`、符号赋值，以及 `if / for / while` 控制流。
 - 符号命令使用 nerdamer 语法：`sin(x)`、`exp(x)`、`log(x)`（自然对数）、`sqrt(x)`；乘号建议显式写 `*`。
 - 函数定义由 mathjs 执行，仅用于数值调用；符号命令里不会自动展开自定义函数。
 - 数值变量名与符号变量同名时，数值会自动代入（当前命令的求解变量除外）。
-- 脚本最多 200 条语句。
+- 脚本最多 10000 个执行步骤；循环最多 10000 次；输出最多 2000 行。
 - 文件大小上限 256KB，必须是 `.math` 后缀。

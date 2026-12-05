@@ -185,7 +185,7 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'math',
-      description: '执行 .math 脚本（Math DSL）：低级支持数值表达式、变量、函数定义、print；高级支持 simplify/expand/factor/solve/diff/integrate/defint/limit/subst 符号命令。数值变量会自动代入符号命令，符号结果可赋值后继续使用。默认只求解不画图；render:true 时只渲染最后一个符号结果。code 与 file 二选一。',
+      description: '执行 .math 脚本（Math DSL）：低级支持数值表达式、变量、函数定义、print；高级支持 simplify/expand/factor/solve/diff/integrate/defint/limit/subst 符号命令；控制流支持 if/else if/else、for、while、break、continue。数值变量会自动代入符号命令，符号结果可赋值后继续使用。默认只求解不画图；render:true 时只渲染最后一个符号结果。code 与 file 二选一。',
       parameters: {
         type: 'object',
         properties: {

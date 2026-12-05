@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `math_eval` | 普通数值计算（mathjs） | [math_eval.md](math_eval.md) |
 | `math_symbolic` | 符号运算：化简/求导/积分/解方程（nerdamer） | [math_symbolic.md](math_symbolic.md) |
-| `math` | 执行 .math 脚本，数值与符号混用 | [math.md](math.md) |
+| `math` | 执行 .math 脚本：数值、符号与 if/for/while 混用 | [math.md](math.md) |
 | `latex_render` | 本地编译 LaTeX/TikZ 并显示 | [latex_render.md](latex_render.md) |
 | `math_plot` | 绘制一元函数图像 | [math_plot.md](math_plot.md) |
 
@@ -52,6 +52,7 @@
 ## 通用建议
 
 - 不确定参数时先读对应文档，不要臆造字段。
+- 多步数学推导、数值与符号混用、循环/条件 → `math` 工具 + `.math` 脚本。
 - 长任务用 `node_run(background:true)`，再用 `inspect_artifact` 查进度。
 - 需要复用已有结果时先 `list_artifacts`，再 `inspect_artifact` / `reuse_artifact`。
 - 工具失败会返回错误文本；不要原样重复调用同一参数，先看清原因。

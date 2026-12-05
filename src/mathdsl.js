@@ -1,6 +1,7 @@
 /* .math 脚本（Math DSL）解释器：
    - 低级：mathjs 数值表达式、变量、函数定义、print
    - 高级：nerdamer 符号命令 simplify/expand/factor/solve/diff/integrate/defint/limit/subst
+   - 控制流：if / else if / else、for、while、break、continue
    - 数值变量会自动代入符号命令，符号结果可再赋给变量继续使用 */
 
 import nerdamer from 'nerdamer';
@@ -11,7 +12,11 @@ const SYMBOLIC_COMMANDS = new Set([
   'simplify', 'expand', 'factor', 'solve', 'diff', 'integrate', 'defint', 'limit', 'subst', 'substitute',
 ]);
 
-const MAX_STATEMENTS = 200;
+const MAX_STEPS = 10000;
+const MAX_LOOP = 10000;
+const MAX_OUTPUT = 2000;
+const BREAK = Symbol('break');
+const CONTINUE = Symbol('continue');
 
 function stripComment(line) {
   return String(line)
@@ -118,10 +123,144 @@ function symbolicArgs(call) {
   throw new Error(`未知符号命令：${call.name}`);
 }
 
-/**
- * 执行 .math 脚本。
- * 返回 { output, lastTex, lastLabel, variables, count }
- */
+/* ----------------------------- 词法 / 语法 ----------------------------- */
+
+/** 生成语句、{、} 三类 token；括号内的 { } 不当作块 */
+function tokenizeScript(source) {
+  const tokens = [];
+  let buf = '';
+  let startLine = 0;
+  let line = 1;
+  let paren = 0;
+  let quote = '';
+
+  const flush = () => {
+    const text = buf.trim();
+    if (text) tokens.push({ type: 'stmt', text, line: startLine || line });
+    buf = '';
+    startLine = 0;
+  };
+
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote) {
+      buf += ch;
+      if (ch === '\\' && i + 1 < source.length) { buf += source[i + 1]; i += 1; continue; }
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      if (!buf.trim()) startLine = line;
+      quote = ch;
+      buf += ch;
+      continue;
+    }
+    if (ch === '(' || ch === '[') {
+      if (!buf.trim()) startLine = line;
+      paren += 1;
+      buf += ch;
+      continue;
+    }
+    if (ch === ')' || ch === ']') {
+      paren = Math.max(0, paren - 1);
+      buf += ch;
+      continue;
+    }
+    if (paren === 0 && (ch === '{' || ch === '}' || ch === ';' || ch === '\n' || ch === '\r')) {
+      flush();
+      if (ch === '{' || ch === '}') tokens.push({ type: ch === '{' ? 'lbrace' : 'rbrace', line });
+      if (ch === '\n') line += 1;
+      continue;
+    }
+    if (ch === '\n') {
+      line += 1;
+      buf += ' ';
+      continue;
+    }
+    if (!buf.trim() && ch.trim()) startLine = line;
+    buf += ch;
+  }
+  flush();
+  return tokens;
+}
+
+function parseNodes(tokens, start, stopAtBrace) {
+  let i = start;
+  const nodes = [];
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (t.type === 'rbrace') {
+      if (stopAtBrace) return { nodes, next: i + 1 };
+      throw new Error(`第 ${t.line} 行：多余的 }`);
+    }
+    if (t.type === 'lbrace') throw new Error(`第 ${t.line} 行：意外的 {`);
+
+    const text = t.text;
+    if (/^if\b/.test(text)) {
+      const r = parseIf(tokens, i, text.replace(/^if\b/, '').trim(), t.line);
+      nodes.push(r.node);
+      i = r.next;
+      continue;
+    }
+    if (/^for\b/.test(text)) {
+      const r = parseLoop(tokens, i, 'for', text, t.line);
+      nodes.push(r.node);
+      i = r.next;
+      continue;
+    }
+    if (/^while\b/.test(text)) {
+      const r = parseLoop(tokens, i, 'while', text, t.line);
+      nodes.push(r.node);
+      i = r.next;
+      continue;
+    }
+    if (text === 'break') { nodes.push({ type: 'break', line: t.line }); i += 1; continue; }
+    if (text === 'continue') { nodes.push({ type: 'continue', line: t.line }); i += 1; continue; }
+    if (/^else\b/.test(text)) throw new Error(`第 ${t.line} 行：else 缺少对应的 if`);
+
+    nodes.push({ type: 'stmt', text, line: t.line });
+    i += 1;
+  }
+  if (stopAtBrace) throw new Error('缺少 }');
+  return { nodes, next: i };
+}
+
+function parseIf(tokens, i, cond, line) {
+  if (!cond) throw new Error(`第 ${line} 行：if 缺少条件`);
+  if (tokens[i + 1]?.type !== 'lbrace') throw new Error(`第 ${line} 行：if 条件后需要 {`);
+  const body = parseNodes(tokens, i + 2, true);
+  let next = body.next;
+  let elseNodes = null;
+
+  const t = tokens[next];
+  if (t && t.type === 'stmt' && /^else\b/.test(t.text)) {
+    const rest = t.text.slice(4).trim();
+    if (!rest) {
+      if (tokens[next + 1]?.type !== 'lbrace') throw new Error(`第 ${t.line} 行：else 后需要 {`);
+      const eb = parseNodes(tokens, next + 2, true);
+      elseNodes = eb.nodes;
+      next = eb.next;
+    } else if (/^if\b/.test(rest)) {
+      const nested = parseIf(tokens, next, rest.replace(/^if\b/, '').trim(), t.line);
+      elseNodes = [nested.node];
+      next = nested.next;
+    } else {
+      throw new Error(`第 ${t.line} 行：else 后只能接 { 或 if`);
+    }
+  }
+
+  return { node: { type: 'if', cond, then: body.nodes, else: elseNodes, line }, next };
+}
+
+function parseLoop(tokens, i, kind, text, line) {
+  const header = kind === 'for' ? text : text.replace(/^while\b/, '').trim();
+  if (kind === 'while' && !header) throw new Error(`第 ${line} 行：while 缺少条件`);
+  if (tokens[i + 1]?.type !== 'lbrace') throw new Error(`第 ${line} 行：${kind} 后需要 {`);
+  const body = parseNodes(tokens, i + 2, true);
+  return { node: { type: kind, header, body: body.nodes, line }, next: body.next };
+}
+
+/** 执行 .math 脚本，返回 { output, lastTex, lastLabel, variables, count } */
 export function runMathScript(source) {
   const scope = createMathScope();
   const numericNames = new Set();
@@ -129,86 +268,196 @@ export function runMathScript(source) {
   const output = [];
   let lastTex = '';
   let lastLabel = '';
-  let count = 0;
+  let steps = 0;
 
-  const lines = String(source ?? '').split(/\r?\n/);
+  const emit = (lineNo, text) => {
+    if (output.length >= MAX_OUTPUT) throw new Error(`输出过多（超过 ${MAX_OUTPUT} 行）`);
+    output.push(`L${lineNo}: ${text}`);
+  };
 
-  const emit = (lineNo, text) => output.push(`L${lineNo}: ${text}`);
+  const countStep = (line) => {
+    steps += 1;
+    if (steps > MAX_STEPS) throw new Error(`第 ${line} 行：执行步骤过多（超过 ${MAX_STEPS} 步）`);
+  };
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const raw = stripComment(lines[i]).trim();
-    if (!raw) continue;
+  const fail = (line, label, e) => {
+    const msg = e?.message || String(e);
+    return new Error(`第 ${line} 行「${String(label).trim()}」：${msg}`);
+  };
 
-    for (const statement of splitTopLevel(raw, ';')) {
-      count += 1;
-      if (count > MAX_STATEMENTS) throw new Error(`脚本语句过多（最多 ${MAX_STATEMENTS} 条）`);
+  const evalCondition = (cond, line, label) => {
+    const src = String(cond)
+      .replace(/&&/g, ' and ')
+      .replace(/\|\|/g, ' or ')
+      .replace(/(^|[^!])!(?!=)/g, '$1 not ');
+    try {
+      return evaluateInScope(src, scope) !== 0;
+    } catch (e) {
+      throw fail(line, label, e);
+    }
+  };
 
-      const lineNo = i + 1;
-      try {
-        const printed = /^(?:print|show|display)\s*\(([\s\S]*)\)$/.exec(statement);
-        if (printed) {
-          const expr = printed[1].trim();
-          const value = evaluateInScope(expr, scope);
-          emit(lineNo, `${expr} = ${formatNumber(value)}`);
-          continue;
+  const executeSimple = (statement, lineNo) => {
+    const printed = /^(?:print|show|display)\s*\(([\s\S]*)\)$/.exec(statement);
+    if (printed) {
+      const expr = printed[1].trim();
+      const value = evaluateInScope(expr, scope);
+      emit(lineNo, `${expr} = ${formatNumber(value)}`);
+      return;
+    }
+
+    const assign = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*([\s\S]+)$/.exec(statement);
+    const target = assign ? assign[1] : '';
+    const rhs = assign ? assign[2].trim() : statement;
+    const call = parseCall(rhs);
+
+    if (call && SYMBOLIC_COMMANDS.has(call.name)) {
+      const opts = symbolicArgs(call);
+      const variable = opts.variable || 'x';
+      const numericSubs = numericSubstitutions(scope, numericNames, variable);
+      const subs = { ...numericSubs, ...symbolicValues };
+      if (opts.operation === 'substitute') {
+        const key = Object.keys(opts.substitutions)[0];
+        opts.substitutions = { [key]: applySubstitutions(opts.substitutions[key], numericSubs) };
+      }
+      opts.expression = applySubstitutions(opts.expression, subs);
+      const res = symbolicCompute(opts);
+      lastTex = res.tex;
+      lastLabel = res.label;
+      if (target) {
+        if (res.operation === 'solve') throw new Error('solve 的结果不能赋值给变量');
+        symbolicValues[target] = res.result;
+        emit(lineNo, `${target} = ${res.result}`);
+      } else {
+        emit(lineNo, `${res.label}：${res.result}`);
+      }
+      return;
+    }
+
+    // 函数定义交给 mathjs：f(x) = x^2 + 1
+    const fn = /^([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*=\s*([\s\S]+)$/.exec(statement);
+    if (fn) {
+      mathEngine.evaluate(statement, scope);
+      emit(lineNo, `定义函数 ${fn[1]}(${fn[2].trim()})`);
+      return;
+    }
+
+    const value = evaluateInScope(statement, scope);
+    if (assign) {
+      numericNames.add(target);
+      delete symbolicValues[target];
+      emit(lineNo, `${target} = ${formatNumber(value)}`);
+    } else {
+      emit(lineNo, `${statement} = ${formatNumber(value)}`);
+    }
+  };
+
+  const parseFor = (header, line) => {
+    let m = /^for\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+?)\s+to\s+(.+?)(?:\s+step\s+(.+))?$/i.exec(header);
+    if (!m) {
+      m = /^for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+(.+?)\s*\.\.\s*(.+?)(?:\s+step\s+(.+))?$/i.exec(header);
+    }
+    if (!m) throw new Error(`第 ${line} 行：for 用法为 for i = 1 to 5 或 for i in 1..5，可加 step 2`);
+    return { name: m[1], start: m[2].trim(), end: m[3].trim(), step: (m[4] || '1').trim() };
+  };
+
+  const runLoopBody = (body) => {
+    try {
+      executeNodes(body);
+      return 'next';
+    } catch (e) {
+      if (e === BREAK) return 'break';
+      if (e === CONTINUE) return 'continue';
+      throw e;
+    }
+  };
+
+  const executeNodes = (nodes) => {
+    for (const node of nodes) {
+      countStep(node.line);
+      if (node.type === 'stmt') {
+        try {
+          executeSimple(node.text, node.line);
+        } catch (e) {
+          throw fail(node.line, node.text, e);
         }
+        continue;
+      }
+      if (node.type === 'break') throw BREAK;
+      if (node.type === 'continue') throw CONTINUE;
 
-        const assign = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*([\s\S]+)$/.exec(statement);
-        const target = assign ? assign[1] : '';
-        const rhs = assign ? assign[2].trim() : statement;
-        const call = parseCall(rhs);
-
-        if (call && SYMBOLIC_COMMANDS.has(call.name)) {
-          const opts = symbolicArgs(call);
-          const variable = opts.variable || 'x';
-          const numericSubs = numericSubstitutions(scope, numericNames, variable);
-          const subs = { ...numericSubs, ...symbolicValues };
-          if (opts.operation === 'substitute') {
-            const key = Object.keys(opts.substitutions)[0];
-            opts.substitutions = { [key]: applySubstitutions(opts.substitutions[key], numericSubs) };
-          }
-          opts.expression = applySubstitutions(opts.expression, subs);
-          const res = symbolicCompute(opts);
-          lastTex = res.tex;
-          lastLabel = res.label;
-          if (target) {
-            if (res.operation === 'solve') throw new Error('solve 的结果不能赋值给变量');
-            symbolicValues[target] = res.result;
-            emit(lineNo, `${target} = ${res.result}`);
-          } else {
-            emit(lineNo, `${res.label}：${res.result}`);
-          }
-          continue;
+      if (node.type === 'if') {
+        if (evalCondition(node.cond, node.line, `if ${node.cond}`)) {
+          executeNodes(node.then);
+        } else if (node.else) {
+          executeNodes(node.else);
         }
+        continue;
+      }
 
-        // 函数定义交给 mathjs：f(x) = x^2 + 1
-        const fn = /^([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*=\s*([\s\S]+)$/.exec(statement);
-        if (fn) {
-          mathEngine.evaluate(statement, scope);
-          emit(lineNo, `定义函数 ${fn[1]}(${fn[2].trim()})`);
-          continue;
+      if (node.type === 'while') {
+        let iterations = 0;
+        while (evalCondition(node.header, node.line, `while ${node.header}`)) {
+          iterations += 1;
+          if (iterations > MAX_LOOP) throw new Error(`第 ${node.line} 行：while 循环超过 ${MAX_LOOP} 次`);
+          const action = runLoopBody(node.body);
+          if (action === 'break') break;
         }
+        continue;
+      }
 
-        const value = evaluateInScope(statement, scope);
-        if (assign) {
-          numericNames.add(target);
-          delete symbolicValues[target];
-          emit(lineNo, `${target} = ${formatNumber(value)}`);
-        } else {
-          emit(lineNo, `${statement} = ${formatNumber(value)}`);
+      if (node.type === 'for') {
+        const spec = parseFor(node.header, node.line);
+        let start;
+        let end;
+        let stepValue;
+        try {
+          start = evaluateInScope(spec.start, scope);
+          end = evaluateInScope(spec.end, scope);
+          stepValue = evaluateInScope(spec.step, scope);
+        } catch (e) {
+          throw fail(node.line, node.header, e);
         }
-      } catch (e) {
-        throw new Error(`第 ${lineNo} 行「${statement}」：${e?.message || e}`);
+        if (![start, end, stepValue].every((v) => Number.isFinite(v))) {
+          throw new Error(`第 ${node.line} 行：for 的起止值或步长不是有效数字`);
+        }
+        if (stepValue === 0) throw new Error(`第 ${node.line} 行：for 的步长不能为 0`);
+        const total = Math.floor(Math.abs((end - start) / stepValue)) + 1;
+        if (total > MAX_LOOP) throw new Error(`第 ${node.line} 行：for 循环超过 ${MAX_LOOP} 次`);
+
+        numericNames.add(spec.name);
+        delete symbolicValues[spec.name];
+        for (let v = start; stepValue > 0 ? v <= end : v >= end; v += stepValue) {
+          scope[spec.name] = v;
+          const action = runLoopBody(node.body);
+          if (action === 'break') break;
+        }
+        continue;
       }
     }
+  };
+
+  const cleaned = String(source ?? '')
+    .split(/\r?\n/)
+    .map(stripComment)
+    .join('\n');
+  const tokens = tokenizeScript(cleaned);
+  const { nodes } = parseNodes(tokens, 0, false);
+
+  try {
+    executeNodes(nodes);
+  } catch (e) {
+    if (e === BREAK) throw new Error('break 只能用在 for / while 循环内');
+    if (e === CONTINUE) throw new Error('continue 只能用在 for / while 循环内');
+    throw e;
   }
 
-  if (!output.length) throw new Error('脚本没有任何可执行的语句');
+  if (!output.length) throw new Error('脚本没有任何输出（可加 print 或表达式）');
 
   const variables = {};
   for (const name of numericNames) {
     if (typeof scope[name] === 'number') variables[name] = scope[name];
   }
 
-  return { output: output.join('\n'), lastTex, lastLabel, variables, count };
+  return { output: output.join('\n'), lastTex, lastLabel, variables, count: steps };
 }
