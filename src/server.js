@@ -192,6 +192,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   let full = '';
   let reasoning = '';
   const uiWidgets = [];
+  const toolRuns = [];
   const send = (obj) => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch { /* client gone */ } };
   send({ type: 'start', user: userMsg });
 
@@ -211,11 +212,13 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
     waitForUi: (widgetId, opts) => waitForUi(widgetId, { ...opts, signal: abort.signal }),
   };
   const uiMeta = () => (uiWidgets.length ? { ui: uiWidgets } : {});
+  const toolMeta = () => (toolRuns.length ? { tools: toolRuns } : {});
 
   try {
     const tools = s.ENABLE_TOOLS ? TOOL_DEFS : undefined;
     let convo = messages;
-    for (let round = 0; round < 5; round += 1) {
+    const maxRounds = s.MAX_TOOL_ROUNDS || 20;
+    for (let round = 0; round < maxRounds; round += 1) {
       let calls = [];
       const run = (withTools) => chat({
         messages: convo,
@@ -250,6 +253,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
           reasoning: reasoning || undefined,
           ask: { question, options },
           ...uiMeta(),
+          ...toolMeta(),
         });
         send({ type: 'ask', message: assistant });
         return;
@@ -258,9 +262,30 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       calls = calls.map((c, i) => ({ ...c, id: c.id || `call_${round}_${i}` }));
       const toolMessages = [];
       for (const c of calls) {
+        const name = c.function?.name || '';
         let args = {};
         try { args = JSON.parse(c.function?.arguments || '{}'); } catch { /* ignore */ }
-        const content = await executeTool(c.function?.name, args, toolCtx);
+        const runRecord = {
+          id: c.id,
+          name,
+          arguments: c.function?.arguments || '',
+          args,
+          status: 'running',
+          startedAt: new Date().toISOString(),
+        };
+        toolRuns.push(runRecord);
+        send({ type: 'tool', tool: runRecord });
+        const began = Date.now();
+        let content;
+        try {
+          content = await executeTool(name, args, toolCtx);
+        } catch (e) {
+          content = `工具 ${name} 执行失败：${e?.message || e}`;
+        }
+        runRecord.status = /^工具 \S* 执行失败/.test(content) ? 'error' : 'done';
+        runRecord.result = content;
+        runRecord.ms = Date.now() - began;
+        send({ type: 'tool_update', tool: runRecord });
         toolMessages.push({ role: 'tool', tool_call_id: c.id, content });
       }
       convo = [
@@ -272,6 +297,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
     const assistant = store.appendMessage(c.id, 'assistant', full, {
       ...(reasoning ? { reasoning } : {}),
       ...uiMeta(),
+      ...toolMeta(),
     });
     send({ type: 'done', message: assistant });
   } catch (e) {
@@ -279,6 +305,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       store.appendMessage(c.id, 'assistant', full, {
         ...(reasoning ? { reasoning } : {}),
         ...uiMeta(),
+        ...toolMeta(),
       });
     }
     send({ type: 'error', error: e?.message || String(e) });

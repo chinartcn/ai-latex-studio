@@ -59,6 +59,7 @@ const DEFAULTS = {
   INJECT_SKILL: 'true',
   ENABLE_TOOLS: 'true',
   AI_IDLE_TIMEOUT_MS: '180000',
+  MAX_TOOL_ROUNDS: '20',
   INPUT_COLLAPSE_LINES: '6',
 };
 
@@ -97,6 +98,7 @@ export function getSettings() {
   s.RENDER_THROTTLE_MS = Number(env('RENDER_THROTTLE_MS')) || 350;
   s.ENABLE_TOOLS = env('ENABLE_TOOLS') !== 'false';
   s.AI_IDLE_TIMEOUT_MS = Math.max(30000, Number(env('AI_IDLE_TIMEOUT_MS')) || 180000);
+  s.MAX_TOOL_ROUNDS = Math.max(1, Math.min(100, Number(env('MAX_TOOL_ROUNDS')) || 20));
   s.INPUT_COLLAPSE_LINES = Math.max(0, Math.min(50, Number(env('INPUT_COLLAPSE_LINES')) || 0));
   s.OPENAI_TEMPERATURE = Number(s.OPENAI_TEMPERATURE);
   return s;

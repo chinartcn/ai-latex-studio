@@ -219,8 +219,64 @@ function BlockView({ block, recompile, toast }) {
   }
 }
 
-function AskCard({ ask, onAnswer }) {
-  const [text, setText] = useState('');
+const TOOL_LABEL = {
+  ask_user: '向用户提问',
+  node_run: '运行 Node.js',
+  fs_read: '读取文件',
+  fs_write: '写入文件',
+  fs_list: '列出文件',
+  render_ui: '渲染页面界面',
+  remember: '写入长期记忆',
+  recall: '检索长期记忆',
+};
+
+function ToolCallCard({ tool }) {
+  const [open, setOpen] = useState(false);
+  const running = tool.status === 'running';
+  const error = tool.status === 'error';
+  const argsText = useMemo(() => {
+    if (tool.args !== undefined) {
+      try { return JSON.stringify(tool.args, null, 2); } catch { /* ignore */ }
+    }
+    try { return JSON.stringify(JSON.parse(tool.arguments || '{}'), null, 2); } catch { return String(tool.arguments || ''); }
+  }, [tool]);
+  return (
+    <div className={`tool-card${running ? ' is-running' : ''}${error ? ' is-error' : ''}`}>
+      <button type="button" className="tool-head" onClick={() => setOpen((v) => !v)}>
+        <span className="tool-icon">{running ? <OreSpinner /> : error ? '⚠' : '⚙'}</span>
+        <span className="tool-name">{tool.name}</span>
+        <span className="tool-label">{TOOL_LABEL[tool.name] || '工具调用'}</span>
+        <span className="tool-status">
+          {running ? '执行中…' : error ? '失败' : (tool.ms != null ? `${tool.ms} ms` : '完成')}
+        </span>
+        <span className="tool-chevron">{open ? '▾' : '▸'}</span>
+      </button>
+      {open && (
+        <div className="tool-body">
+          <div className="tool-section-title">参数</div>
+          <pre className="tool-pre">{argsText || '（无参数）'}</pre>
+          {!running && (
+            <>
+              <div className="tool-section-title">结果</div>
+              <pre className="tool-pre">{tool.result || '（无输出）'}</pre>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ToolCalls({ tools }) {
+  if (!Array.isArray(tools) || !tools.length) return null;
+  return (
+    <div className="tool-list">
+      {tools.map((t) => <ToolCallCard key={t.id} tool={t} />)}
+    </div>
+  );
+}
+
+function AskCard({ ask, onAnswer }) {  const [text, setText] = useState('');
   if (!ask) return null;
   const options = Array.isArray(ask.options) ? ask.options : [];
   if (ask.answered) {
@@ -330,7 +386,7 @@ export function WidgetCard({ widget, theme, onCallback }) {
   );
 }
 
-export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast, ui = [], onUiCallback, theme = 'dark' }) {
+export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast, ui = [], onUiCallback, theme = 'dark', tools = [] }) {
   const [blocks, setBlocks] = useState(() => cache.get(keyOf(content, false)) || null);
   const [force, setForce] = useState(0);
   const toastRef = useRef(toast);
@@ -403,6 +459,7 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
           </details>
         )}
         {content && <div dangerouslySetInnerHTML={{ __html: html }} />}
+        <ToolCalls tools={tools} />
         {widgetList}
         <div className="typing">
           <OreSpinner /> {content ? '正在生成…' : reasoning ? '正在思考…' : '正在生成…'}
@@ -419,6 +476,7 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
           <pre>{reasoning}</pre>
         </details>
       )}
+      <ToolCalls tools={tools} />
       {blocks === null ? (
         <div className="typing"><OreSpinner /> 正在排版公式与图形…</div>
       ) : (
@@ -476,7 +534,8 @@ export function MessageRow({ message, model, streaming = false, toast, onAskAnsw
           <MessageContent content={message.content || ''} reasoning={message.reasoning || ''}
                           attachments={message.attachments || []} ask={message.ask}
                           onAnswer={onAskAnswer} streaming={streaming} toast={toast}
-                          ui={message.ui || []} onUiCallback={onUiCallback} theme={theme} />
+                          ui={message.ui || []} onUiCallback={onUiCallback} theme={theme}
+                          tools={message.tools || []} />
         </div>
         {collapsible && overflowing && (
           <button className="collapse-toggle" onClick={() => setExpanded((v) => !v)}>

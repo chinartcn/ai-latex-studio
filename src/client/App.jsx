@@ -187,7 +187,7 @@ export default function App() {
       )));
       const now = new Date().toISOString();
       const userMsg = { id: `tmp-u-${Date.now()}`, role: 'user', content, createdAt: now, attachments: atts };
-      const aiMsg = { id: `tmp-a-${Date.now()}`, role: 'assistant', content: '', createdAt: now, streaming: true };
+      const aiMsg = { id: `tmp-a-${Date.now()}`, role: 'assistant', content: '', createdAt: now, streaming: true, tools: [] };
       setMessages((prev) => [...prev, userMsg, aiMsg]);
       setStreaming(true);
 
@@ -210,6 +210,21 @@ export default function App() {
         } else if (ev.type === 'ui') {
           setMessages((prev) => prev.map((m, i) =>
             i === prev.length - 1 ? { ...m, ui: [...(m.ui || []), ev.widget] } : m));
+        } else if (ev.type === 'tool') {
+          setMessages((prev) => prev.map((m, i) =>
+            i === prev.length - 1 ? { ...m, tools: [...(m.tools || []), ev.tool] } : m));
+        } else if (ev.type === 'tool_update') {
+          setMessages((prev) => prev.map((m, i) => {
+            if (i !== prev.length - 1) return m;
+            const list = Array.isArray(m.tools) ? m.tools : [];
+            const found = list.some((t) => t.id === ev.tool?.id);
+            return {
+              ...m,
+              tools: found
+                ? list.map((t) => (t.id === ev.tool.id ? { ...t, ...ev.tool } : t))
+                : [...list, ev.tool],
+            };
+          }));
         } else if (ev.type === 'ui_update') {
           setMessages((prev) => prev.map((m) => (
             m.ui?.length
@@ -228,6 +243,7 @@ export default function App() {
                   content: ev.message?.content || m.content,
                   reasoning: ev.message?.reasoning || m.reasoning || '',
                   ui: ev.message?.ui || m.ui || [],
+                  tools: ev.message?.tools || m.tools || [],
                   streaming: false,
                 }
               : m));
