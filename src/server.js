@@ -105,7 +105,11 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   const send = (obj) => { try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch { /* client gone */ } };
   send({ type: 'start', user: userMsg });
   try {
-    full = await chat({ messages, onDelta: (d) => send({ type: 'delta', delta: d }) });
+    full = await chat({
+      messages,
+      onDelta: (d) => send({ type: 'delta', delta: d }),
+      onReasoning: (d) => send({ type: 'reasoning', delta: d }),
+    });
     const assistant = store.appendMessage(c.id, 'assistant', full);
     send({ type: 'done', message: assistant });
   } catch (e) {

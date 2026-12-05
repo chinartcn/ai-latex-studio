@@ -146,6 +146,11 @@ export default function App() {
         } else if (ev.type === 'delta') {
           setMessages((prev) => prev.map((m, i) =>
             i === prev.length - 1 ? { ...m, content: m.content + ev.delta } : m));
+        } else if (ev.type === 'reasoning') {
+          setMessages((prev) => prev.map((m, i) =>
+            i === prev.length - 1
+              ? { ...m, reasoning: ((m.reasoning || '') + ev.delta).slice(-4000) }
+              : m));
         } else if (ev.type === 'done') {
           setMessages((prev) => prev.map((m, i) =>
             i === prev.length - 1

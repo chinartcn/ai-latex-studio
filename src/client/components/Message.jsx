@@ -111,7 +111,7 @@ function BlockView({ block, recompile, toast }) {
   }
 }
 
-export function MessageContent({ content, streaming = false, toast }) {
+export function MessageContent({ content, reasoning = '', streaming = false, toast }) {
   const [blocks, setBlocks] = useState(() => cache.get(keyOf(content, false)) || null);
   const [force, setForce] = useState(0);
   const toastRef = useRef(toast);
@@ -169,8 +169,16 @@ export function MessageContent({ content, streaming = false, toast }) {
   if (streaming) {
     return (
       <div className="msg-content">
-        <div dangerouslySetInnerHTML={{ __html: html }} />
-        <div className="typing"><OreSpinner /> 正在生成…</div>
+        {reasoning && (
+          <details className="reasoning" open={!content}>
+            <summary>思考过程</summary>
+            <pre>{reasoning}</pre>
+          </details>
+        )}
+        {content && <div dangerouslySetInnerHTML={{ __html: html }} />}
+        <div className="typing">
+          <OreSpinner /> {content ? '正在生成…' : reasoning ? '正在思考…' : '正在生成…'}
+        </div>
       </div>
     );
   }
@@ -199,7 +207,7 @@ export function MessageRow({ message, model, streaming = false, toast }) {
           <span>{isUser ? '你' : `AI · ${model || ''}`}</span>
           <span className="msg-time">{time}</span>
         </div>
-        <MessageContent content={message.content || ''} streaming={streaming} toast={toast} />
+        <MessageContent content={message.content || ''} reasoning={message.reasoning || ''} streaming={streaming} toast={toast} />
       </div>
     </div>
   );

@@ -229,6 +229,15 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 .msg-time { opacity: .75; }
 .msg-content { line-height: 1.75; word-break: break-word; }
 .msg-content .plain { white-space: pre-wrap; }
+.reasoning {
+  margin: 0 0 10px; border: 1px dashed var(--ui-line-strong); border-radius: 6px;
+  background: var(--ui-panel-2); padding: 8px 10px;
+}
+.reasoning summary { cursor: pointer; font-size: 11.5px; color: var(--ui-muted); user-select: none; }
+.reasoning pre {
+  margin: 8px 0 0; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font-size: 11.5px; line-height: 1.6; color: var(--ui-muted);
+}
 
 /* Showdown 输出的 Markdown */
 .md > :first-child { margin-top: 0; }

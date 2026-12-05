@@ -58,7 +58,7 @@ async function readError(resp) {
  * 调用 OpenAI 格式 /chat/completions。
  * onDelta 存在时走 SSE 流式，返回拼接后的完整文本；否则返回普通 JSON 响应文本。
  */
-export async function chat({ messages, onDelta, signal, overrides = {} }) {
+export async function chat({ messages, onDelta, onReasoning, signal, overrides = {} }) {
   const s = { ...getSettings(), ...overrides };
   if (!s.OPENAI_API_KEY || s.OPENAI_API_KEY === 'sk-your-key-here') {
     throw new Error('尚未配置 API Key，请在右上角「设置」中填写，或编辑 .env 的 OPENAI_API_KEY');
@@ -78,6 +78,8 @@ export async function chat({ messages, onDelta, signal, overrides = {} }) {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${s.OPENAI_API_KEY}`,
       Accept: stream ? 'text/event-stream' : 'application/json',
+      // 避免上游/代理对 SSE 做 gzip 缓冲
+      'Accept-Encoding': 'identity',
     },
     body: JSON.stringify(payload),
     signal: signal ?? AbortSignal.timeout(180000),
@@ -89,6 +91,20 @@ export async function chat({ messages, onDelta, signal, overrides = {} }) {
     const text = data?.choices?.[0]?.message?.content;
     if (typeof text !== 'string') throw new Error('上游响应缺少 choices[0].message.content');
     return text;
+  }
+
+  // 有的网关忽略 stream:true 直接返回 JSON；退化为一次性内容，至少不丢答案
+  const contentType = resp.headers.get('content-type') || '';
+  if (/application\/json/i.test(contentType)) {
+    const text = await resp.text();
+    let data;
+    try { data = JSON.parse(text); } catch { /* ignore */ }
+    const content = data?.choices?.[0]?.message?.content;
+    if (typeof content === 'string') {
+      onDelta(content);
+      return content;
+    }
+    throw new Error(`上游返回 JSON 而不是 SSE：${text.slice(0, 300)}`);
   }
 
   if (!resp.body) throw new Error('上游未返回流式响应体');
@@ -105,6 +121,11 @@ export async function chat({ messages, onDelta, signal, overrides = {} }) {
       if (!data || data === '[DONE]') continue;
       let j;
       try { j = JSON.parse(data); } catch { continue; }
+      // 思考型模型（如 spark-x2.5）会先输出 reasoning_content；透传给前端显示
+      const reasoning = j?.choices?.[0]?.delta?.reasoning_content;
+      if (typeof reasoning === 'string' && reasoning && typeof onReasoning === 'function') {
+        onReasoning(reasoning);
+      }
       // 兼容 content 为字符串或数组（多模态响应）
       let delta = j?.choices?.[0]?.delta?.content;
       if (Array.isArray(delta)) delta = delta.map((d) => d?.text ?? '').join('');
