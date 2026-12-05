@@ -1,0 +1,31 @@
+{
+  "name": "ai-latex-studio",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI 驱动的 LaTeX 展示引擎 · React + Showdown + Ore UI · TikZ / neuralnetwork → SVG",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "node src/server.js",
+    "check": "node --check src/config.js && node --check src/store.js && node --check src/ai.js && node --check src/render.js && node --check src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "katex": "^0.16.11",
+    "node-tectonic": "^1.1.0",
+    "oreui-web": "^0.0.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "showdown": "^2.1.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.0.7"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

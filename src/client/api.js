@@ -1,0 +1,66 @@
+export async function api(url, options = {}) {
+  const r = await fetch(url, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+  });
+  if (!r.ok) {
+    let msg = `HTTP ${r.status}`;
+    try { msg = (await r.json()).error || msg; } catch { /* ignore */ }
+    throw new Error(msg);
+  }
+  return r.json();
+}
+
+export const getHealth = (refresh = false) => api(`/api/health${refresh ? '?refresh=1' : ''}`);
+export const getSettings = () => api('/api/settings');
+export const putSettings = (patch) => api('/api/settings', { method: 'PUT', body: JSON.stringify(patch) });
+export const getSkill = async () => (await fetch('/api/skill')).text();
+export const listConversations = () => api('/api/conversations');
+export const createConversation = () => api('/api/conversations', { method: 'POST', body: '{}' });
+export const getConversation = (id) => api(`/api/conversations/${id}`);
+export const patchConversation = (id, title) => api(`/api/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) });
+export const deleteConversation = (id) => api(`/api/conversations/${id}`, { method: 'DELETE' });
+export const renderMessage = (content, force = false) =>
+  api('/api/render-message', { method: 'POST', body: JSON.stringify({ content, force }) });
+
+/** SSE 流式对话：onEvent({type:'start'|'delta'|'done'|'error', ...}) */
+export async function streamChat(id, content, stream, onEvent, signal) {
+  const resp = await fetch(`/api/conversations/${id}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, stream }),
+    signal,
+  });
+  if (!resp.ok) {
+    let msg = `HTTP ${resp.status}`;
+    try { msg = (await resp.json()).error || msg; } catch { /* ignore */ }
+    throw new Error(msg);
+  }
+  if (!stream) {
+    const data = await resp.json();
+    onEvent({ type: 'done', message: data.message });
+    return;
+  }
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  const handle = (raw) => {
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.startsWith('data:')) continue;
+      let ev;
+      try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
+      onEvent(ev);
+    }
+  };
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      handle(buf.slice(0, i));
+      buf = buf.slice(i + 2);
+    }
+  }
+  if (buf.trim()) handle(buf);
+}

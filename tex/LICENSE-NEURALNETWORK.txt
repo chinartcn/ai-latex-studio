@@ -1,0 +1,25 @@
+neuralnetwork.sty
+------------------
+
+This file is the upstream "Neural Network" LaTeX package by Mark K Cowan
+(mark@battlesnake.co.uk), obtained from:
+
+    https://github.com/battlesnake/neural
+
+The CTAN package name is "neuralnetwork":
+    https://www.ctan.org/pkg/neuralnetwork
+
+The upstream source states:
+
+    Distributed under the terms of the GNU General Public License
+    version 2 (GPL2).
+
+Copyright (C) 2013 Mark Kuckian Cowan.
+
+The original upstream README is included as UPSTREAM-README.txt in this
+directory. The .sty file is bundled unmodified so that AI LaTeX Studio can
+compile neuralnetwork diagrams without requiring a system-wide install of
+the package.
+
+The rest of AI LaTeX Studio (src/, public/, setup.sh, start.sh, skill.md,
+README.md) is distributed under the MIT License.

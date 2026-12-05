@@ -1,0 +1,277 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createConversation, deleteConversation, getConversation, getHealth, getSettings,
+  listConversations, patchConversation, putSettings, streamChat,
+} from './api.js';
+import { MessageRow } from './components/Message.jsx';
+import { OreButton, OreDivider, OreSpinner, OreSwitch, OreTag } from './components/Ore.jsx';
+import { SettingsDrawer, SkillModal } from './components/SettingsDrawer.jsx';
+
+const EXAMPLES = [
+  { label: '推导 softmax 梯度', prompt: '用 $$ 推导 softmax 的梯度，并解释每一步' },
+  { label: 'TikZ 注意力流程图', prompt: '用 ```LaTeX 画一个 TikZ 流程图：输入 → 注意力 → 输出，带箭头和标注' },
+  { label: '画一个神经网络', prompt: '用 ```LaTeX 和 neuralnetwork 宏包画一个 3-4-2 的全连接网络，给每层加标题' },
+];
+
+let toastTimer = null;
+
+export default function App() {
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark');
+  const [health, setHealth] = useState(null);
+  const [settings, setSettings] = useState({ model: '', stream: true, hasApiKey: false });
+  const [conversations, setConversations] = useState([]);
+  const [currentId, setCurrentId] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [draft, setDraft] = useState('');
+  const [streaming, setStreaming] = useState(false);
+  const [hint, setHint] = useState('');
+  const [toastText, setToastText] = useState('');
+  const [showSettings, setShowSettings] = useState(false);
+  const [showSkill, setShowSkill] = useState(false);
+  const abortRef = useRef(null);
+  const endRef = useRef(null);
+  const booted = useRef(false);
+
+  const toast = useCallback((msg) => {
+    setToastText(msg);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => setToastText(''), 2600);
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem('ailatex-theme', next);
+    setTheme(next);
+  }, []);
+
+  const loadHealth = useCallback(async () => {
+    try {
+      const h = await getHealth();
+      setHealth(h);
+      if (!h.ai.configured) setHint('尚未配置 API Key，请在「设置」中填写后再发送。');
+    } catch (e) {
+      toast(e.message || '服务未连接');
+    }
+  }, [toast]);
+
+  const loadConversations = useCallback(async () => {
+    const list = await listConversations();
+    setConversations(list);
+    return list;
+  }, []);
+
+  const openConversation = useCallback(async (id) => {
+    const conv = await getConversation(id);
+    setCurrentId(id);
+    setMessages(conv.messages || []);
+  }, []);
+
+  useEffect(() => {
+    if (booted.current) return; // 防止 StrictMode 开发模式下重复建会话
+    booted.current = true;
+    (async () => {
+      await Promise.all([loadHealth(), getSettings().then(setSettings).catch(() => {})]);
+      let list = await loadConversations();
+      if (!list.length) {
+        await createConversation();
+        list = await loadConversations();
+      }
+      if (list[0]) await openConversation(list[0].id);
+    })().catch((e) => toast(e.message));
+  }, []); // 仅挂载时
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: streaming ? 'auto' : 'smooth', block: 'end' });
+  }, [messages, streaming]);
+
+  const newChat = async () => {
+    const c = await createConversation();
+    await loadConversations();
+    setCurrentId(c.id);
+    setMessages([]);
+    setHint('');
+  };
+
+  const removeChat = async (id, title) => {
+    if (!window.confirm(`删除「${title}」？此操作不可恢复。`)) return;
+    await deleteConversation(id);
+    const list = await loadConversations();
+    if (id === currentId) {
+      if (list[0]) await openConversation(list[0].id);
+      else { const c = await createConversation(); await loadConversations(); setCurrentId(c.id); setMessages([]); }
+    }
+  };
+
+  const renameChat = async (id, oldTitle) => {
+    const t = window.prompt('重命名会话', oldTitle);
+    if (!t) return;
+    await patchConversation(id, t);
+    await loadConversations();
+  };
+
+  const send = useCallback(async (raw) => {
+    if (streaming) return;
+    const content = (raw ?? draft).trim();
+    if (!content) return;
+    try {
+      let id = currentId;
+      if (!id) {
+        const c = await createConversation();
+        id = c.id;
+        setCurrentId(id);
+        await loadConversations();
+      }
+      setDraft('');
+      setHint('');
+      const now = new Date().toISOString();
+      const userMsg = { id: `tmp-u-${Date.now()}`, role: 'user', content, createdAt: now };
+      const aiMsg = { id: `tmp-a-${Date.now()}`, role: 'assistant', content: '', createdAt: now, streaming: true };
+      setMessages((prev) => [...prev, userMsg, aiMsg]);
+      setStreaming(true);
+
+      const useStream = Boolean(settings.stream);
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      await streamChat(id, content, useStream, (ev) => {
+        if (ev.type === 'start') {
+          setMessages((prev) => prev.map((m) => (m.id === userMsg.id ? { ...m, id: ev.user?.id || m.id } : m)));
+          void loadConversations();
+        } else if (ev.type === 'delta') {
+          setMessages((prev) => prev.map((m, i) =>
+            i === prev.length - 1 ? { ...m, content: m.content + ev.delta } : m));
+        } else if (ev.type === 'done') {
+          setMessages((prev) => prev.map((m, i) =>
+            i === prev.length - 1
+              ? { ...m, id: ev.message?.id || m.id, content: ev.message?.content || m.content, streaming: false }
+              : m));
+        } else if (ev.type === 'error') {
+          throw new Error(ev.error);
+        }
+      }, controller.signal);
+
+      await loadConversations();
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      setHint(e.message || String(e));
+      toast(e.message || '请求失败');
+      // 出错时把流式占位消息收敛成已完成状态，避免一直转圈
+      setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
+    } finally {
+      abortRef.current = null;
+      setStreaming(false);
+    }
+  }, [streaming, draft, currentId, settings.stream, loadConversations, toast]);
+
+  const onStreamToggle = async (v) => {
+    try {
+      const next = await putSettings({ STREAM: v });
+      setSettings(next);
+    } catch (e) { toast(e.message); }
+  };
+
+  const texBadge = health?.tex?.ready
+    ? { text: `✓ TeX ${health.tex.tex}`, variant: 'informative' }
+    : { text: '⚠ TeX 未安装', variant: 'warning' };
+  const texTitle = health?.tex?.hint || '检测中…';
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark">∑</div>
+          <div>
+            <h1>AI LaTeX Studio <span className="brand-suffix">/ Ore UI</span></h1>
+            <p>React · Showdown · KaTeX · TikZ / neuralnetwork → SVG</p>
+          </div>
+        </div>
+        <div className="topbar-actions">
+          <OreTag variant={texBadge.variant} outlined className="tex-badge">
+            <span title={texTitle}>{texBadge.text}</span>
+          </OreTag>
+          <OreButton color="secondary" onClick={() => setShowSkill(true)} title="查看 AI 写作规范">skill.md</OreButton>
+          <OreButton color="secondary" onClick={() => setShowSettings(true)}>⚙ 设置</OreButton>
+          <OreButton color="secondary" onClick={toggleTheme} ariaLabel="切换白日/黑夜">
+            {theme === 'dark' ? '☀ 白日' : '☾ 黑夜'}
+          </OreButton>
+        </div>
+      </header>
+
+      <div className="body">
+        <aside className="sidebar">
+          <OreButton variant="hero" onClick={newChat}>＋ 新建对话</OreButton>
+          <div className="sidebar-label">会话 <span className="muted">{conversations.length}</span></div>
+          <div className="conv-list">
+            {conversations.map((c) => (
+              <div key={c.id} className={`conv-item ${c.id === currentId ? 'active' : ''}`}
+                   onClick={() => openConversation(c.id)}>
+                <span className="conv-title">{c.title}</span>
+                <button className="conv-menu" title="重命名" onClick={(e) => { e.stopPropagation(); renameChat(c.id, c.title); }}>✎</button>
+                <button className="conv-menu" title="删除" onClick={(e) => { e.stopPropagation(); removeChat(c.id, c.title); }}>✕</button>
+              </div>
+            ))}
+          </div>
+          <OreDivider />
+          <div className="sidebar-foot">
+            <div>React + Showdown + oreui-web</div>
+            <div>会话 <code>data/db.json</code> · 图形缓存 <code>cache/</code></div>
+          </div>
+        </aside>
+
+        <main className="chat">
+          <div className="messages">
+            {messages.length === 0 ? (
+              <div className="welcome">
+                <div className="welcome-icon">∑</div>
+                <div className="panel-kicker">AI LATEX STUDIO</div>
+                <h2>让公式和图自己画出来</h2>
+                <p>直接提问。AI 回复里的 <code>$$...$$</code> 会变成公式，语言标签为 <code>LaTeX</code> 的围栏块会被编译成矢量图；其余 Markdown 由 Showdown 渲染。</p>
+                <div className="welcome-examples">
+                  {EXAMPLES.map((x) => (
+                    <OreButton key={x.label} color="secondary" onClick={() => send(x.prompt)}>{x.label}</OreButton>
+                  ))}
+                </div>
+                <div className="welcome-note">主题：{theme === 'dark' ? '黑夜' : '白日'} · 右上角一键切换</div>
+              </div>
+            ) : (
+              messages.map((m) => (
+                <MessageRow key={m.id} message={m} model={settings.model} streaming={Boolean(m.streaming)} toast={toast} />
+              ))
+            )}
+            <div ref={endRef} />
+          </div>
+
+          <div className="composer">
+            <div className="composer-hint">{hint}</div>
+            <textarea
+              className="composer-input"
+              rows={3}
+              value={draft}
+              disabled={streaming}
+              placeholder="输入消息…  Enter 发送，Shift+Enter 换行"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+            />
+            <div className="composer-bar">
+              <div className="switch-wrap">
+                <OreSwitch checked={Boolean(settings.stream)} onChange={onStreamToggle} disabled={streaming} />
+                <span>流式输出</span>
+              </div>
+              <span className="composer-tip">公式与图形在回复结束后自动排版</span>
+              <OreButton variant="hero" onClick={() => send()} disabled={streaming} loading={streaming}>
+                {streaming ? '生成中' : '发送 ↵'}
+              </OreButton>
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <SettingsDrawer open={showSettings} onClose={() => setShowSettings(false)}
+                      onSaved={(s) => { setSettings(s); loadHealth(); }} toast={toast} />
+      <SkillModal open={showSkill} onClose={() => setShowSkill(false)} toast={toast} />
+      <div className={`toast ${toastText ? '' : 'hidden'}`}>{toastText}</div>
+      {!health && <div className="boot"><OreSpinner /> 正在连接服务…</div>}
+    </div>
+  );
+}

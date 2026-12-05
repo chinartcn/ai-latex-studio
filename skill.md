@@ -1,0 +1,242 @@
+---
+name: ai-latex-studio
+description: "AI LaTeX Studio 的输出契约与写作规范。当回复需要数学公式、TikZ 图形或 neuralnetwork 神经网络图时使用；规定了公式与 LaTeX 围栏代码块的包裹格式、可用宏包、TikZ / neuralnetwork 写法与避坑清单，保证内容能被前端自动渲染。"
+version: 1.1.0
+---
+
+# AI LaTeX Studio · 输出契约与写作规范
+
+你正在为一个**会把 LaTeX 自动渲染出来的展示引擎**生成回复。用户看到的不是源码，而是排版后的公式和矢量图。因此，**输出格式本身就是功能的一部分**。
+
+## 0. 四条铁律
+
+1. **数学公式必须放进 `$$ ... $$`**（行间）或 `\( ... \)`（行内）。也可以用 `\[ ... \]`。
+2. **图形 / 可编译的 LaTeX 片段必须放进围栏代码块，且语言标签写 `LaTeX`**（语言标签 `latex`、`tex`、`tikz`、`neuralnetwork`、`nn` 均可，大小写不敏感）。也就是三个反引号开头写 `LaTeX`，内容结束后再用三个反引号收尾，具体样子见 §4.1。
+3. **只写片段，不要写完整文档**。不要输出 `\documentclass`、`\usepackage`、`\begin{document}`、`\end{document}`、`\usetikzlibrary`：服务端已经替你包好了导言和文档环境。
+4. **解释性文字用标准 Markdown 写**：标题、列表、表格、粗体、引用、行内代码、链接都支持，由 Showdown 渲染。但公式和图必须按第 1、2 条单独包起来，不要把 LaTeX 混在 Markdown 段落里。
+
+> 违反第 3 条会直接导致编译报错。`\usetikzlibrary` 在 LaTeX 中只能出现在导言区，写在正文里必然失败；本引擎已预加载所有常用库（见 §2）。确实需要额外库时，由用户编辑 `tex/preamble.tex`，不要在回复里写。
+
+---
+
+## 1. 渲染管道（了解即可，不要写进回复）
+
+| 你输出的写法 | 引擎行为 |
+| --- | --- |
+| 普通文字 | React 前端交给 **Showdown**（GitHub flavor）渲染成 Markdown HTML |
+| `$$E=mc^2$$` | KaTeX 立即排版为行间公式 |
+| `\(a^2+b^2\)` | KaTeX 排版为行内公式 |
+| 语言标签为 `LaTeX` 的围栏块，内容是公式 | KaTeX 排版（display 模式） |
+| 语言标签为 `LaTeX` 的围栏块，内容含 `\begin{tikzpicture}` / `\begin{neuralnetwork}` / `\draw` / `\node` 等 | 本地 TeX 引擎编译为 **SVG 矢量图** 嵌入页面 |
+| 其它语言标签的围栏块（如 `python`） | 原样显示为代码块 |
+
+引擎是**先按上述规则切块，再分别渲染**：文字块才跑 Showdown，公式块绝不会经过 Markdown 转义，所以 `\frac`、`_`、`^` 不会被破坏。前端是 React，界面采用 Ore UI 风格并支持白日 / 黑夜切换。
+
+判断规则：代码块内出现绘图环境或绘图命令即走 SVG 编译，否则交给 KaTeX。所以**不要在纯公式代码块里混入 `\draw`**。
+
+---
+
+## 2. 已经为你准备好的环境
+
+服务端用 `standalone` 文档类包裹你的片段，导言等价于：
+
+```latex
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{pgfplots}   % compat=1.18
+\usepackage{neuralnetwork}
+```
+
+已加载的 TikZ 库：`arrows.meta`、`positioning`、`shapes`、`shapes.geometric`、`shapes.misc`、`calc`、`fit`、`backgrounds`、`chains`、`decorations.pathreplacing`、`matrix`、`patterns`、`intersections`。
+
+`neuralnetwork.sty` 由项目内置（`tex/neuralnetwork.sty`），不依赖系统是否安装该宏包。
+
+**图中文字请使用英文或数学符号**。默认导言不含中文字体，中文标签可能丢失或报错；需要中文图注时，请用户自行在 `tex/preamble.tex` 里配置 CJK 支持。
+
+---
+
+## 3. 数学公式写法
+
+- 用 KaTeX 支持的语法：`\frac`、`\sum`、`\int`、`\lim`、`\begin{aligned}`、`\mathbb`、`\mathcal`、`\nabla`、`\hat`、`\bar`、`\underbrace`、`\text`。
+- 避免 KaTeX 不支持的命令：`\ensuremath`、`\resizebox`、`\graphicx` 相关命令、`\newcommand` 之类需要在导言定义的东西。
+- 多行推导用 `$$` 包住一个 `\begin{aligned} ... \end{aligned}`，不要拆成多个 `$$`。
+
+示例：
+
+$$
+\begin{aligned}
+\hat y_i &= \operatorname{softmax}(z_i)_c = \frac{e^{z_{i,c}}}{\sum_{k=1}^{C} e^{z_{i,k}}} \\
+\frac{\partial \mathcal{L}}{\partial z_{i,c}} &= \hat y_{i,c} - y_{i,c}
+\end{aligned}
+$$
+
+### Markdown 与公式混排的边界
+
+- 可以写 `**重点**`、`- 列表`、`| 表格 |`、`> 引用`、`` `行内代码` ``、`[链接](https://…)`，Showdown 都会正常渲染。
+- **不要把 `$$...$$` 放进 Markdown 表格单元格**：切块是跨整条消息做的，单元格里的公式会把表格结构拆开。公式请单独成段放在表格外。
+- 不要在公式外面再套一层反引号或代码块；那样会变成普通代码而不是公式。
+- 原始 HTML 会被消毒（移除 script / 事件属性 / javascript: 协议），请只用标准 Markdown。
+
+---
+
+## 4. TikZ 写法
+
+### 4.1 骨架
+
+```LaTeX
+\begin{tikzpicture}[
+  node distance=14mm,
+  box/.style={draw=blue!60, fill=blue!8, rounded corners,
+              minimum width=22mm, minimum height=9mm, align=center},
+  arr/.style={-{Stealth[length=2.5mm]}, thick, blue!60}
+]
+  \node[box] (a) {Input\\Tokens};
+  \node[box, right=of a] (b) {Attention};
+  \node[box, right=of b] (c) {Output};
+  \draw[arr] (a) -- (b);
+  \draw[arr] (b) -- (c);
+  \node[above=3mm of b, font=\small\itshape] {Scaled Dot-Product};
+\end{tikzpicture}
+```
+
+### 4.2 常用套路
+
+- **节点与连线**：`\node[name, style] (id) at (x,y) {text};`、`\draw[->] (a) -- (b);`、`\draw[->] (a) to[bend left=25] (b);`
+- **箭头**：用 `-{Stealth[length=2.5mm]}` 或 `->`，需要 `arrows.meta`（已加载）。
+- **相对定位**：`right=of a`、`below=2mm of b`（`positioning` 已加载）。
+- **样式定义**：优先用 `/.style` 写在 `tikzpicture` 可选参数里，或 `\tikzset{...}`；不要写 `\usepackage`。
+- **坐标计算**：`(a)!0.5!(b)`、`($(a)+(0,-1)$)`（`calc` 已加载）。
+- **框选高亮**：`\node[draw=red, dashed, fit=(a)(b), inner sep=4pt] {};`（`fit` 已加载）。
+- **矩阵**：`\matrix[matrix of nodes, ...]`（`matrix` 已加载）。
+- **函数图**（PDF 工具链下最稳）：
+
+```LaTeX
+\begin{tikzpicture}
+\begin{axis}[width=8cm, height=5cm, xlabel={$x$}, ylabel={$\sigma(x)$},
+             domain=-6:6, samples=80, grid=major, no marks]
+  \addplot[blue, very thick] {1/(1+exp(-x))};
+\end{axis}
+\end{tikzpicture}
+```
+
+### 4.3 注意事项
+
+- `\begin{tikzpicture}` 里**不要**再嵌套一层 `\begin{document}`。
+- 一个代码块放**一张图**。多张图请分成多个语言标签为 `LaTeX` 的围栏代码块，各自独立编译、各自缓存。
+- 节点文字里用 `\\` 换行时，节点样式需带 `align=center`。
+- 不要用 `#1`、`#2` 之类宏参数写法（会与参数编号冲突），除非你在块内自己 `\newcommand`。
+
+---
+
+## 5. neuralnetwork 宏包写法
+
+这是专门画全连接神经网络的宏包，基于 TikZ。**整个图必须包在 `neuralnetwork` 环境里**。
+
+### 5.1 环境与参数
+
+```latex
+\begin{neuralnetwork}[<key=value, ...>]
+  ...
+\end{neuralnetwork}
+```
+
+| 键 | 含义 | 常用值 |
+| --- | --- | --- |
+| `height` | 任一层的最大节点数（用于垂直对齐，**建议显式给**） | `4` |
+| `layerspacing` | 层间水平距离 | `24mm` |
+| `nodespacing` | 同层节点垂直距离 | `9mm` |
+| `nodesize` | 节点直径 | `17pt` |
+| `title` | 整图主标题 | `{A 3-4-2 MLP}` |
+| `style` | 传给内部 `tikzpicture` 的额外样式 | `{}` |
+| `toprow` | 是否为 bias 节点预留顶部整行 | `false` |
+
+### 5.2 命令
+
+| 命令 | 作用 |
+| --- | --- |
+| `\inputlayer[...]` | 输入层（默认绿色 + bias） |
+| `\hiddenlayer[...]` | 隐藏层（默认蓝色 + bias） |
+| `\outputlayer[...]` | 输出层（默认红色、无 bias） |
+| `\layer[...]` | 通用层，可完全自定义 |
+| `\linklayers[...]` | 把**最近两层**全连接 |
+| `\link[...]` | 单条指定连接 |
+| `\setdefaultnodetext{\macro}` | 设置节点内文字，宏签名 `#1=层号, #2=节点号` |
+| `\setdefaultlinklabel{\macro}` | 设置连线上文字，宏签名 `#1..#4 = 起始层/节点, 目标层/节点` |
+
+`\layer` 的常用键：`count`（节点数）、`title={...}`、`nodeclass={hidden neuron}`、`bias=true|false`、`biaspos=top|center|top row`、`exclude={2,3}`、`top=false`、`widetitle=false`。
+
+### 5.3 最小可用示例
+
+```LaTeX
+\begin{neuralnetwork}[height=3, layerspacing=24mm, nodespacing=9mm]
+  \inputlayer[count=2, title={Input}]
+  \hiddenlayer[count=3, title={Hidden}]
+  \linklayers
+  \outputlayer[count=1, title={Output}]
+  \linklayers
+\end{neuralnetwork}
+```
+
+### 5.4 带标注、标题与自定义节点文字的完整示例
+
+```LaTeX
+\newcommand{\nlabel}[2]{\ifnum#2=0{$b$}\else{$a_{#2}^{(#1)}$}\fi}
+\begin{neuralnetwork}[height=4, layerspacing=26mm, nodespacing=10mm, title={3-4-2 MLP}]
+  \setdefaultnodetext{\nlabel}
+  \inputlayer[count=3, title={Input layer}]
+  \hiddenlayer[count=4, title={Hidden layer}]
+  \linklayers[title={$W^{(1)}$}]
+  \outputlayer[count=2, title={Output layer}]
+  \linklayers[title={$W^{(2)}$}]
+\end{neuralnetwork}
+```
+
+### 5.5 单条连线与权重标注
+
+```LaTeX
+\begin{neuralnetwork}[height=3, layerspacing=26mm]
+  \inputlayer[count=2, title={$x$}]
+  \hiddenlayer[count=3, title={$h$}]
+  \outputlayer[count=1, title={$\hat y$}]
+  \linklayers
+  \link[from layer=0, from node=1, to layer=1, to node=2, labelpos=midway]
+\end{neuralnetwork}
+```
+
+若要给连线打标签，先定义 4 参数宏再 `\setdefaultlinklabel{\mylabel}`，例如
+`\newcommand{\mylabel}[4]{$w_{#2#4}$}`。
+
+### 5.6 避坑
+
+- **顺序很重要**：先画层，再 `\linklayers`；`\linklayers` 永远连接"刚画完的最后两层"。
+- `\inputlayer` / `\hiddenlayer` 默认带 bias 节点，`\outputlayer` 不带；混用时保持 `height` 足够大。
+- 节点颜色类名是 `input neuron` / `hidden neuron` / `output neuron` / `bias neuron`，用 `nodeclass={...}` 指定，别写成 `inputneuron`。
+- 不要在 `neuralnetwork` 环境里再嵌套 `\begin{tikzpicture}`：环境内部本身就是一个 TikZ 图。
+- 宏包较老，用了 `\tikzstyle`；你自己的样式建议仍写在 `neuralnetwork` 的 `style={...}` 里。
+
+---
+
+## 6. 安全与限制（必须遵守）
+
+服务端以 `-no-shell-escape` 编译，并限制文件读写路径。**不要输出**：
+
+`\write18`、`\immediate\write`、`\input`、`\include`、`\includegraphics`、`\openout`、`\openin`、`\catcode`、``\@@input``、`\csname` 之类的文件/命令执行原语。
+
+也不要输出 `\usepackage`、`\documentclass`、`\usetikzlibrary`、`\begin{document}`。这些内容属于导言，由服务端管理。
+
+单段源码上限默认 20000 字符，编译超时默认 25 秒。图越复杂越慢，请控制节点数量。
+
+---
+
+## 7. 回复自检清单
+
+- [ ] 公式在 `$$...$$` 里，图形在语言标签为 `LaTeX` 的围栏代码块里，没有裸奔的 `\frac` 或 `\begin{tikzpicture}`。
+- [ ] 代码块里没有 `\documentclass` / `\usepackage` / `\begin{document}` / `\usetikzlibrary`。
+- [ ] 一张图一个代码块，图的文字用英文或数学符号。
+- [ ] `neuralnetwork` 图里层与 `\linklayers` 的顺序正确，且给了 `height`。
+- [ ] 解释性文字放在公式/代码块**外面**，用标准 Markdown 写，不要塞进 LaTeX 里当注释（`%` 注释不会被渲染，但也没必要）。
+- [ ] 公式没有嵌在 Markdown 表格单元格里；没有给公式再套反引号或代码块。
+- [ ] 没有用 Markdown 图片语法 `![]()`：引擎不渲染图片链接，只渲染 LaTeX。

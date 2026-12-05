@@ -1,0 +1,328 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { PATHS, getSettings } from './config.js';
+
+const require = createRequire(import.meta.url);
+
+/* ------------------------------------------------------------------ */
+/* 1. 消息块解析：围栏代码块 / 行内代码 / $$...$$ / \[...\] / \(...\)
+   行内代码优先级高于公式，避免解释文字里的 `$$` 被误当成公式起始。 */
+/* ------------------------------------------------------------------ */
+
+const BLOCK_RE = /```([ \t]*)([a-zA-Z0-9_+-]*)[ \t]*\r?\n([\s\S]*?)```|(`+)([^\n]*?)\4|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)/g;
+const LATEX_LANGS = new Set(['latex', 'tex', 'tikz', 'neuralnetwork', 'nn']);
+
+export function parseBlocks(content) {
+  const text = String(content ?? '');
+  const blocks = [];
+  let last = 0;
+  BLOCK_RE.lastIndex = 0;
+  let m;
+  while ((m = BLOCK_RE.exec(text)) !== null) {
+    // 行内代码只做「保护」：不切块、不推进 last，让它连同前后文字一起交给 Showdown
+    if (m[5] !== undefined) continue;
+    if (m.index > last) blocks.push({ type: 'text', text: text.slice(last, m.index) });
+    if (m[3] !== undefined) {
+      const lang = (m[2] || '').toLowerCase();
+      if (LATEX_LANGS.has(lang)) {
+        blocks.push({ type: 'latex', tex: m[3].trim(), lang });
+      } else {
+        blocks.push({ type: 'code', code: m[3].replace(/\n$/, ''), lang: m[2] || '' });
+      }
+    } else {
+      const display = m[6] !== undefined || m[7] !== undefined;
+      const tex = (m[6] ?? m[7] ?? m[8] ?? '').trim();
+      blocks.push({ type: 'math', tex, display });
+    }
+    last = BLOCK_RE.lastIndex;
+  }
+  if (last < text.length) blocks.push({ type: 'text', text: text.slice(last) });
+  return blocks;
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. TeX 工具链探测                                                    */
+/* ------------------------------------------------------------------ */
+
+function which(cmd) {
+  const dirs = (process.env.PATH || '').split(path.delimiter);
+  for (const d of dirs) {
+    const p = path.join(d, cmd);
+    try {
+      fs.accessSync(p, fs.constants.X_OK);
+      return p;
+    } catch { /* next */ }
+  }
+  return null;
+}
+
+// node-tectonic 是 npm 内置的 TeX 引擎（原生二进制随 optionalDependencies 安装），
+// 不依赖系统 TeX Live；首次编译按需下载宏包并缓存。
+let tectonicModule;
+function getTectonic() {
+  if (tectonicModule !== undefined) return tectonicModule;
+  tectonicModule = null;
+  try {
+    const mod = require('node-tectonic');
+    if (mod.binaryPath() && fs.existsSync(mod.binaryPath())) tectonicModule = mod;
+  } catch { /* 未安装或当前平台无二进制 */ }
+  return tectonicModule;
+}
+
+let toolchain = null;
+
+export function detectToolchain(force = false) {
+  if (toolchain && !force) return toolchain;
+  if (force) tectonicModule = undefined;
+  const tectonic = getTectonic();
+  if (which('latex') && which('dvisvgm')) {
+    toolchain = { mode: 'dvi', tex: 'latex', conv: 'dvisvgm', ready: true };
+  } else if (which('pdflatex') && which('pdftocairo')) {
+    toolchain = { mode: 'pdf', tex: 'pdflatex', conv: 'pdftocairo', ready: true };
+  } else if (which('pdflatex') && which('pdf2svg')) {
+    toolchain = { mode: 'pdf', tex: 'pdflatex', conv: 'pdf2svg', ready: true };
+  } else if (tectonic && which('pdftocairo')) {
+    toolchain = { mode: 'pdf', tex: 'tectonic', conv: 'pdftocairo', ready: true, engine: 'node-tectonic', version: tectonic.tectonicVersion };
+  } else if (tectonic && which('pdf2svg')) {
+    toolchain = { mode: 'pdf', tex: 'tectonic', conv: 'pdf2svg', ready: true, engine: 'node-tectonic', version: tectonic.tectonicVersion };
+  } else {
+    toolchain = { mode: null, tex: null, conv: null, ready: false };
+  }
+  return toolchain;
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. 片段 -> SVG 编译                                                  */
+/* ------------------------------------------------------------------ */
+
+const DRAW_RE = /\\begin\s*\{(?:tikzpicture|neuralnetwork|axis|semilogxaxis|loglogaxis|circuitikz|forest|graph|tikzcd|pgfplots)\}|\\documentclass|\\inputlayer|\\hiddenlayer|\\outputlayer|\\linklayers|\\usetikzlibrary|\\(?:draw|node|path|fill|filldraw|tikz)\b/;
+
+export function needsTeX(src) {
+  return DRAW_RE.test(src);
+}
+
+function loadPreamble() {
+  try { return fs.readFileSync(PATHS.preamble, 'utf8'); } catch { return ''; }
+}
+
+function buildDocument(src, mode) {
+  const cls = mode === 'dvi'
+    ? '\\documentclass[dvisvgm,preview,border=6pt]{standalone}'
+    : '\\documentclass[preview,border=6pt]{standalone}';
+  return `${cls}
+\\usepackage[utf8]{inputenc}
+\\usepackage[T1]{fontenc}
+\\usepackage{amsmath,amssymb,mathtools}
+\\usepackage{xcolor}
+\\usepackage{tikz}
+\\usetikzlibrary{arrows.meta,positioning,shapes,shapes.geometric,shapes.misc,calc,fit,backgrounds,chains,decorations.pathreplacing,matrix,patterns,intersections}
+\\usepackage{pgfplots}
+\\pgfplotsset{compat=1.18}
+\\usepackage{neuralnetwork}
+\\pagestyle{empty}
+${loadPreamble()}
+\\begin{document}
+${src}
+\\end{document}
+`;
+}
+
+function sanitizeSvg(svg) {
+  return svg
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
+    .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '');
+}
+
+function run(cmd, args, opts = {}) {
+  const settings = getSettings();
+  return new Promise((resolve) => {
+    let log = '';
+    let p;
+    try {
+      p = spawn(cmd, args, {
+        cwd: opts.cwd,
+        env: {
+          ...process.env,
+          TEXINPUTS: `${PATHS.tex}:`,
+          TEXMFOUTPUT: opts.cwd,
+          openin_any: 'p',
+          openout_any: 'p',
+          SOURCE_DATE_EPOCH: '0',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (e) {
+      resolve({ ok: false, log: String(e?.message || e) });
+      return;
+    }
+    const timer = setTimeout(() => {
+      try { p.kill('SIGKILL'); } catch { /* ignore */ }
+      resolve({ ok: false, log: `${log}\n[超时] 编译超过 ${settings.TEX_TIMEOUT_MS}ms，已终止` });
+    }, settings.TEX_TIMEOUT_MS);
+    const push = (b) => { log += b.toString('utf8'); if (log.length > 16000) log = log.slice(-16000); };
+    p.stdout.on('data', push);
+    p.stderr.on('data', push);
+    p.on('error', (e) => {
+      clearTimeout(timer);
+      resolve({ ok: false, log: `${log}\n${e.message}` });
+    });
+    p.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ ok: code === 0, log });
+    });
+  });
+}
+
+// Tectonic 读取当前目录中的本地宏包（项目内置的 neuralnetwork.sty 等）
+function copyLocalTexInputs(dest) {
+  try {
+    for (const name of fs.readdirSync(PATHS.tex)) {
+      if (!name.endsWith('.sty')) continue;
+      try { fs.copyFileSync(path.join(PATHS.tex, name), path.join(dest, name)); } catch { /* ignore */ }
+    }
+  } catch { /* tex/ 不存在时忽略 */ }
+}
+
+async function compileWithTectonic(cwd) {
+  const tectonic = getTectonic();
+  const settings = getSettings();
+  if (!tectonic) return { ok: false, log: 'node-tectonic 不可用' };
+  // npm 包内置 Tectonic 原生二进制，无需系统 TeX；未下载过的宏包会按需下载并缓存。
+  const r = await tectonic.compile({
+    texFile: path.join(cwd, 'main.tex'),
+    outputDir: cwd,
+    untrusted: settings.TEX_DISABLE_SHELL_ESCAPE,
+    timeout: settings.TEX_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
+    env: { ...process.env, XDG_CACHE_HOME: path.join(PATHS.cache, 'tex') },
+  });
+  let log = `${r.stdout || ''}${r.stderr || ''}`.trim();
+  if (r.failure) log += `\n[${r.failure.code}] ${r.failure.message}`;
+  if (log.length > 16000) log = log.slice(-16000);
+  return { ok: r.success, log };
+}
+
+// 简单并发闸门：同时最多 2 个编译任务，避免大量图把机器打满
+let running = 0;
+const waiters = [];
+async function acquire() {
+  if (running < 2) { running += 1; return; }
+  await new Promise((r) => waiters.push(r));
+  running += 1;
+}
+function release() {
+  running -= 1;
+  const next = waiters.shift();
+  if (next) next();
+}
+
+function cacheFile(key) { return path.join(PATHS.cache, `${key}.json`); }
+
+function readCache(key) {
+  try { return JSON.parse(fs.readFileSync(cacheFile(key), 'utf8')); } catch { return null; }
+}
+function writeCache(key, value) {
+  try {
+    fs.mkdirSync(PATHS.cache, { recursive: true });
+    const f = cacheFile(key);
+    fs.writeFileSync(`${f}.tmp`, JSON.stringify(value), 'utf8');
+    fs.renameSync(`${f}.tmp`, f);
+  } catch { /* 缓存失败不影响主流程 */ }
+}
+
+/**
+ * 把一段 LaTeX 片段编译为 SVG。
+ * 返回 { kind:'svg', svg } | { kind:'unavailable', tex, reason } | { kind:'error', tex, error, log }
+ */
+export async function renderLatex(src, { force = false } = {}) {
+  const settings = getSettings();
+  src = String(src ?? '').trim();
+  if (!src) return { kind: 'text', tex: '' };
+  if (src.length > settings.TEX_MAX_SOURCE) {
+    return { kind: 'error', tex: src, error: `源码过长（${src.length} > ${settings.TEX_MAX_SOURCE} 字符）` };
+  }
+
+  const tc = detectToolchain();
+  const key = crypto.createHash('sha256')
+    .update(`${tc.mode}|${tc.tex}|${tc.conv}|${loadPreamble()}|${src}`)
+    .digest('hex');
+  if (!force) {
+    const hit = readCache(key);
+    if (hit) return hit;
+  }
+
+  if (!tc.ready) {
+    const result = {
+      kind: 'unavailable', tex: src,
+      reason: '未检测到可用 TeX 引擎（node-tectonic 或系统 latex/pdflatex）。重新执行 npm install 安装内置 Tectonic 后即可渲染 TikZ / neuralnetwork 图形；纯公式仍由 KaTeX 正常渲染。',
+    };
+    writeCache(key, result);
+    return result;
+  }
+
+  await acquire();
+  let result;
+  try {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ailatex-'));
+    try {
+      const isFullDoc = /\\documentclass/.test(src);
+      const texSource = isFullDoc ? src : buildDocument(src, tc.mode);
+      fs.writeFileSync(path.join(tmp, 'main.tex'), texSource, 'utf8');
+
+      let c1;
+      if (tc.tex === 'tectonic') {
+        copyLocalTexInputs(tmp);
+        c1 = await compileWithTectonic(tmp);
+      } else {
+        const shellArgs = settings.TEX_DISABLE_SHELL_ESCAPE ? ['-no-shell-escape'] : [];
+        const common = [...shellArgs, '-interaction=nonstopmode', '-halt-on-error', `-output-directory=${tmp}`, 'main.tex'];
+        c1 = await run(tc.tex, common, { cwd: tmp });
+      }
+      if (!c1.ok) {
+        result = { kind: 'error', tex: src, error: 'LaTeX 编译失败', log: c1.log.slice(-6000) };
+      } else {
+        let c2;
+        if (tc.mode === 'dvi') {
+          c2 = await run('dvisvgm', ['--exact', '--zoom=-1', '--font-format=woff', '-o', 'out.svg', 'main.dvi'], { cwd: tmp });
+        } else if (tc.conv === 'pdf2svg') {
+          c2 = await run('pdf2svg', ['main.pdf', 'out.svg'], { cwd: tmp });
+        } else {
+          c2 = await run('pdftocairo', ['-svg', 'main.pdf', 'out.svg'], { cwd: tmp });
+        }
+        const svgPath = path.join(tmp, 'out.svg');
+        if (!c2.ok || !fs.existsSync(svgPath)) {
+          result = { kind: 'error', tex: src, error: 'SVG 转换失败', log: c2.log.slice(-6000) };
+        } else {
+          const raw = fs.readFileSync(svgPath, 'utf8');
+          result = { kind: 'svg', svg: sanitizeSvg(raw), tex: src };
+        }
+      }
+    } finally {
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  } finally {
+    release();
+  }
+  writeCache(key, result);
+  return result;
+}
+
+/** 渲染整条消息，返回可直接套 DOM 的块数组 */
+export async function renderMessage(content, opts = {}) {
+  const blocks = parseBlocks(content);
+  return Promise.all(blocks.map(async (b) => {
+    if (b.type !== 'latex') return b;
+    if (needsTeX(b.tex)) {
+      const r = await renderLatex(b.tex, opts);
+      return { ...b, render: r };
+    }
+    // 纯公式 / 普通 LaTeX 文本交给 KaTeX（display 模式）
+    return { ...b, render: { kind: 'katex', tex: b.tex, display: true } };
+  }));
+}
