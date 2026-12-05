@@ -63,6 +63,19 @@ info "安装 npm 依赖（React / Vite / Showdown / KaTeX / oreui-web / express�
 npm install --no-audit --no-fund
 ok "npm 依赖就绪"
 
+# node-tectonic 的引擎二进制在平台包 node-tectonic-<os>-<arch> 里，
+# 它是 optionalDependency，可能被 --omit=optional 或镜像缺失静默跳过。
+if node -e "require.resolve('node-tectonic')" >/dev/null 2>&1; then
+  if ! node -e "try{const t=require('node-tectonic');process.exit(t.binaryPath()&&require('fs').existsSync(t.binaryPath())?0:1)}catch(e){process.exit(1)}" >/dev/null 2>&1; then
+    PLATFORM_PKG="$(node -e "try{process.stdout.write(require('node-tectonic').platformPackageName()||'')}catch(e){}" 2>/dev/null)"
+    if [ -n "$PLATFORM_PKG" ]; then
+      info "补齐 Tectonic 平台二进制：$PLATFORM_PKG …"
+      npm install --no-save "$PLATFORM_PKG" --no-audit --no-fund \
+        || warn "平台包 $PLATFORM_PKG 安装失败，TikZ / neuralnetwork 图形将无法编译"
+    fi
+  fi
+fi
+
 # ---------- 3. 构建前端（Vite → dist/）----------
 info "构建前端 React 单页（含 KaTeX 字体与 oreui-web 样式）…"
 npm run build

@@ -225,7 +225,15 @@ LaTeX 是图灵完备的，服务端编译**本质上是在本机执行用户提
 运行 `./setup.sh` 或手动 `npm install && npm run build`，然后重启 `./start.sh`。开发模式用 `npm run dev`（需同时运行 `npm start`）。
 
 **Q：图形块显示「未检测到可用 TeX 引擎」？**
-先确认 `npm install` 成功且 `node_modules/node-tectonic-*/bin/tectonic` 存在，同时安装 PDF→SVG 转换工具：Ubuntu/Debian 用 `apt-get install poppler-utils`，macOS 用 `brew install poppler`。若仍失败，可安装系统 TeX Live（`texlive-latex-base/recommended/extra`、`texlive-pictures`、`dvisvgm`）作为回退。
+先确认 `node_modules/node-tectonic-*/bin/tectonic` 存在。`node-tectonic` 只是 JS 包装层，真正的引擎在平台包 `node-tectonic-<os>-<arch>` 里，它是 optionalDependency；`npm install --omit=optional`、npm 配置了 `omit=optional`，或镜像源缺少平台包时，npm 会**静默跳过且仍返回成功**。修复：
+
+```bash
+npm install --include=optional
+# 若仍缺失，按平台显式安装（下面是 Linux x64 示例）
+npm install --no-save node-tectonic-linux-x64
+```
+
+macOS Apple Silicon 用 `node-tectonic-darwin-arm64`，Windows x64 用 `node-tectonic-windows-x64`，也可用 `node -p "require('node-tectonic').platformPackageName()"` 自动获取。然后安装 PDF→SVG 转换工具：Ubuntu/Debian 用 `apt-get install poppler-utils`，macOS 用 `brew install poppler`。若仍失败，可安装系统 TeX Live（`texlive-latex-base/recommended/extra`、`texlive-pictures`、`dvisvgm`）作为回退。
 
 **Q：`neuralnetwork` 报 `File 'neuralnetwork.sty' not found`？**
 项目已内置 `tex/neuralnetwork.sty`：系统 TeX 走 `TEXINPUTS`，内置 Tectonic 会在编译前把 `tex/*.sty` 复制到临时目录。若仍报错，说明没走本项目的渲染接口或该文件被删除。

@@ -63,13 +63,22 @@ function which(cmd) {
 // node-tectonic 是 npm 内置的 TeX 引擎（原生二进制随 optionalDependencies 安装），
 // 不依赖系统 TeX Live；首次编译按需下载宏包并缓存。
 let tectonicModule;
+let tectonicError = '';
 function getTectonic() {
   if (tectonicModule !== undefined) return tectonicModule;
   tectonicModule = null;
+  tectonicError = '';
   try {
     const mod = require('node-tectonic');
-    if (mod.binaryPath() && fs.existsSync(mod.binaryPath())) tectonicModule = mod;
-  } catch { /* 未安装或当前平台无二进制 */ }
+    if (mod.binaryPath() && fs.existsSync(mod.binaryPath())) {
+      tectonicModule = mod;
+    } else {
+      tectonicError = 'node-tectonic 平台二进制文件不存在';
+    }
+  } catch (e) {
+    // 常见原因：平台包（node-tectonic-<os>-<arch>）作为 optionalDependency 被跳过
+    tectonicError = e?.message || String(e);
+  }
   return tectonicModule;
 }
 
@@ -77,7 +86,7 @@ let toolchain = null;
 
 export function detectToolchain(force = false) {
   if (toolchain && !force) return toolchain;
-  if (force) tectonicModule = undefined;
+  if (force) { tectonicModule = undefined; tectonicError = ''; }
   const tectonic = getTectonic();
   if (which('latex') && which('dvisvgm')) {
     toolchain = { mode: 'dvi', tex: 'latex', conv: 'dvisvgm', ready: true };
@@ -90,7 +99,7 @@ export function detectToolchain(force = false) {
   } else if (tectonic && which('pdf2svg')) {
     toolchain = { mode: 'pdf', tex: 'tectonic', conv: 'pdf2svg', ready: true, engine: 'node-tectonic', version: tectonic.tectonicVersion };
   } else {
-    toolchain = { mode: null, tex: null, conv: null, ready: false };
+    toolchain = { mode: null, tex: null, conv: null, ready: false, reason: tectonicError || null };
   }
   return toolchain;
 }
@@ -260,7 +269,9 @@ export async function renderLatex(src, { force = false } = {}) {
   if (!tc.ready) {
     const result = {
       kind: 'unavailable', tex: src,
-      reason: '未检测到可用 TeX 引擎（node-tectonic 或系统 latex/pdflatex）。重新执行 npm install 安装内置 Tectonic 后即可渲染 TikZ / neuralnetwork 图形；纯公式仍由 KaTeX 正常渲染。',
+      reason: tc.reason
+        ? `未检测到可用 TeX 引擎：${tc.reason}`
+        : '未检测到可用 TeX 引擎（node-tectonic 或系统 latex/pdflatex）。请安装内置 Tectonic 平台包或系统 TeX 后重试；纯公式仍由 KaTeX 正常渲染。',
     };
     writeCache(key, result);
     return result;

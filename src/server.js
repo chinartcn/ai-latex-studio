@@ -27,7 +27,7 @@ app.get('/api/health', (req, res) => {
     name: 'AI LaTeX Studio',
     version: '1.1.0',
     frontend: { framework: 'React', markdown: 'Showdown', ui: 'oreui-web', built: distReady },
-    tex: { ...tc, hint: tc.ready ? (tc.engine === 'node-tectonic' ? `内置 node-tectonic ${tc.version}，TikZ / neuralnetwork 可编译为 SVG` : 'TikZ / neuralnetwork 可编译为 SVG') : '未安装 TeX 引擎，图形将以源码展示' },
+    tex: { ...tc, hint: tc.ready ? (tc.engine === 'node-tectonic' ? `内置 node-tectonic ${tc.version}，TikZ / neuralnetwork 可编译为 SVG` : 'TikZ / neuralnetwork 可编译为 SVG') : (tc.reason ? `未安装 TeX 引擎：${tc.reason}` : '未安装 TeX 引擎，图形将以源码展示') },
     ai: { model: s.OPENAI_MODEL, baseURL: s.OPENAI_BASE_URL, configured: Boolean(s.OPENAI_API_KEY && s.OPENAI_API_KEY !== 'sk-your-key-here') },
     katex: true,
     skillLoaded: Boolean(loadSkill()),
