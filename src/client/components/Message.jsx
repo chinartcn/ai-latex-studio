@@ -35,6 +35,12 @@ export function cleanSvg(svg) {
     .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '');
 }
 
+/* 用 <img> 承载 SVG：每张图独立文档，避免多个内联 SVG 的 id/样式互相污染，
+   也保证网页显示与下载下来的单文件完全一致 */
+export function svgDataUrl(svg) {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleanSvg(svg))}`;
+}
+
 const STATUS = {
   svg: ['SVG · 本地 TeX 编译', 'informative'],
   katex: ['KaTeX · 公式', 'primary'],
@@ -47,6 +53,7 @@ const STATUS = {
 function Figure({ block, recompile, toast }) {
   const r = block.render || {};
   const [label, tagVariant] = STATUS[r.kind] || ['LaTeX', 'secondary'];
+  const svgSrc = useMemo(() => (r.kind === 'svg' ? svgDataUrl(r.svg) : ''), [r.kind, r.svg]);
   return (
     <div className="figure">
       <div className="figure-head">
@@ -77,7 +84,7 @@ function Figure({ block, recompile, toast }) {
         {r.kind === 'pending' ? (
           <div className="figure-pending"><OreSpinner /> 正在编译图形…</div>
         ) : r.kind === 'svg' ? (
-          <div dangerouslySetInnerHTML={{ __html: cleanSvg(r.svg) }} />
+          <img className="figure-svg" src={svgSrc} alt="LaTeX 图形" loading="lazy" />
         ) : r.kind === 'katex' ? (
           <div dangerouslySetInnerHTML={{ __html: renderKatex(r.tex, true) }} />
         ) : (

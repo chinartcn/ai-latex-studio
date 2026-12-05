@@ -1,9 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { renderSource } from '../api.js';
-import { cleanSvg } from './Message.jsx';
+import { svgDataUrl } from './Message.jsx';
 import { OreButton, OreSpinner, OreTag } from './Ore.jsx';
 
 const STORAGE_KEY = 'ailatex-editor-source';
+const HISTORY_KEY = 'ailatex-editor-history';
+const HISTORY_LIMIT = 30;
+
+function loadHistory() {
+  try {
+    const list = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    return Array.isArray(list) ? list.filter((h) => h && typeof h.source === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 const SAMPLE_TIKZ = String.raw`\begin{tikzpicture}[node distance=1.8cm, >=stealth]
   \node[draw, rounded corners, fill=blue!10, minimum width=2.4cm] (in) {Input};
@@ -55,7 +66,26 @@ export function LatexEditor({ open, onClose, toast }) {
   const [busy, setBusy] = useState(false);
   const [elapsed, setElapsed] = useState(null);
   const [compiledSource, setCompiledSource] = useState('');
+  const [history, setHistory] = useState(loadHistory);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const inputRef = useRef(null);
+
+  const rememberHistory = useCallback((src) => {
+    setHistory((prev) => {
+      const next = [
+        { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, at: Date.now(), source: src },
+        ...prev.filter((h) => h.source !== src),
+      ].slice(0, HISTORY_LIMIT);
+      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); } catch { /* ignore quota */ }
+      return next;
+    });
+  }, []);
+
+  const clearHistory = useCallback(() => {
+    setHistory([]);
+    setHistoryOpen(false);
+    localStorage.removeItem(HISTORY_KEY);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, source);
@@ -81,7 +111,8 @@ export function LatexEditor({ open, onClose, toast }) {
       setResult(data);
       setCompiledSource(src);
       setElapsed(Math.round(performance.now() - t0));
-      if (data.kind === 'error') toast?.('编译失败，查看输出面板日志');
+      if (data.kind === 'svg') rememberHistory(src);
+      else if (data.kind === 'error') toast?.('编译失败，查看输出面板日志');
       else if (data.kind === 'unavailable') toast?.(data.reason || 'TeX 引擎不可用');
     } catch (e) {
       setResult({ kind: 'error', error: e.message || String(e), log: '' });
@@ -89,7 +120,7 @@ export function LatexEditor({ open, onClose, toast }) {
     } finally {
       setBusy(false);
     }
-  }, [busy, source, toast]);
+  }, [busy, source, toast, rememberHistory]);
 
   if (!open) return null;
 
@@ -131,6 +162,9 @@ export function LatexEditor({ open, onClose, toast }) {
             <div className="editor-toolbar">
               <span>源码 · <kbd>Ctrl/⌘</kbd> + <kbd>Enter</kbd> 编译</span>
               <div className="editor-samples">
+                <OreButton color="secondary" onClick={() => setHistoryOpen((v) => !v)}>
+                  历史 {history.length ? `(${history.length})` : ''}
+                </OreButton>
                 {SAMPLES.map((s) => (
                   <OreButton key={s.label} color="secondary"
                              onClick={() => { setSource(s.value); setResult(null); }}>
@@ -139,6 +173,25 @@ export function LatexEditor({ open, onClose, toast }) {
                 ))}
               </div>
             </div>
+            {historyOpen && (
+              <div className="editor-history">
+                <div className="editor-history-head">
+                  <span>编译历史 · 点击可载入源码</span>
+                  {history.length > 0 && <button onClick={clearHistory}>清空</button>}
+                </div>
+                {history.length ? history.map((h, i) => (
+                  <button key={h.id || `${h.at}-${i}`} className="editor-history-item"
+                          onClick={() => { setSource(h.source); setResult(null); setHistoryOpen(false); }}>
+                    <span className="editor-history-time">
+                      {new Date(h.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    <span className="editor-history-preview">{h.source.replace(/\s+/g, ' ').slice(0, 90)}</span>
+                  </button>
+                )) : (
+                  <div className="editor-history-empty">还没有编译成功的记录</div>
+                )}
+              </div>
+            )}
             <textarea
               ref={inputRef}
               className="editor-input"
@@ -174,7 +227,7 @@ export function LatexEditor({ open, onClose, toast }) {
               ) : !result ? (
                 <div className="editor-empty">点击「编译」查看输出</div>
               ) : result.kind === 'svg' ? (
-                <div className="editor-svg" dangerouslySetInnerHTML={{ __html: cleanSvg(result.svg) }} />
+                <img className="editor-svg-img" src={svgDataUrl(result.svg)} alt="编译输出" />
               ) : (
                 <div className="editor-error">
                   <div className="editor-error-title">

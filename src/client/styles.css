@@ -150,7 +150,7 @@ ore-divider { opacity: .6; }
 ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: -2px; }
 
 /* ------------------------------- 布局 ------------------------------- */
-.app { height: 100vh; display: flex; flex-direction: column; }
+.app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
 .topbar {
   height: 66px; flex: 0 0 66px; display: flex; align-items: center; justify-content: space-between;
   gap: 16px; padding: 0 18px;
@@ -160,6 +160,12 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
   z-index: 5;
 }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mobile-menu {
+  display: none; width: 34px; height: 34px; flex: 0 0 34px; place-items: center;
+  border: 1px solid var(--ui-line); border-radius: 6px; background: var(--ui-panel-2);
+  color: var(--ui-ink); font-size: 16px; cursor: pointer;
+}
+.sidebar-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); z-index: 29; }
 .brand-mark {
   width: 40px; height: 40px; flex: 0 0 40px; border-radius: 7px;
   display: grid; place-items: center; font-size: 24px; font-weight: 800;
@@ -269,7 +275,8 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 .figure-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .figure-actions ore-button { min-height: 26px; padding: 2px 9px; font-size: 11px; --ore-button-unit: 1px; }
 .figure-canvas { padding: 18px; text-align: center; overflow-x: auto; background: var(--ui-panel); }
-.figure-canvas svg { max-width: 100%; height: auto; }
+.figure-canvas svg, .figure-canvas img { max-width: 100%; height: auto; }
+.figure-canvas img { display: block; margin: 0 auto; }
 .figure-canvas .katex-display { margin: 0; }
 .figure-pending {
   min-height: 90px; display: flex; align-items: center; justify-content: center;
@@ -383,6 +390,25 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 }
 .editor-samples { display: flex; gap: 6px; flex-wrap: wrap; }
 .editor-samples ore-button { min-height: 24px; padding: 2px 8px; font-size: 11px; --ore-button-unit: 1px; }
+.editor-history { max-height: 200px; overflow-y: auto; border-bottom: 1px solid var(--ui-line); background: var(--ui-panel); }
+.editor-history-head {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 6px 12px; font-size: 11px; color: var(--ui-muted);
+  background: var(--ui-panel-2); border-bottom: 1px solid var(--ui-line);
+}
+.editor-history-head button { border: 0; background: transparent; color: var(--ui-danger); cursor: pointer; font-size: 11px; }
+.editor-history-item {
+  display: block; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--ui-line);
+  background: transparent; color: var(--ui-ink); padding: 7px 12px; cursor: pointer;
+}
+.editor-history-item:first-of-type { border-top: 0; }
+.editor-history-item:hover { background: var(--ui-panel-2); }
+.editor-history-time { display: block; font-size: 10px; color: var(--ui-muted); margin-bottom: 2px; }
+.editor-history-preview {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px;
+}
+.editor-history-empty { padding: 14px 12px; font-size: 12px; color: var(--ui-muted); }
 .editor-input {
   flex: 1; width: 100%; resize: none; border: 0; outline: none; padding: 16px;
   background: var(--ui-code-bg); color: var(--ui-code-ink);
@@ -395,7 +421,8 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
   font-size: 11px; color: var(--ui-muted); line-height: 1.5; background: var(--ui-panel-2);
 }
 .editor-output { flex: 1; overflow: auto; padding: 20px; text-align: center; background: var(--ui-panel); }
-.editor-svg svg { max-width: 100%; height: auto; }
+.editor-svg svg, .editor-svg-img { max-width: 100%; height: auto; }
+.editor-svg-img { display: block; margin: 0 auto; }
 .editor-empty {
   min-height: 200px; height: 100%; display: flex; align-items: center; justify-content: center;
   gap: 8px; color: var(--ui-muted); font-size: 13px; text-align: center;
@@ -428,4 +455,54 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
   .editor-pane { border-right: 0; border-bottom: 2px solid var(--ui-line); }
   .editor-head { padding: 10px 12px; }
   .editor-head h2 { font-size: 14px; }
+}
+
+@media (max-width: 720px) {
+  .topbar { height: auto; min-height: 56px; flex: 0 0 auto; padding: 8px 10px; gap: 8px; }
+  .brand { gap: 8px; }
+  .brand-mark { width: 34px; height: 34px; flex-basis: 34px; font-size: 20px; }
+  .brand h1 { font-size: 14px; }
+  .brand p { display: none; }
+  .mobile-menu { display: grid; }
+  .topbar-actions {
+    gap: 4px; flex-wrap: nowrap; overflow-x: auto; max-width: 62vw;
+    padding: 2px 0; scrollbar-width: none;
+  }
+  .topbar-actions::-webkit-scrollbar { display: none; }
+  .topbar-actions ore-button { padding: 4px 7px; font-size: 11px; white-space: nowrap; }
+  .tex-badge { display: none; }
+
+  .sidebar {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 30;
+    width: min(78vw, 280px); flex-basis: auto; transform: translateX(-100%);
+    transition: transform .2s ease; box-shadow: var(--ui-shadow);
+  }
+  .sidebar.open { transform: none; }
+  .conv-menu { opacity: 1; }
+
+  .messages { padding: 14px 0 4px; }
+  .msg-row { padding: 0 10px; gap: 8px; margin-bottom: 16px; }
+  .avatar { width: 28px; height: 28px; flex-basis: 28px; font-size: 10px; }
+  .bubble { max-width: 100%; padding: 10px 12px; border-radius: 8px; }
+  .msg-row.user .bubble { max-width: 92%; }
+  .msg-meta { font-size: 10px; }
+
+  .composer { padding: 8px 10px 12px; }
+  .composer-bar { flex-wrap: wrap; gap: 8px; }
+  .composer-tip { display: none; }
+  .composer-input { font-size: 16px; }
+
+  .figure-head { padding: 8px 10px; }
+  .figure-actions ore-button { font-size: 10px; padding: 2px 7px; }
+  .figure-canvas { padding: 10px; }
+  .figure-canvas img { max-width: 100%; }
+
+  .editor-modal { inset: 0; }
+  .editor-head { flex-wrap: wrap; }
+  .editor-head-actions { width: 100%; justify-content: flex-end; }
+  .editor-body { grid-template-rows: minmax(0, 46%) minmax(0, 54%); }
+  .editor-history { max-height: 140px; }
+  .editor-output { padding: 12px; }
+
+  .toast { bottom: 14px; max-width: 92vw; text-align: center; }
 }

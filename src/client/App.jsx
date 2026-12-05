@@ -30,6 +30,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showSkill, setShowSkill] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const abortRef = useRef(null);
   const endRef = useRef(null);
   const booted = useRef(false);
@@ -67,6 +68,7 @@ export default function App() {
     const conv = await getConversation(id);
     setCurrentId(id);
     setMessages(conv.messages || []);
+    setSidebarOpen(false);
   }, []);
 
   useEffect(() => {
@@ -93,6 +95,7 @@ export default function App() {
     setCurrentId(c.id);
     setMessages([]);
     setHint('');
+    setSidebarOpen(false);
   };
 
   const removeChat = async (id, title) => {
@@ -182,6 +185,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
+          <button className="mobile-menu" onClick={() => setSidebarOpen((v) => !v)} aria-label="会话列表">☰</button>
           <div className="brand-mark">∑</div>
           <div>
             <h1>AI LaTeX Studio <span className="brand-suffix">/ Ore UI</span></h1>
@@ -202,7 +206,8 @@ export default function App() {
       </header>
 
       <div className="body">
-        <aside className="sidebar">
+        {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
+        <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
           <OreButton variant="hero" onClick={newChat}>＋ 新建对话</OreButton>
           <div className="sidebar-label">会话 <span className="muted">{conversations.length}</span></div>
           <div className="conv-list">
