@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { parseMessage, renderSource } from '../api.js';
 import { renderKatex, renderMarkdown, streamingHtml } from '../markdown.js';
 import { OreButton, OreSpinner, OreTag } from './Ore.jsx';
@@ -41,6 +42,59 @@ export function svgDataUrl(svg) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleanSvg(svg))}`;
 }
 
+/** 过小的 SVG 自动放大；正常尺寸保持原样 */
+export function SvgImage({ src, alt = 'LaTeX 图形', className = '' }) {
+  const [displayWidth, setDisplayWidth] = useState(null);
+  const boxRef = useRef(null);
+
+  const handleLoad = (e) => {
+    const img = e.currentTarget;
+    const nw = img.naturalWidth;
+    const nh = img.naturalHeight;
+    if (!nw || !nh) return;
+    const maxW = boxRef.current?.clientWidth || nw;
+    if (nw >= 360 && nh >= 160) { setDisplayWidth(null); return; }
+    const scale = Math.min(4, Math.max(360 / nw, 160 / nh));
+    const width = Math.min(nw * scale, maxW);
+    setDisplayWidth(width > nw + 1 ? Math.round(width) : null);
+  };
+
+  return (
+    <div className={`svg-image ${className}`} ref={boxRef}>
+      <img src={src} alt={alt} onLoad={handleLoad}
+           style={displayWidth ? { width: `${displayWidth}px` } : undefined} />
+    </div>
+  );
+}
+
+export function SvgFullscreen({ src, alt = 'LaTeX 图形', onClose }) {
+  const [size, setSize] = useState(null);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const handleLoad = (e) => {
+    const img = e.currentTarget;
+    const nw = img.naturalWidth;
+    const nh = img.naturalHeight;
+    if (!nw || !nh) return;
+    const scale = Math.min((window.innerWidth * 0.92) / nw, (window.innerHeight * 0.88) / nh);
+    setSize({ width: Math.round(nw * scale), height: Math.round(nh * scale) });
+  };
+
+  return createPortal(
+    <div className="svg-fullscreen" onClick={onClose} role="dialog" aria-modal="true">
+      <button className="svg-fullscreen-close" onClick={onClose} aria-label="关闭全屏">×</button>
+      <img src={src} alt={alt} onLoad={handleLoad} style={size || undefined}
+           onClick={(e) => e.stopPropagation()} />
+    </div>,
+    document.body,
+  );
+}
+
 const STATUS = {
   svg: ['SVG · 本地 TeX 编译', 'informative'],
   katex: ['KaTeX · 公式', 'primary'],
@@ -53,6 +107,7 @@ const STATUS = {
 function Figure({ block, recompile, toast }) {
   const r = block.render || {};
   const [label, tagVariant] = STATUS[r.kind] || ['LaTeX', 'secondary'];
+  const [fullscreen, setFullscreen] = useState(false);
   const svgSrc = useMemo(() => (r.kind === 'svg' ? svgDataUrl(r.svg) : ''), [r.kind, r.svg]);
   return (
     <div className="figure">
@@ -71,7 +126,10 @@ function Figure({ block, recompile, toast }) {
             </OreButton>
           )}
           {r.kind === 'svg' && (
-            <OreButton variant="default" color="secondary" onClick={() => downloadSvg(r.svg, toast)}>下载 SVG</OreButton>
+            <>
+              <OreButton variant="default" color="secondary" onClick={() => setFullscreen(true)}>全屏</OreButton>
+              <OreButton variant="default" color="secondary" onClick={() => downloadSvg(r.svg, toast)}>下载 SVG</OreButton>
+            </>
           )}
         </div>
       </div>
@@ -84,7 +142,7 @@ function Figure({ block, recompile, toast }) {
         {r.kind === 'pending' ? (
           <div className="figure-pending"><OreSpinner /> 正在编译图形…</div>
         ) : r.kind === 'svg' ? (
-          <img className="figure-svg" src={svgSrc} alt="LaTeX 图形" loading="lazy" />
+          <SvgImage src={svgSrc} alt="LaTeX 图形" className="figure-svg" />
         ) : r.kind === 'katex' ? (
           <div dangerouslySetInnerHTML={{ __html: renderKatex(r.tex, true) }} />
         ) : (
@@ -92,6 +150,7 @@ function Figure({ block, recompile, toast }) {
         )}
       </div>
       {r.log && <pre className="figure-source figure-log">{r.log}</pre>}
+      {fullscreen && <SvgFullscreen src={svgSrc} onClose={() => setFullscreen(false)} />}
     </div>
   );
 }

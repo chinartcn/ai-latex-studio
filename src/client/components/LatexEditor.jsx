@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { renderSource } from '../api.js';
-import { svgDataUrl } from './Message.jsx';
+import { SvgFullscreen, SvgImage, svgDataUrl } from './Message.jsx';
 import { OreButton, OreSpinner, OreTag } from './Ore.jsx';
 
 const STORAGE_KEY = 'ailatex-editor-source';
@@ -68,6 +68,7 @@ export function LatexEditor({ open, onClose, toast }) {
   const [compiledSource, setCompiledSource] = useState('');
   const [history, setHistory] = useState(loadHistory);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const inputRef = useRef(null);
 
   const rememberHistory = useCallback((src) => {
@@ -216,9 +217,12 @@ export function LatexEditor({ open, onClose, toast }) {
                 {dirty && <span className="editor-dirty"> · 源码已修改，尚未编译</span>}
               </span>
               {result?.kind === 'svg' && (
-                <OreButton color="secondary" onClick={() => { downloadSvg(result.svg); toast?.('SVG 已下载'); }}>
-                  下载 SVG
-                </OreButton>
+                <>
+                  <OreButton color="secondary" onClick={() => setFullscreen(true)}>全屏</OreButton>
+                  <OreButton color="secondary" onClick={() => { downloadSvg(result.svg); toast?.('SVG 已下载'); }}>
+                    下载 SVG
+                  </OreButton>
+                </>
               )}
             </div>
             <div className="editor-output">
@@ -227,7 +231,7 @@ export function LatexEditor({ open, onClose, toast }) {
               ) : !result ? (
                 <div className="editor-empty">点击「编译」查看输出</div>
               ) : result.kind === 'svg' ? (
-                <img className="editor-svg-img" src={svgDataUrl(result.svg)} alt="编译输出" />
+                <SvgImage src={svgDataUrl(result.svg)} alt="编译输出" className="editor-svg-img" />
               ) : (
                 <div className="editor-error">
                   <div className="editor-error-title">
@@ -241,6 +245,9 @@ export function LatexEditor({ open, onClose, toast }) {
             </div>
           </section>
         </div>
+        {fullscreen && result?.kind === 'svg' && (
+          <SvgFullscreen src={svgDataUrl(result.svg)} alt="编译输出" onClose={() => setFullscreen(false)} />
+        )}
       </div>
     </div>
   );
