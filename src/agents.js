@@ -103,7 +103,9 @@ export function listAgents(conversationId) {
       status: a.status,
       rounds: a.rounds,
       result: a.result,
-      output: a.output.slice(-2000),
+      output: a.output.slice(-4000),
+      inbox: (a.inbox || []).slice(-20).map((m) => ({ from: m.from, fromName: m.fromName, text: m.text, at: m.at })),
+      maxRounds: a.maxRounds,
       createdAt: a.createdAt,
       updatedAt: a.updatedAt,
     }));

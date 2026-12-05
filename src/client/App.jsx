@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  answerAsk, createConversation, deleteConversation, getConversation, getHealth, getJob, getSettings,
-  listConversations, listJobs, patchConversation, postUiCallback, putSettings, resumeChat, stopChat,
-  streamChat, uploadFile,
+  answerAsk, closeWidget, createConversation, deleteConversation, getConversation, getHealth, getJob, getLive,
+  getSettings, listAgents, listConversations, listJobs, listWindows, patchConversation, postUiCallback, putSettings,
+  resumeChat, saveFloat, stopChat, streamChat, uploadFile,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
 
@@ -22,6 +22,17 @@ function patchLastAssistant(setMessages, fn) {
       tools: [],
     })];
   });
+}
+
+/** 合并服务端推来的悬浮窗状态 */
+function mergeFloat(prev, widget, closed = false) {
+  if (!widget) return prev;
+  if (closed || widget.status === 'closed') return prev.filter((w) => w.id !== widget.id);
+  const idx = prev.findIndex((w) => w.id === widget.id);
+  if (idx < 0) return [...prev, widget];
+  const next = [...prev];
+  next[idx] = { ...next[idx], ...widget };
+  return next;
 }
 
 /** 轮询直到生成结束，只在结束时一次性载入完整消息，避免覆盖已经流式显示的内容 */
@@ -57,6 +68,162 @@ const jobStatusLabel = (s) => ({
   running: '运行中', done: '已完成', error: '失败', timeout: '超时', interrupted: '已中断',
 }[s] || s);
 
+const agentStatusLabel = (s) => ({
+  running: '运行中', done: '已完成', error: '失败', stopped: '已停止',
+}[s] || s);
+
+/* 子 agent 面板：状态、轮次、结果、最近输出 */
+function AgentsBar({ agents, open, onToggle, detailId, onSelect }) {
+  if (!agents.length) return null;
+  const running = agents.filter((a) => a.status === 'running').length;
+  const detail = agents.find((a) => a.id === detailId);
+  return (
+    <div className="jobs-bar agents-bar">
+      <button className="jobs-toggle" onClick={onToggle}>
+        <span className="jobs-count">{agents.length} 个子 agent</span>
+        {running > 0 && <span className="jobs-running">{running} 个运行中</span>}
+        <span className="jobs-caret">{open ? '▾' : '▸'}</span>
+      </button>
+      {open && (
+        <div className="jobs-panel">
+          <div className="jobs-list">
+            {agents.map((a) => (
+              <button key={a.id} className={`job-row${detailId === a.id ? ' active' : ''}`}
+                      onClick={() => onSelect(a.id)}>
+                <span className={`job-dot job-${a.status === 'running' ? 'running' : a.status === 'error' ? 'error' : 'done'}`} />
+                <span className="job-id">{a.name}</span>
+                <span className={`job-status job-${a.status === 'running' ? 'running' : a.status === 'error' ? 'error' : 'done'}`}>
+                  {agentStatusLabel(a.status)}
+                </span>
+                <span className="job-time">{a.rounds}/{a.maxRounds} 轮</span>
+                <span className="job-code">{String(a.result || a.output || '…').split('\n')[0].slice(0, 80)}</span>
+              </button>
+            ))}
+          </div>
+          {detail && (
+            <div className="job-detail">
+              <div className="job-detail-head">
+                <span className="job-id">{detail.name} · {detail.id}</span>
+                <span className="job-status">{agentStatusLabel(detail.status)}</span>
+                <span>{detail.rounds}/{detail.maxRounds} 轮</span>
+                <button className="job-close" onClick={() => onSelect(detail.id)}>关闭</button>
+              </div>
+              <div className="job-label">任务</div>
+              <pre className="job-pre">{detail.task}</pre>
+              <div className="job-label">结果</div>
+              <pre className="job-pre">{detail.result || '(运行中)'}</pre>
+              {detail.output ? (
+                <>
+                  <div className="job-label">最近输出</div>
+                  <pre className="job-pre">{detail.output}</pre>
+                </>
+              ) : null}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* 页面悬浮窗：可拖动，位置持久化，刷新后由服务端恢复 */
+function FloatWindow({ widget, theme, onClose, onMoved }) {
+  const saved = (() => {
+    try { return JSON.parse(localStorage.getItem(`ailatex-float:${widget.id}`) || 'null'); } catch { return null; }
+  })();
+  const start = widget.float || saved || {};
+  const [pos, setPos] = useState(() => ({
+    x: start.x ?? (80 + (String(widget.id).charCodeAt(0) % 6) * 36),
+    y: start.y ?? 96,
+  }));
+  const [size] = useState(() => ({ w: start.w || 380, h: start.h || 340 }));
+  const posRef = useRef(pos);
+  const dragRef = useRef(null);
+  const frameRef = useRef(null);
+
+  const syncTheme = () => frameRef.current?.contentWindow?.postMessage({ __ore_theme: theme }, '*');
+
+  const onPointerDown = (e) => {
+    e.preventDefault();
+    dragRef.current = { dx: e.clientX - posRef.current.x, dy: e.clientY - posRef.current.y };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const onPointerMove = (e) => {
+    if (!dragRef.current) return;
+    const next = {
+      x: Math.max(0, Math.min(window.innerWidth - 120, e.clientX - dragRef.current.dx)),
+      y: Math.max(0, Math.min(window.innerHeight - 44, e.clientY - dragRef.current.dy)),
+    };
+    posRef.current = next;
+    setPos(next);
+  };
+  const onPointerUp = () => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    const geo = { ...posRef.current, ...size };
+    try { localStorage.setItem(`ailatex-float:${widget.id}`, JSON.stringify(geo)); } catch { /* ignore */ }
+    onMoved?.(widget.id, geo);
+  };
+
+  return (
+    <div className="float-window" style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${size.w}px`, height: `${size.h}px` }}>
+      <div className="float-head" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+        <span className="float-dot" />
+        <span className="float-title" title={widget.title}>{widget.title}</span>
+        <span className="float-id">#{String(widget.id || '').slice(0, 6)}</span>
+        <button className="float-close" onClick={() => onClose?.(widget)} title="关闭悬浮窗">×</button>
+      </div>
+      <iframe
+        ref={frameRef}
+        className="float-frame"
+        title={widget.title}
+        sandbox="allow-scripts"
+        srcDoc={widget.doc || ''}
+        onLoad={syncTheme}
+      />
+    </div>
+  );
+}
+
+/* 渲染错误兜底：保持服务端状态，提供重新同步入口 */
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  componentDidCatch(error, info) {
+    this.props.onError?.(error, info);
+  }
+
+  retry = () => {
+    this.setState({ error: null });
+    this.props.onRetry?.();
+  };
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="render-error">
+          <h3>页面渲染出错了</h3>
+          <p>消息仍保存在服务端，可以重新同步后继续。</p>
+          <pre>{String(this.state.error?.stack || this.state.error?.message || this.state.error)}</pre>
+          <div className="render-error-actions">
+            <button onClick={this.retry}>从服务端同步</button>
+            <button onClick={() => window.location.reload()}>刷新页面</button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+
 export default function App() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark');
   const [health, setHealth] = useState(null);
@@ -78,6 +245,14 @@ export default function App() {
   const [jobs, setJobs] = useState([]);
   const [jobsOpen, setJobsOpen] = useState(false);
   const [jobDetail, setJobDetail] = useState(null);
+  const [agentsList, setAgentsList] = useState([]);
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  const [agentDetailId, setAgentDetailId] = useState(null);
+  const [floatWins, setFloatWins] = useState([]);
+  const liveInfoRef = useRef({});
+  const floatIdsRef = useRef([]);
+  const uiCallbackRef = useRef(null);
+  const pageActionRef = useRef(null);
   const abortRef = useRef(null);
   const attachRef = useRef(null);
   const attachIdRef = useRef(null);
@@ -92,6 +267,13 @@ export default function App() {
     setToastText(msg);
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => setToastText(''), 2600);
+  }, []);
+
+  // 向所有页面内嵌界面广播页面事件
+  const emitPageEvent = useCallback((event, payload) => {
+    document.querySelectorAll('iframe.widget-frame, iframe.float-frame').forEach((frame) => {
+      try { frame.contentWindow?.postMessage({ __ore_page_event: true, event, payload }, '*'); } catch { /* ignore */ }
+    });
   }, []);
 
   const addFiles = async (files) => {
@@ -241,6 +423,8 @@ export default function App() {
               ? { ...m, ui: m.ui.map((w) => (w.id === ev.widget?.id ? { ...w, ...ev.widget } : w)) }
               : m
           )));
+        } else if (ev.type === 'window') {
+          setFloatWins((prev) => mergeFloat(prev, ev.widget, Boolean(ev.closed)));
         } else if (ev.type === 'ask') {
           updateLast(() => ({ ...ev.message, streaming: false }));
         } else if (ev.type === 'ask_answer') {
@@ -381,6 +565,162 @@ export default function App() {
     }
   };
 
+  // 轮询子 agent 与页面悬浮窗：刷新后由服务端状态恢复
+  useEffect(() => {
+    let alive = true;
+    let timer;
+    const tick = async () => {
+      if (!currentId) { setAgentsList([]); setFloatWins([]); return; }
+      try {
+        const [agentItems, windowItems] = await Promise.all([listAgents(currentId), listWindows(currentId)]);
+        if (alive) {
+          setAgentsList(Array.isArray(agentItems) ? agentItems : []);
+          setFloatWins(Array.isArray(windowItems) ? windowItems : []);
+        }
+      } catch { /* 忽略轮询错误 */ }
+      if (alive) timer = setTimeout(tick, 2500);
+    };
+    tick();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [currentId]);
+
+  // 从服务端权威状态恢复：消息、子 agent、悬浮窗与生成快照
+  const syncLive = useCallback(async (id) => {
+    const convId = id || currentIdRef.current || currentId;
+    if (!convId) return;
+    try {
+      const live = await getLive(convId);
+      if (currentIdRef.current !== convId) return;
+      let nextMessages = Array.isArray(live.messages) ? [...live.messages] : [];
+      // 生成中的部分内容尚未落盘，用服务端快照补一条流式消息，避免同步后丢字
+      if (live.generating && live.snapshot) {
+        const snap = live.snapshot;
+        if (snap.full || snap.reasoning || snap.ui?.length || snap.math?.length || snap.tools?.length) {
+          nextMessages = [...nextMessages, {
+            id: `live-a-${Date.now()}`,
+            role: 'assistant',
+            content: snap.full || '',
+            reasoning: snap.reasoning || '',
+            ui: snap.ui || [],
+            math: snap.math || [],
+            tools: snap.tools || [],
+            createdAt: new Date().toISOString(),
+            streaming: true,
+          }];
+        }
+      }
+      setMessages(nextMessages);
+      setAgentsList(live.agents || []);
+      setFloatWins(live.windows || []);
+      if (live.generating) {
+        setStreaming(true);
+        if (attachIdRef.current !== convId) setTimeout(() => { void attachStream(convId); }, 0);
+      } else {
+        setStreaming(false);
+        setHint('');
+      }
+      toast('已从服务端同步');
+    } catch (e) {
+      toast(e.message || '同步失败');
+    }
+  }, [currentId, attachStream, toast]);
+
+  const closeFloat = useCallback(async (widget) => {
+    setFloatWins((prev) => prev.filter((w) => w.id !== widget.id));
+    try { await closeWidget(widget.id); } catch (e) { toast(e.message || '关闭失败'); }
+  }, [toast]);
+
+  const moveFloat = useCallback((id, geo) => {
+    saveFloat(id, geo).catch(() => {});
+  }, []);
+
+  // 供界面内 ore.pageInfo() 读取当前页面信息
+  liveInfoRef.current = {
+    conversationId: currentId,
+    title: conversations.find((c) => c.id === currentId)?.title || '',
+    generating: streaming,
+    messageCount: messages.length,
+    theme,
+    agents: agentsList.map((a) => ({ id: a.id, name: a.name, status: a.status, rounds: a.rounds })),
+    windows: floatWins.map((w) => ({ id: w.id, title: w.title })),
+  };
+  floatIdsRef.current = floatWins.map((w) => w.id);
+  uiCallbackRef.current = onUiCallback;
+
+  useEffect(() => {
+    const onMessage = (e) => {
+      const d = e.data;
+      if (!d || d.__ore_widget !== true) return;
+      // 悬浮窗没有内联 WidgetCard，回调统一在这里转交给 AI
+      if (d.type === 'callback') {
+        if (floatIdsRef.current.includes(d.widgetId)) {
+          uiCallbackRef.current?.({ id: d.widgetId, mode: 'nonblocking' }, d.action, d.payload);
+        }
+        return;
+      }
+      if (d.type === 'page_action') {
+        Promise.resolve(pageActionRef.current?.(d.action, d.payload))
+          .then((result) => {
+            e.source?.postMessage({ __ore_page_result: true, id: d.id, result: result || { ok: true } }, '*');
+          })
+          .catch((err) => {
+            e.source?.postMessage({
+              __ore_page_result: true, id: d.id, result: { ok: false, error: err?.message || String(err) },
+            }, '*');
+          });
+        return;
+      }
+      if (d.type !== 'page_info') return;
+      try {
+        e.source?.postMessage({ __ore_page: true, id: d.id, info: { ...liveInfoRef.current, ts: Date.now() } }, '*');
+      } catch { /* ignore */ }
+    };
+
+    // 界面首次加载时补发一次页面快照
+    const onLoad = (e) => {
+      const el = e.target;
+      if (!(el instanceof HTMLIFrameElement)) return;
+      if (!el.classList.contains('widget-frame') && !el.classList.contains('float-frame')) return;
+      setTimeout(() => {
+        try {
+          el.contentWindow?.postMessage({
+            __ore_page_event: true, event: 'page:init', payload: { ...liveInfoRef.current, ts: Date.now() },
+          }, '*');
+        } catch { /* ignore */ }
+      }, 80);
+    };
+
+    window.addEventListener('message', onMessage);
+    document.addEventListener('load', onLoad, true);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      document.removeEventListener('load', onLoad, true);
+    };
+  }, []);
+
+  // 页面事件订阅源
+  useEffect(() => { emitPageEvent('theme:change', { theme }); }, [theme, emitPageEvent]);
+  useEffect(() => {
+    emitPageEvent('conversation:change', {
+      id: currentId,
+      title: conversations.find((c) => c.id === currentId)?.title || '',
+    });
+  }, [currentId, conversations, emitPageEvent]);
+  useEffect(() => { emitPageEvent('generate', { generating: streaming }); }, [streaming, emitPageEvent]);
+  useEffect(() => {
+    emitPageEvent('message', { count: messages.length, role: messages[messages.length - 1]?.role || null });
+  }, [messages.length, emitPageEvent]);
+  useEffect(() => {
+    emitPageEvent('agents:update', {
+      agents: agentsList.map((a) => ({ id: a.id, name: a.name, status: a.status, rounds: a.rounds })),
+    });
+  }, [agentsList, emitPageEvent]);
+  useEffect(() => {
+    emitPageEvent('windows:update', {
+      windows: floatWins.map((w) => ({ id: w.id, title: w.title })),
+    });
+  }, [floatWins, emitPageEvent]);
+
   const onMessagesScroll = useCallback(() => {
     const el = messagesRef.current;
     if (!el) return;
@@ -518,6 +858,8 @@ export default function App() {
               ? { ...m, ui: m.ui.map((w) => (w.id === ev.widget?.id ? { ...w, ...ev.widget } : w)) }
               : m
           )));
+        } else if (ev.type === 'window') {
+          setFloatWins((prev) => mergeFloat(prev, ev.widget, Boolean(ev.closed)));
         } else if (ev.type === 'ask') {
           patchLastAssistant(setMessages, () => ({ ...ev.message, streaming: false }));
         } else if (ev.type === 'ask_answer') {
@@ -570,6 +912,66 @@ export default function App() {
     }
   }, [streaming, draft, attachments, currentId, settings.stream, loadConversations, toast]);
 
+  // 页面修改钩子：界面通过 ore.pageAction(action, payload) 请求修改页面
+  const handlePageAction = useCallback(async (action, payload) => {
+    switch (action) {
+      case 'getInfo':
+        return { ok: true, info: { ...liveInfoRef.current, ts: Date.now() } };
+      case 'scrollBottom':
+        stickToBottom.current = true;
+        endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        return { ok: true };
+      case 'setDraft':
+        setDraft(String(payload?.text ?? ''));
+        return { ok: true };
+      case 'sendMessage': {
+        const text = String(payload?.text ?? '').trim();
+        if (!text) return { ok: false, error: '消息为空' };
+        if (streaming) return { ok: false, error: '正在生成中，请稍后' };
+        await send(text);
+        return { ok: true };
+      }
+      case 'setTheme': {
+        const want = String(payload?.theme || 'toggle');
+        const cur = document.documentElement.dataset.theme || 'dark';
+        const next = want === 'toggle' ? (cur === 'dark' ? 'light' : 'dark') : want;
+        if (next === 'dark' || next === 'light') {
+          document.documentElement.dataset.theme = next;
+          localStorage.setItem('ailatex-theme', next);
+          setTheme(next);
+        }
+        return { ok: true, theme: next };
+      }
+      case 'openSettings':
+        setShowSettings(true);
+        return { ok: true };
+      case 'openEditor':
+        setShowEditor(true);
+        return { ok: true };
+      case 'openMemory':
+        setShowMemory(true);
+        return { ok: true };
+      case 'openSkill':
+        setShowSkill(true);
+        return { ok: true };
+      case 'closeWindow': {
+        const id = String(payload?.id || payload?.widget_id || '');
+        if (!id) return { ok: false, error: '缺少 id' };
+        setFloatWins((prev) => prev.filter((w) => w.id !== id));
+        await closeWidget(id);
+        return { ok: true };
+      }
+      case 'refresh':
+      case 'sync':
+        await syncLive();
+        return { ok: true };
+      default:
+        return { ok: false, error: `未知页面操作：${action}` };
+    }
+  }, [send, streaming, syncLive]);
+
+  pageActionRef.current = handlePageAction;
+
   const onStreamToggle = async (v) => {
     try {
       const next = await putSettings({ STREAM: v });
@@ -597,6 +999,7 @@ export default function App() {
           <OreTag variant={texBadge.variant} outlined className="tex-badge">
             <span title={texTitle}>{texBadge.text}</span>
           </OreTag>
+          <OreButton color="secondary" onClick={() => { void syncLive(); }} title="从服务端重新载入消息、子 agent 与悬浮窗">⟳ 同步</OreButton>
           <OreButton color="secondary" onClick={() => setShowEditor(true)} title="手动编辑 LaTeX 并编译预览">✎ 编辑器</OreButton>
           <OreButton color="secondary" onClick={toggleTheme} ariaLabel="切换白日/黑夜">
             {theme === 'dark' ? '☀ 白日' : '☾ 黑夜'}
@@ -640,6 +1043,7 @@ export default function App() {
 
         <main className="chat">
           <div className="messages" ref={messagesRef} onScroll={onMessagesScroll}>
+            <ErrorBoundary onRetry={() => { void syncLive(); }}>
             {messages.length === 0 ? (
               <div className="welcome">
                 <div className="welcome-icon">∑</div>
@@ -666,6 +1070,7 @@ export default function App() {
                 );
               })
             )}
+            </ErrorBoundary>
             <div ref={endRef} />
           </div>
 
@@ -766,8 +1171,20 @@ export default function App() {
               )}
             </div>
           )}
+          <AgentsBar agents={agentsList} open={agentsOpen}
+                     onToggle={() => setAgentsOpen((v) => !v)}
+                     detailId={agentDetailId}
+                     onSelect={(id) => setAgentDetailId((cur) => (cur === id ? null : id))} />
         </main>
       </div>
+
+      {floatWins.length > 0 && (
+        <div className="float-layer">
+          {floatWins.map((w) => (
+            <FloatWindow key={w.id} widget={w} theme={theme} onClose={closeFloat} onMoved={moveFloat} />
+          ))}
+        </div>
+      )}
 
       <SettingsDrawer open={showSettings} onClose={() => setShowSettings(false)}
                       onSaved={(s) => { setSettings(s); loadHealth(); }} toast={toast} />

@@ -314,6 +314,8 @@ export const TOOL_DEFS = [
       description: '在聊天页面里渲染一个可交互界面（问卷、待办或自定义 HTML/JS）。用户操作后会把回调交给你，界面默认会自动折叠；' +
         '如果想保持展开，在 JS 里调用 ore.config({keepOpen:true})。' +
         'mode=blocking 时本轮会暂停等待用户操作，拿到结果后继续；mode=nonblocking 时界面常驻，用户操作会作为回调在之后对话中交给你。' +
+        'placement=float 时界面作为页面悬浮窗常驻，可拖动、刷新后自动恢复，用 close_ui 关闭。' +
+        '界面内可用 ore.pageInfo() 读取当前会话信息（标题、是否生成中、子 agent、悬浮窗列表等）。' +
         '每次渲染都会返回 widget_id。可用 list_ui 查看本会话已有组件，再用 widget_id 修改后重新渲染。',
       parameters: {
         type: 'object',
@@ -331,6 +333,18 @@ export const TOOL_DEFS = [
           },
           widget_id: { type: 'string', description: '可选：已有组件 id（也可写成 ui_id），修改并重新渲染' },
           ui_id: { type: 'string', description: 'widget_id 的别名' },
+          placement: {
+            type: 'string',
+            enum: ['inline', 'float'],
+            description: 'inline：内联在消息里（默认）；float：作为页面悬浮窗常驻，刷新页面后自动恢复，可用 close_ui 关闭。',
+          },
+          float: {
+            type: 'object',
+            description: 'placement=float 时可选的初始位置与尺寸：{x,y,w,h}（像素）。不填则自动摆放。',
+            properties: {
+              x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' },
+            },
+          },
           data: {
             type: 'object',
             description: '模板数据。survey: {title, description, questions:[{label, type:"single|multi|text|rating", options:[], max}]}；' +
@@ -344,6 +358,9 @@ export const TOOL_DEFS = [
               '可用 API：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/loadSvg/inlineSvg/list/row/col/space/formValue/status/mount/config。' +
               '公式可用 ore.katex("x^2",{displayMode:true})，普通文本里的 $...$ 会自动用 KaTeX 渲染。' +
               'SVG 可用 ore.svg("figures/a.svg",{height:180}) 内嵌 workspace 文件。' +
+              '当前会话信息用 ore.pageInfo()（返回 Promise，包含 title/generating/agents/windows 等）。' +
+              '页面钩子：ore.onPage(event, fn) 订阅 conversation:change/generate/message/theme:change/agents:update/windows:update/page:init，返回取消函数；' +
+              '页面修改：ore.pageAction(action, payload) 返回 Promise，支持 scrollBottom/setDraft/sendMessage/setTheme/openSettings/openEditor/openMemory/closeWindow/refresh/getInfo。' +
               '只想使用这些 API，不要臆造其它组件名。ore.config({keepOpen:true}) 可让操作后不自动折叠。',
           },
           file: {
@@ -367,6 +384,21 @@ export const TOOL_DEFS = [
         properties: {
           limit: { type: 'number', description: '最多列出多少个，默认 20' },
         },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'close_ui',
+      description: '关闭当前对话里的交互组件或悬浮窗（按 widget_id）。关闭悬浮窗后它会立即从页面移除，刷新也不会再出现。',
+      parameters: {
+        type: 'object',
+        properties: {
+          widget_id: { type: 'string', description: '要关闭的组件 id（也可写成 ui_id）' },
+          ui_id: { type: 'string', description: 'widget_id 的别名' },
+        },
+        required: ['widget_id'],
       },
     },
   },
@@ -605,6 +637,8 @@ async function execRenderUi(args, ctx) {
   let data = args?.data;
   let html = args?.html;
   let js = args?.js;
+  let placement = args?.placement === 'float' ? 'float' : (args?.placement === 'inline' ? 'inline' : undefined);
+  const float = args?.float && typeof args.float === 'object' ? args.float : undefined;
   const loadedFiles = [];
 
   const files = [];
@@ -636,6 +670,8 @@ async function execRenderUi(args, ctx) {
   const widgetId = args?.widget_id || args?.ui_id;
   const patch = { title, mode, data, html, js };
   if (template !== undefined) patch.template = template;
+  if (placement !== undefined) patch.placement = placement;
+  if (float !== undefined && widgetId) patch.float = float;
   let w = null;
   if (widgetId) {
     w = widgets.patchWidget(widgetId, patch);
@@ -649,12 +685,19 @@ async function execRenderUi(args, ctx) {
       html: html || '',
       js: js || '',
       data: data || {},
+      placement: placement || 'inline',
+      float,
     });
   }
 
   const pub = widgets.publicWidget(w);
-  ctx?.uiWidgets?.push(pub);
-  ctx?.send?.({ type: 'ui', widget: pub });
+  if (pub.placement === 'float') {
+    // 悬浮窗跨消息常驻，由页面悬浮层渲染，不挂到当前消息上
+    ctx?.send?.({ type: 'window', widget: pub });
+  } else {
+    ctx?.uiWidgets?.push(pub);
+    ctx?.send?.({ type: 'ui', widget: pub });
+  }
 
   const where = loadedFiles.length ? `，来源文件 ${loadedFiles.join('、')}` : '';
   if (w.mode !== 'blocking') {
@@ -666,6 +709,10 @@ async function execRenderUi(args, ctx) {
   const res = await (ctx?.waitForUi ? ctx.waitForUi(w.id, { timeoutMs: 10 * 60 * 1000 }) : { timeout: true });
   const pushUpdate = () => {
     const fresh = widgets.publicWidget(widgets.getWidget(w.id));
+    if (fresh?.placement === 'float') {
+      ctx?.send?.({ type: 'window', widget: fresh });
+      return;
+    }
     if (ctx?.uiWidgets && fresh) {
       const idx = ctx.uiWidgets.findIndex((x) => x.id === w.id);
       if (idx >= 0) ctx.uiWidgets[idx] = fresh;
@@ -686,14 +733,14 @@ async function execRenderUi(args, ctx) {
 
 function execListUi(ctx, args) {
   const limit = Math.max(1, Math.min(50, Number(args?.limit) || 20));
-  const list = widgets.listWidgets(ctx?.conversationId).slice(-limit);
+  const list = widgets.listWidgets(ctx?.conversationId).filter((w) => w.status !== 'closed').slice(-limit);
   if (!list.length) return '本会话还没有通过 render_ui 创建的组件。';
   return list.map((w) => {
     const cbs = (Array.isArray(w.callbacks) ? w.callbacks : []).slice(-3);
     const cbText = cbs.length
       ? '；最近回调：' + cbs.map((c) => `${c.action}${c.delivered ? '(已交付)' : '(待交付)'}`).join('、')
       : '';
-    return `- widget_id=${w.id} 标题「${w.title}」模板=${w.template} 模式=${w.mode} 状态=${w.status} 版本=${w.version} 更新=${w.updatedAt}${cbText}`;
+    return `- widget_id=${w.id} 标题「${w.title}」${w.placement === 'float' ? '（悬浮窗）' : ''}模板=${w.template} 模式=${w.mode} 状态=${w.status} 版本=${w.version} 更新=${w.updatedAt}${cbText}`;
   }).join('\n') + '\n需要修改或再次展示时，用 render_ui 并传对应的 widget_id。';
 }
 
@@ -716,6 +763,13 @@ function collectArtifacts(conversationId) {
         status: m.ask.answered ? 'answered' : (m.ask.timedOut ? 'timeout' : 'pending'),
       });
     }
+  }
+  for (const w of widgets.listWidgets(conversationId)) {
+    if (w.status === 'closed' || map.has(w.id)) continue;
+    map.set(w.id, {
+      id: w.id, kind: 'ui', title: w.title || '交互界面', at: w.updatedAt || w.createdAt,
+      status: w.placement === 'float' ? `float/${w.status || 'active'}` : (w.status || 'active'),
+    });
   }
   for (const j of jobs.listJobs(conversationId, 100)) {
     map.set(j.id, { id: j.id, kind: 'job', title: String(j.code || '').split('\n')[0].slice(0, 60), at: j.startedAt, status: j.status });
@@ -914,6 +968,10 @@ export async function executeTool(name, args, ctx = {}) {
         const w = widgets.getWidget(id);
         if (!w) return `未找到界面：${id}`;
         const pub = widgets.publicWidget(w);
+        if (pub.placement === 'float') {
+          ctx?.send?.({ type: 'window', widget: pub });
+          return `已重新展示悬浮窗 widget_id=${id}（标题「${w.title}」）。如需修改，用 render_ui 传 widget_id。`;
+        }
         if (Array.isArray(ctx?.uiWidgets)) ctx.uiWidgets.push(pub);
         ctx?.send?.({ type: 'ui', widget: pub });
         return `已重新展示界面 widget_id=${id}（标题「${w.title}」）。如需修改，用 render_ui 传 widget_id。`;
@@ -953,6 +1011,14 @@ export async function executeTool(name, args, ctx = {}) {
     }
     if (name === 'list_ui') {
       return execListUi(ctx, args);
+    }
+    if (name === 'close_ui') {
+      const id = String(args?.widget_id || args?.ui_id || '').trim();
+      if (!id) return '缺少 widget_id';
+      const w = widgets.closeWidget(id);
+      if (!w) return `未找到组件：${id}`;
+      ctx?.send?.({ type: 'window', widget: widgets.publicWidget(w), closed: true });
+      return `已关闭组件 widget_id=${id}（标题「${w.title}」${w.placement === 'float' ? '，悬浮窗已从页面移除' : ''}）。`;
     }
     return `未知工具：${name}`;
   } catch (e) {

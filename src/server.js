@@ -223,6 +223,20 @@ app.get('/api/widgets/:id', (req, res) => {
   res.json(widgets.publicWidget(w));
 });
 
+/* 关闭组件 / 悬浮窗 */
+app.post('/api/widgets/:id/close', (req, res) => {
+  const w = widgets.closeWidget(req.params.id);
+  if (!w) return res.status(404).json({ error: '组件不存在' });
+  res.json({ ok: true, widget: widgets.publicWidget(w) });
+});
+
+/* 持久化悬浮窗位置与尺寸 */
+app.post('/api/widgets/:id/float', (req, res) => {
+  const w = widgets.setFloatGeometry(req.params.id, req.body?.float || req.body || {});
+  if (!w) return res.status(404).json({ error: '组件不存在' });
+  res.json({ ok: true, float: w.float || null });
+});
+
 /* 交互界面内嵌 workspace/ 里的 SVG */
 app.get('/api/workspace/svg', (req, res) => {
   const rel = String(req.query.path || '').trim();
@@ -281,6 +295,36 @@ app.get('/api/conversations/:id', (req, res) => {
   if (!c) return res.status(404).json({ error: '会话不存在' });
   // 刷新后前端据此判断是否需要重新接上正在生成的流
   res.json({ ...c, generating: activeChats.has(c.id) });
+});
+
+/* 服务端权威状态：前端渲染异常 / 刷新后可直接从这里恢复 */
+app.get('/api/conversations/:id/live', (req, res) => {
+  const c = store.getConversation(req.params.id);
+  if (!c) return res.status(404).json({ error: '会话不存在' });
+  const state = activeChats.get(c.id);
+  res.json({
+    id: c.id,
+    title: c.title,
+    generating: Boolean(state),
+    cancelled: Boolean(state?.cancelled),
+    messages: c.messages,
+    agents: agents.listAgents(c.id),
+    windows: widgets.listFloatWidgets(c.id).map((w) => widgets.publicWidget(w)),
+    snapshot: state ? state.snapshot() : null,
+    ts: new Date().toISOString(),
+  });
+});
+
+/* 子 agent 视图：状态、轮次、结果、运行输出 */
+app.get('/api/conversations/:id/agents', (req, res) => {
+  if (!store.getConversation(req.params.id)) return res.status(404).json({ error: '会话不存在' });
+  res.json(agents.listAgents(req.params.id));
+});
+
+/* 页面上的悬浮窗（刷新后据此恢复） */
+app.get('/api/conversations/:id/windows', (req, res) => {
+  if (!store.getConversation(req.params.id)) return res.status(404).json({ error: '会话不存在' });
+  res.json(widgets.listFloatWidgets(req.params.id).map((w) => widgets.publicWidget(w)));
 });
 
 /* 刷新/重连：把新的 SSE 连接接到正在生成的对话上，先发快照再接后续事件 */
@@ -375,8 +419,9 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   // 上一轮非阻塞 UI 的回调，以及本会话已有组件，注入给模型
   const uiContext = {
     callbacks: widgets.takePendingCallbacks(c.id),
-    widgets: widgets.listWidgets(c.id).map((w) => ({
+    widgets: widgets.listWidgets(c.id).filter((w) => w.status !== 'closed').map((w) => ({
       id: w.id, title: w.title, template: w.template, mode: w.mode, status: w.status,
+      placement: w.placement || 'inline',
     })),
   };
   const messages = buildMessages(history, text, s.EXTRA_SYSTEM_PROMPT, attachments, uiContext);

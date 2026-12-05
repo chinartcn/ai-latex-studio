@@ -18,6 +18,12 @@ export const getSkill = async () => (await fetch('/api/skill')).text();
 export const listConversations = () => api('/api/conversations');
 export const createConversation = () => api('/api/conversations', { method: 'POST', body: '{}' });
 export const getConversation = (id) => api(`/api/conversations/${id}`);
+export const getLive = (id) => api(`/api/conversations/${id}/live`);
+export const listAgents = (id) => api(`/api/conversations/${id}/agents`);
+export const listWindows = (id) => api(`/api/conversations/${id}/windows`);
+export const closeWidget = (id) => api(`/api/widgets/${id}/close`, { method: 'POST', body: '{}' });
+export const saveFloat = (id, float) =>
+  api(`/api/widgets/${id}/float`, { method: 'POST', body: JSON.stringify({ float }) });
 export const patchConversation = (id, title) => api(`/api/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) });
 export const deleteConversation = (id) => api(`/api/conversations/${id}`, { method: 'DELETE' });
 export const renderMessage = (content, force = false, extra = {}) =>

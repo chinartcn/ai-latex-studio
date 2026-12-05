@@ -85,9 +85,11 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       '- agent_send / agent_inbox / agent_list：和主 agent 或其它子 agent 运行时通信，读取消息、列出子 agent 状态；\n' +
       '- render_ui：在聊天页面渲染可交互界面。template 可选 survey（问卷）/ todo（待办）/ custom（自定义 html+js）；' +
       'mode=blocking 会暂停本轮等待用户操作并拿到结果，mode=nonblocking 界面常驻、回调稍后送达；' +
+      'placement=float 会创建页面级悬浮窗（可拖动、刷新后由服务端恢复）；' +
       '可用 file 从 workspace/ 加载 .html/.js/.json 界面文件；每次渲染都会返回 widget_id；' +
-      '自定义 JS 支持 ore.cardBody、ore.katex（$...$ 也会自动渲染）和 ore.svg(path) 内嵌 workspace 中的 SVG；\n' +
-      '- list_ui：列出本会话所有交互组件的 id、状态与最近回调；修改或再次展示已有组件时，先 list_ui 拿到 id，再用 render_ui 传 widget_id；\n' +
+      '自定义 JS 支持 ore.cardBody、ore.katex（$...$ 也会自动渲染）、ore.svg(path) 内嵌 SVG，以及 ore.pageInfo() 读取会话信息；' +
+      '页面钩子用 ore.onPage(event, fn) 订阅会话/生成/主题等变化，页面修改用 ore.pageAction(action, payload)；\n' +
+      '- list_ui / close_ui：列出本会话所有交互组件（含悬浮窗）的 id、状态与最近回调；修改或再次展示已有组件时，先 list_ui 拿到 id，再用 render_ui 传 widget_id；close_ui 关闭组件或悬浮窗；\n' +
       '- list_artifacts / inspect_artifact / reuse_artifact：列出当前对话所有带 id 的产物（后台任务、LaTeX、SVG、界面、提问），按 id 查看详情或再次调用；node_run 设 background=true 会返回 job_id，用 inspect_artifact 看进度；\n' +
       '- remember / recall：写入或检索长期记忆。remember 必须提供 title（简短标题）和 content；系统只自动提供记忆标题，需要正文时调用 recall。\n' +
       '需要用户填写表单、点选或在页面里操作时，优先使用 render_ui，而不是让用户用文字回答。\n' +

@@ -7,6 +7,8 @@
   var widget = W.widget || {};
   var data = W.data || {};
   var handlers = {};
+  var pageHandlers = {};
+  var pageSeq = 0;
   var app = document.getElementById('app');
   var keepOpen = Boolean(window.ORE_KEEP_OPEN);
 
@@ -250,6 +252,71 @@
       return keepOpen;
     },
 
+    // 读取当前页面/会话信息（标题、是否生成中、子 agent、悬浮窗等）
+    pageInfo: function () {
+      return new Promise(function (resolve) {
+        var reqId = 'pi_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        var done = false;
+        function finish(info) {
+          if (done) return;
+          done = true;
+          window.removeEventListener('message', onMessage);
+          resolve(info == null ? {} : info);
+        }
+        function onMessage(e) {
+          var d = e.data || {};
+          if (d.__ore_page && d.id === reqId) finish(d.info);
+        }
+        window.addEventListener('message', onMessage);
+        parent.postMessage({ __ore_widget: true, widgetId: widget.id, type: 'page_info', id: reqId }, '*');
+        setTimeout(function () { finish(null); }, 5000);
+      });
+    },
+
+    // 订阅页面事件：conversation:change / generate / message / theme:change / agents:update / windows:update，'*' 可监听全部
+    onPage: function (event, fn) {
+      var ev = String(event || '');
+      if (!ev || typeof fn !== 'function') return function () {};
+      if (!pageHandlers[ev]) pageHandlers[ev] = [];
+      pageHandlers[ev].push(fn);
+      return function () { ore.offPage(ev, fn); };
+    },
+
+    offPage: function (event, fn) {
+      var list = pageHandlers[String(event || '')];
+      if (!list) return;
+      if (typeof fn !== 'function') { delete pageHandlers[String(event || '')]; return; }
+      pageHandlers[String(event || '')] = list.filter(function (x) { return x !== fn; });
+    },
+
+    // 修改页面：scrollBottom / setDraft / sendMessage / setTheme / openSettings / openEditor / openMemory / closeWindow / refresh / getInfo
+    pageAction: function (action, payload) {
+      return new Promise(function (resolve) {
+        var reqId = 'pa_' + (++pageSeq) + '_' + Date.now().toString(36);
+        var done = false;
+        function finish(res) {
+          if (done) return;
+          done = true;
+          window.removeEventListener('message', onMessage);
+          resolve(res || { ok: false, error: '无响应' });
+        }
+        function onMessage(e) {
+          var d = e.data || {};
+          if (d.__ore_page_result && d.id === reqId) finish(d.result);
+        }
+        window.addEventListener('message', onMessage);
+        parent.postMessage({
+          __ore_widget: true,
+          widgetId: widget.id,
+          type: 'page_action',
+          id: reqId,
+          action: String(action || ''),
+          payload: payload == null ? null : payload,
+        }, '*');
+        setTimeout(function () { finish({ ok: false, error: '页面操作超时' }); }, 6000);
+      });
+    },
+
     formValue: function (root, name, type) {
       root = root || app;
       if (type === 'multi') {
@@ -292,13 +359,15 @@
   ore.h2 = function (t) { return ore.heading(t, 2); };
   ore.h3 = function (t) { return ore.heading(t, 3); };
   ore.br = function () { return ore.space(8); };
+  ore.hook = ore.onPage;
+  ore.page = ore.pageAction;
 
   // 未知 API 不再抛 TypeError：记录警告并返回空字符串，让界面其余部分继续渲染
   var oreApi = new Proxy(ore, {
     get: function (target, prop) {
       if (prop in target) return target[prop];
       if (typeof prop === 'string') {
-        console.warn('[ore] 未知 API：ore.' + prop + '（可用：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/loadSvg/inlineSvg/list/row/col/space/formValue/mount/on/emit/status/config）');
+        console.warn('[ore] 未知 API：ore.' + prop + '（可用：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/loadSvg/inlineSvg/list/row/col/space/formValue/pageInfo/onPage/offPage/pageAction/mount/on/emit/status/config）');
       }
       return function () { return ''; };
     },
@@ -321,6 +390,14 @@
   // 父页面可以随时下发主题
   window.addEventListener('message', function (e) {
     var d = e.data || {};
+    if (d.__ore_page_event) {
+      var ev = String(d.event || '');
+      var list = (pageHandlers[ev] || []).concat(pageHandlers['*'] || []);
+      list.forEach(function (fn) {
+        try { fn(d.payload, ev); } catch (err) { console.warn('[ore] onPage 处理器出错：', err); }
+      });
+      return;
+    }
     if (d.__ore_theme) {
       document.documentElement.setAttribute('data-theme', d.__ore_theme);
     }
@@ -355,7 +432,7 @@
       var msg = (err && err.message) || String(err);
       app.innerHTML = '<div class="ore-card ore-error-card"><h2>界面脚本出错</h2>' +
         '<p class="ore-error">' + esc(msg) + '</p>' +
-        '<p class="ore-muted">可用 API：text、heading、label、select、button、input、textarea、checkbox、radio、rating、tag、card、cardBody、katex、svg、loadSvg、inlineSvg、list、row、col、space、formValue、mount、on、emit、status、config</p>' +
+        '<p class="ore-muted">可用 API：text、heading、label、select、button、input、textarea、checkbox、radio、rating、tag、card、cardBody、katex、svg、loadSvg、inlineSvg、list、row、col、space、formValue、pageInfo、onPage、offPage、pageAction、mount、on、emit、status、config</p>' +
         '<details><summary>错误详情</summary><pre class="ore-error">' + esc((err && err.stack) || msg) + '</pre></details></div>';
       reportHeight();
     }

@@ -638,6 +638,48 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
   .widget-name { max-width: 55vw; }
 }
 
+/* ----------------------------- 页面悬浮窗 ----------------------------- */
+.float-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.float-window {
+  position: fixed; display: flex; flex-direction: column; pointer-events: auto;
+  min-width: 220px; min-height: 140px; border: 1px solid var(--ui-border, #3c3c46); border-radius: 10px;
+  background: var(--ui-panel, #26262c); box-shadow: 0 16px 48px rgba(0, 0, 0, .45); overflow: hidden;
+}
+.float-head {
+  display: flex; align-items: center; gap: 8px; padding: 7px 10px; cursor: move;
+  background: var(--ui-panel-2, #303038); border-bottom: 1px solid var(--ui-border, #3c3c46);
+  user-select: none; touch-action: none;
+}
+.float-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ui-accent, #7c6cff); flex: 0 0 auto; }
+.float-title { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.float-id { font-size: 10.5px; color: var(--ui-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.float-close {
+  margin-left: auto; border: 0; background: transparent; color: var(--ui-muted);
+  font-size: 17px; line-height: 1; cursor: pointer; padding: 0 4px;
+}
+.float-close:hover { color: var(--ui-ink); }
+.float-frame { flex: 1; width: 100%; border: 0; background: transparent; }
+
+/* ----------------------------- 渲染错误兜底 ----------------------------- */
+.render-error {
+  max-width: 640px; margin: 24px auto; padding: 16px; border: 1px solid #d9534f66;
+  border-radius: 10px; background: var(--ui-panel);
+}
+.render-error h3 { margin: 0 0 6px; font-size: 15px; color: #d9534f; }
+.render-error p { margin: 0 0 10px; font-size: 13px; color: var(--ui-muted); }
+.render-error pre {
+  max-height: 220px; overflow: auto; margin: 0 0 12px; padding: 8px; border-radius: 6px;
+  background: rgba(0, 0, 0, .22); font-size: 11.5px; white-space: pre-wrap; word-break: break-word;
+}
+.render-error-actions { display: flex; gap: 8px; }
+.render-error-actions button {
+  border: 1px solid var(--ui-border, #444); background: var(--ui-panel-2); color: var(--ui-ink);
+  border-radius: 7px; padding: 6px 12px; font: inherit; font-size: 12.5px; cursor: pointer;
+}
+
+.agents-bar .job-id { font-weight: 600; color: var(--ui-ink); }
+
+
 @media (max-width: 900px) {
   .sidebar { width: 190px; flex-basis: 190px; }
   .msg-row { padding: 0 14px; }

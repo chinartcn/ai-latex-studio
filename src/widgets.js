@@ -283,7 +283,23 @@ function splitHtmlScripts(html) {
   return { html: cleaned, js: scripts.join('\n;\n') };
 }
 
-export function createWidget({ conversationId, title, mode = 'nonblocking', template = 'custom', html = '', js = '', data = {} }) {
+/** 悬浮窗几何信息：{x,y,w,h}，缺省由前端挑选位置 */
+function normalizeFloat(v) {
+  if (!v || typeof v !== 'object') return null;
+  const num = (n, min, max) => {
+    const x = Number(n);
+    if (!Number.isFinite(x)) return null;
+    return Math.max(min, Math.min(max, Math.round(x)));
+  };
+  const out = {};
+  const x = num(v.x, 0, 20000); if (x != null) out.x = x;
+  const y = num(v.y, 0, 20000); if (y != null) out.y = y;
+  const w = num(v.w ?? v.width, 180, 2400); if (w != null) out.w = w;
+  const h = num(v.h ?? v.height, 120, 2400); if (h != null) out.h = h;
+  return Object.keys(out).length ? out : null;
+}
+
+export function createWidget({ conversationId, title, mode = 'nonblocking', template = 'custom', html = '', js = '', data = {}, placement = 'inline', float = null }) {
   const tpl = TEMPLATES[template];
   const split = tpl ? { html: '', js: '' } : splitHtmlScripts(html);
   const w = {
@@ -291,6 +307,8 @@ export function createWidget({ conversationId, title, mode = 'nonblocking', temp
     conversationId: conversationId || '',
     title: String(title || (tpl ? tpl.label : '交互界面')).slice(0, 80),
     mode: mode === 'blocking' ? 'blocking' : 'nonblocking',
+    placement: placement === 'float' ? 'float' : 'inline',
+    float: normalizeFloat(float),
     template: tpl ? template : 'custom',
     html: tpl ? '' : split.html,
     js: tpl ? tpl.js : [String(js || ''), split.js].filter(Boolean).join('\n;\n'),
@@ -331,6 +349,8 @@ export function patchWidget(id, patch = {}) {
     next.js = String(patch.js);
   }
   if (patch.data !== undefined && patch.data && typeof patch.data === 'object') next.data = patch.data;
+  if (patch.placement !== undefined) next.placement = patch.placement === 'float' ? 'float' : 'inline';
+  if (patch.float !== undefined) next.float = normalizeFloat(patch.float);
   if (patch.status !== undefined) next.status = String(patch.status);
   next.version = (Number(old.version) || 1) + 1;
   next.updatedAt = now();
@@ -348,6 +368,8 @@ export function publicWidget(w) {
     title: w.title,
     mode: w.mode,
     template: w.template,
+    placement: w.placement || 'inline',
+    float: w.float || null,
     status: w.status,
     version: w.version,
     doc: w.doc,
@@ -355,6 +377,35 @@ export function publicWidget(w) {
     createdAt: w.createdAt,
     updatedAt: w.updatedAt,
   };
+}
+
+/* ----------------------------- 悬浮窗 ----------------------------- */
+/** 本会话中仍在页面上的悬浮窗 */
+export function listFloatWidgets(conversationId) {
+  return listWidgets(conversationId)
+    .filter((w) => w.placement === 'float' && w.status !== 'closed');
+}
+
+export function setFloatGeometry(id, float) {
+  const w = getWidget(id);
+  if (!w) return null;
+  // 只更新几何信息，不重建文档 / 不递增版本，避免拖动结束时 iframe 重新加载
+  w.float = normalizeFloat(float);
+  w.updatedAt = now();
+  writeWidget(w);
+  return w;
+}
+
+/** 关闭组件：悬浮窗会从页面移除，内联组件保留历史但不触发新回调 */
+export function closeWidget(id) {
+  const w = getWidget(id);
+  if (!w) return null;
+  w.status = 'closed';
+  w.closedAt = now();
+  w.updatedAt = now();
+  w.doc = buildDoc(w);
+  writeWidget(w);
+  return w;
 }
 
 /* ----------------------------- 回调 ----------------------------- */

@@ -422,3 +422,12 @@ function render({ ore, data, widget }) {
 - 子 agent 完成后会把结果发回 `main`，主 agent 在后续工具轮次或下一次对话中收到。
 - 同时最多 8 个子 agent；不要为简单任务创建子 agent。
 
+### 8.9 页面悬浮窗与状态恢复
+
+- `render_ui({ ..., placement: "float" })` 会创建页面级悬浮窗：可拖动、跨消息常驻，刷新页面后由服务端自动恢复。可用 `float: {x,y,w,h}` 指定初始位置。
+- `close_ui({ widget_id })` 关闭悬浮窗或内联组件；`list_ui()` 可查看本会话所有组件及其放置方式。
+- 悬浮窗内可用 `ore.pageInfo()` 读取当前会话信息（标题、是否生成中、子 agent 列表、悬浮窗列表等），返回 Promise。
+- 页面钩子：`ore.onPage(event, fn)` 订阅 `conversation:change` / `generate` / `message` / `theme:change` / `agents:update` / `windows:update` / `page:init`，返回取消函数。
+- 页面修改：`ore.pageAction(action, payload)` 返回 Promise，支持 `scrollBottom` / `setDraft` / `sendMessage` / `setTheme` / `openSettings` / `openEditor` / `openMemory` / `closeWindow` / `refresh` / `getInfo`。
+- 消息、生成快照、子 agent 与悬浮窗都由服务端持有；前端渲染异常或刷新时可直接从服务端恢复，无需重跑。
+
