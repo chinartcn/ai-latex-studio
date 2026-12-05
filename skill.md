@@ -358,7 +358,7 @@ function render({ ore, data, widget }) {
 
 ### 8.5 数学工具：`math_eval` / `latex_render` / `math_plot`
 
-- `math_eval({ expression, variables? })`：安全求值，不走 `eval`。支持 `+ - * / % ^`、括号、阶乘 `!`、隐式乘法（如 `2pi`、`3x`、`2(x+1)`），常量 `pi/e/tau/phi`，函数 `sin cos tan asin acos atan sqrt cbrt abs ln log log10 log2 exp floor ceil round sign min max pow hypot deg rad`。三角函数用弧度。
+- `math_eval({ expression, variables? })`：安全求值，不走 `eval`。支持 `+ - * / % ^`、括号、阶乘 `!`、隐式乘法（如 `2pi`、`3x`、`2(x+1)`），常量 `pi/e/tau/phi`，函数 `sin cos tan asin acos atan sqrt cbrt abs ln log log10 log2 exp floor ceil round sign min max pow hypot deg rad`，以及 `sinh/cosh/tanh/log1p/expm1/sigmoid/relu` 等。三角函数用弧度。还支持用分号或换行分隔的多条语句与 `name = 表达式` 赋值，后面的语句可直接使用前面的变量，例如 `t=1; z=0; sigma=1/(1+exp(-z)); dLdz=sigma-t`。
 - `latex_render({ latex, title? })`：本地 TeX 编译，结果以图片卡片显示在对话中，返回 `math_id`。适合复杂公式、TikZ、表格、完整文档；简单公式也可以直接写 `$$...$$` 交给前端 KaTeX。
 - `math_plot({ expression, xmin?, xmax?, ymin?, ymax?, title?, samples? })`：用 pgfplots 画 `y=f(x)`，默认 `x∈[-5,5]`、220 个采样点，结果以图片卡片显示。
 - 这三个工具的结果已经由系统展示，**不要**再把同一段 LaTeX 或同一张图用代码块重复输出；最多用一句话说明结论。

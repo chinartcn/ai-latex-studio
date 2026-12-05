@@ -20,6 +20,15 @@ const FUNCTIONS = {
   acos: (x) => Math.acos(x),
   atan: (x) => Math.atan(x),
   atan2: (y, x) => Math.atan2(y, x),
+  sinh: (x) => Math.sinh(x),
+  cosh: (x) => Math.cosh(x),
+  tanh: (x) => Math.tanh(x),
+  asinh: (x) => Math.asinh(x),
+  acosh: (x) => Math.acosh(x),
+  atanh: (x) => Math.atanh(x),
+  cot: (x) => 1 / Math.tan(x),
+  sec: (x) => 1 / Math.cos(x),
+  csc: (x) => 1 / Math.sin(x),
   sqrt: (x) => Math.sqrt(x),
   cbrt: (x) => Math.cbrt(x),
   abs: (x) => Math.abs(x),
@@ -27,9 +36,14 @@ const FUNCTIONS = {
   log: (x) => Math.log(x),
   log10: (x) => Math.log10(x),
   log2: (x) => Math.log2(x),
+  log1p: (x) => Math.log1p(x),
   exp: (x) => Math.exp(x),
+  expm1: (x) => Math.expm1(x),
+  sigmoid: (x) => 1 / (1 + Math.exp(-x)),
+  relu: (x) => Math.max(0, x),
   floor: (x) => Math.floor(x),
   ceil: (x) => Math.ceil(x),
+  trunc: (x) => Math.trunc(x),
   round: (x) => Math.round(x),
   sign: (x) => Math.sign(x),
   min: (...a) => Math.min(...a),
@@ -43,6 +57,7 @@ const FUNCTIONS = {
 function tokenize(input) {
   const src = String(input || '')
     .replace(/[×·]/g, '*')
+    .replace(/\*\*/g, '^')
     .replace(/÷/g, '/')
     .replace(/−/g, '-')
     .replace(/π/g, 'pi');
@@ -189,6 +204,63 @@ export function evaluateExpression(expression, variables = {}) {
   if (pos < tokens.length) throw new Error(`表达式有多余内容：${tokens[pos].value}`);
   if (Number.isNaN(value)) throw new Error('结果为 NaN');
   return value;
+}
+
+/** 按分号/换行切分多条语句；括号内的换行不切分 */
+function splitStatements(source) {
+  const text = String(source ?? '');
+  const parts = [];
+  let buf = '';
+  let depth = 0;
+  for (const ch of text) {
+    if (ch === '(' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    if ((ch === ';' || ch === '\n') && depth === 0) {
+      parts.push(buf);
+      buf = '';
+    } else {
+      buf += ch;
+    }
+  }
+  parts.push(buf);
+  return parts.map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * 求值一段「程序」：支持用分号或换行分隔的多条语句，以及 `name = 表达式` 赋值。
+ * 后面的语句可以使用前面定义的变量。
+ * 返回 { value, variables, steps }，steps 按顺序记录每条语句及其结果。
+ */
+export function evaluateProgram(source, variables = {}) {
+  const statements = splitStatements(source);
+  if (!statements.length) throw new Error('表达式为空');
+
+  const env = { ...variables };
+  const steps = [];
+  let last = null;
+
+  statements.forEach((statement, index) => {
+    const assign = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*([\s\S]+)$/.exec(statement);
+    try {
+      if (assign) {
+        const name = assign[1];
+        const rhs = assign[2].trim();
+        if (!rhs) throw new Error('赋值缺少右侧表达式');
+        const value = evaluateExpression(rhs, env);
+        env[name] = value;
+        last = value;
+        steps.push({ kind: 'assign', name, source: statement, value });
+      } else {
+        const value = evaluateExpression(statement, env);
+        last = value;
+        steps.push({ kind: 'expr', source: statement, value });
+      }
+    } catch (e) {
+      throw new Error(`第 ${index + 1} 条语句「${statement}」：${e?.message || e}`);
+    }
+  });
+
+  return { value: last, variables: env, steps };
 }
 
 export function formatNumber(value, precision = 12) {

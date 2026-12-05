@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { renderLatex } from './render.js';
-import { evaluateExpression, formatNumber } from './math.js';
+import { evaluateProgram, formatNumber } from './math.js';
 
 export const TOOL_DEFS = [
   {
@@ -138,11 +138,12 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'math_eval',
-      description: '计算数学表达式，支持变量、常量与常见函数（sin/cos/tan/sqrt/ln/log/exp/min/max 等）、幂 ^、阶乘 !。返回数值结果，适合精确核算。',
+      description: '计算数学表达式，支持变量、常量与常见函数（sin/cos/tan/tanh/sqrt/ln/log/exp/sigmoid 等）、幂 ^、阶乘 !。' +
+        '支持用分号或换行分隔多条语句和赋值，例如 "t=1; z=0; sigma=1/(1+exp(-z)); dLdz=sigma-t"，后面的语句可使用前面的变量；返回每条赋值的结果。',
       parameters: {
         type: 'object',
         properties: {
-          expression: { type: 'string', description: '数学表达式，例如 (3+4)*2^3 或 sin(pi/2)+sqrt(16)' },
+          expression: { type: 'string', description: '数学表达式或由分号/换行分隔的多条语句，支持 name = 表达式 赋值，例如 (3+4)*2^3 或 t=1; sigma=1/(1+exp(-t))' },
           variables: {
             type: 'object',
             description: '可选变量表，如 {"x": 2, "y": 3.5}；表达式里可以直接使用这些名字',
@@ -551,9 +552,14 @@ export async function executeTool(name, args, ctx = {}) {
       if (!expr) return '表达式不能为空';
       const vars = args?.variables && typeof args.variables === 'object' ? args.variables : {};
       try {
-        const value = evaluateExpression(expr, vars);
+        const result = evaluateProgram(expr, vars);
         const varText = Object.keys(vars).length ? `（变量：${JSON.stringify(vars)}）` : '';
-        return `${expr} = ${formatNumber(value)}${varText}`;
+        if (result.steps.length === 1 && result.steps[0].kind === 'expr') {
+          return `${expr} = ${formatNumber(result.value)}${varText}`;
+        }
+        return result.steps
+          .map((s) => `${s.kind === 'assign' ? s.name : s.source} = ${formatNumber(s.value)}`)
+          .join('\n') + varText;
       } catch (e) {
         return `计算失败：${e?.message || e}`;
       }
