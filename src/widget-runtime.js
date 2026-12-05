@@ -8,6 +8,7 @@
   var data = W.data || {};
   var handlers = {};
   var app = document.getElementById('app');
+  var keepOpen = Boolean(window.ORE_KEEP_OPEN);
 
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
@@ -161,7 +162,21 @@
         type: 'callback',
         action: String(action || ''),
         payload: payload == null ? null : payload,
+        keepOpen: keepOpen || Boolean(window.ORE_KEEP_OPEN),
       }, '*');
+    },
+
+    // 操作后是否保持展开（默认 false：父页面会自动折叠）
+    config: function (o) {
+      o = o || {};
+      if (o.keepOpen !== undefined) keepOpen = Boolean(o.keepOpen);
+      parent.postMessage({
+        __ore_widget: true,
+        widgetId: widget.id,
+        type: 'config',
+        keepOpen: keepOpen,
+      }, '*');
+      return keepOpen;
     },
 
     formValue: function (root, name, type) {
@@ -210,7 +225,7 @@
     get: function (target, prop) {
       if (prop in target) return target[prop];
       if (typeof prop === 'string') {
-        console.warn('[ore] 未知 API：ore.' + prop + '（可用：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/list/row/col/space/formValue/mount/on/emit/status）');
+        console.warn('[ore] 未知 API：ore.' + prop + '（可用：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/list/row/col/space/formValue/mount/on/emit/status/config）');
       }
       return function () { return ''; };
     },
@@ -265,7 +280,7 @@
       var msg = (err && err.message) || String(err);
       app.innerHTML = '<div class="ore-card ore-error-card"><h2>界面脚本出错</h2>' +
         '<p class="ore-error">' + esc(msg) + '</p>' +
-        '<p class="ore-muted">可用 API：text、heading、label、select、button、input、textarea、checkbox、radio、rating、tag、card、list、row、col、space、formValue、mount、on、emit、status</p>' +
+        '<p class="ore-muted">可用 API：text、heading、label、select、button、input、textarea、checkbox、radio、rating、tag、card、list、row、col、space、formValue、mount、on、emit、status、config</p>' +
         '<details><summary>错误详情</summary><pre class="ore-error">' + esc((err && err.stack) || msg) + '</pre></details></div>';
       reportHeight();
     }

@@ -262,16 +262,28 @@ export function buildDoc(w) {
 }
 
 /* ----------------------------- 创建 / 更新 ----------------------------- */
+/** 把 HTML 里的内联 <script> 抽出来延后执行，避免在 ore 运行环境之前执行 */
+function splitHtmlScripts(html) {
+  const scripts = [];
+  const cleaned = String(html || '').replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (m, attrs, body) => {
+    if (/\bsrc\s*=/i.test(attrs)) return m;
+    scripts.push(String(body || ''));
+    return '';
+  });
+  return { html: cleaned, js: scripts.join('\n;\n') };
+}
+
 export function createWidget({ conversationId, title, mode = 'nonblocking', template = 'custom', html = '', js = '', data = {} }) {
   const tpl = TEMPLATES[template];
+  const split = tpl ? { html: '', js: '' } : splitHtmlScripts(html);
   const w = {
     id: uid(),
     conversationId: conversationId || '',
     title: String(title || (tpl ? tpl.label : '交互界面')).slice(0, 80),
     mode: mode === 'blocking' ? 'blocking' : 'nonblocking',
     template: tpl ? template : 'custom',
-    html: tpl ? '' : String(html || ''),
-    js: tpl ? tpl.js : String(js || ''),
+    html: tpl ? '' : split.html,
+    js: tpl ? tpl.js : [String(js || ''), split.js].filter(Boolean).join('\n;\n'),
     data: data && typeof data === 'object' ? data : {},
     status: 'active',
     version: 1,
@@ -294,9 +306,20 @@ export function patchWidget(id, patch = {}) {
     next.template = patch.template;
     next.html = '';
     next.js = TEMPLATES[patch.template].js;
+  } else if (patch.template === 'custom') {
+    next.template = 'custom';
+  } else if (patch.template === undefined && (patch.html !== undefined || patch.js !== undefined)) {
+    // 直接给 HTML/JS 时按自定义界面处理，避免被旧模板覆盖
+    next.template = 'custom';
   }
-  if (patch.html !== undefined && next.template === 'custom') next.html = String(patch.html);
-  if (patch.js !== undefined && next.template === 'custom') next.js = String(patch.js);
+  if (patch.html !== undefined && next.template === 'custom') {
+    const split = splitHtmlScripts(patch.html);
+    next.html = split.html;
+    const baseJs = patch.js !== undefined ? String(patch.js) : String(next.js || '');
+    next.js = [baseJs, split.js].filter(Boolean).join('\n;\n');
+  } else if (patch.js !== undefined && next.template === 'custom') {
+    next.js = String(patch.js);
+  }
   if (patch.data !== undefined && patch.data && typeof patch.data === 'object') next.data = patch.data;
   if (patch.status !== undefined) next.status = String(patch.status);
   next.version = (Number(old.version) || 1) + 1;

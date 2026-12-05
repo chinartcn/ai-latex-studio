@@ -71,12 +71,13 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
   if (String(settings.ENABLE_TOOLS) !== 'false') {
     parts.push(
       '你可以调用工具：\n' +
-      '- ask_user：需要用户补充信息或确认时提问，本轮暂停等待回答；\n' +
+      '- ask_user：需要用户补充信息或确认时提问。这是阻塞式提问：用户回答后本轮会继续，把答案作为工具结果返回给你，不要重复提问；\n' +
       '- node_run：编写并运行 Node.js 代码；读写文件被 Node 权限模型限制在 workspace/ 目录内；\n' +
       '- fs_read / fs_write / fs_list：读取、写入、列出 workspace/ 内的文件（路径一律为 workspace/ 内的相对路径）；\n' +
       '- render_ui：在聊天页面渲染可交互界面。template 可选 survey（问卷）/ todo（待办）/ custom（自定义 html+js）；' +
       'mode=blocking 会暂停本轮等待用户操作并拿到结果，mode=nonblocking 界面常驻、回调稍后送达；' +
-      '已有组件可传 widget_id 修改后重新渲染；\n' +
+      '可用 file 从 workspace/ 加载 .html/.js/.json 界面文件；每次渲染都会返回 widget_id；\n' +
+      '- list_ui：列出本会话所有交互组件的 id、状态与最近回调；修改或再次展示已有组件时，先 list_ui 拿到 id，再用 render_ui 传 widget_id；\n' +
       '- remember / recall：写入或检索长期记忆。\n' +
       '需要用户填写表单、点选或在页面里操作时，优先使用 render_ui，而不是让用户用文字回答。',
     );
@@ -105,6 +106,10 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
   for (const m of history) {
     if (!m || !['user', 'assistant'].includes(m.role)) continue;
     messages.push({ role: m.role, content: messageContent(String(m.content || ''), m.attachments) });
+    // 阻塞式提问的回答保存在消息 meta 里，补进上下文，避免后续轮次丢失
+    if (m.role === 'assistant' && m.ask?.answered && m.ask.answer) {
+      messages.push({ role: 'user', content: `（对提问「${m.ask.question}」的回答）${m.ask.answer}` });
+    }
   }
   messages.push({ role: 'user', content: messageContent(userText, currentAttachments) });
   return messages;

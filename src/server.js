@@ -36,6 +36,47 @@ function waitForUi(widgetId, { timeoutMs = 600000, signal } = {}) {
   });
 }
 
+/* 正在等待用户回答的 ask_user：askId -> { resolve } */
+const pendingAsks = new Map();
+function waitForAsk(askId, { timeoutMs = 600000, signal } = {}) {
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onAbort);
+      pendingAsks.delete(askId);
+      resolve(value);
+    };
+    const onAbort = () => finish({ aborted: true });
+    const timer = setTimeout(() => finish({ timeout: true }), timeoutMs);
+    pendingAsks.set(askId, { resolve: finish });
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
+}
+
+/* 选项既可能是字符串，也可能是 {label,value} 之类的对象；统一成 {label,value} */
+function askOptionText(o) {
+  if (o == null) return '';
+  if (typeof o === 'string' || typeof o === 'number' || typeof o === 'boolean') return String(o);
+  if (typeof o === 'object') {
+    const v = o.label ?? o.text ?? o.title ?? o.name ?? o.value ?? '';
+    return typeof v === 'string' ? v : JSON.stringify(v);
+  }
+  return String(o);
+}
+
+function normalizeAskOptions(raw) {
+  let list = raw;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch { list = list.split(/\s*[|,，]\s*/); }
+  }
+  if (!Array.isArray(list)) return [];
+  return list.map((o) => {
+    const label = askOptionText(o).trim().slice(0, 200);
+    const value = o && typeof o === 'object' && o.value != null ? String(o.value).slice(0, 200) : label;
+    return { label, value };
+  }).filter((o) => o.label).slice(0, 6);
+}
+
 // 前端由 Vite 构建到 dist/：React + Showdown + KaTeX + oreui-web 全部打包进产物
 const distReady = fs.existsSync(path.join(PATHS.dist, 'index.html'));
 if (distReady) app.use(express.static(PATHS.dist, { index: false, maxAge: 0 }));
@@ -109,6 +150,17 @@ app.post('/api/ui/callback', (req, res) => {
   res.json({ ok: true, widget: widgets.publicWidget(saved.widget) });
 });
 
+/* ask_user 采用阻塞式：回答后本轮对话继续，而不是新开一轮 */
+app.post('/api/ask/:id/answer', (req, res) => {
+  const askId = String(req.params.id || '');
+  const answer = String(req.body?.answer ?? '').slice(0, 4000);
+  const pending = pendingAsks.get(askId);
+  if (!pending) return res.status(410).json({ error: '该提问已结束' });
+  if (!answer) return res.status(400).json({ error: '回答不能为空' });
+  pending.resolve({ answer });
+  res.json({ ok: true });
+});
+
 /* ----------------------------- 会话 ----------------------------- */
 app.get('/api/conversations', (req, res) => res.json(store.listConversations()));
 
@@ -164,7 +216,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       url: `/uploads/${a.file}`,
     }));
   if (!text && !attachments.length) return res.status(400).json({ error: '消息不能为空' });
-  const history = c.messages.map(({ role, content, attachments: att }) => ({ role, content, attachments: att }));
+  const history = c.messages.map(({ role, content, attachments: att, ask }) => ({ role, content, attachments: att, ask }));
   const userMsg = store.appendMessage(c.id, 'user', text, attachments.length ? { attachments } : {});
   // 上一轮非阻塞 UI 的回调，以及本会话已有组件，注入给模型
   const uiContext = {
@@ -241,34 +293,16 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       }
       if (!calls.length) break;
 
-      const ask = calls.find((c) => c.function?.name === 'ask_user');
-      if (ask) {
-        let args = {};
-        try { args = JSON.parse(ask.function?.arguments || '{}'); } catch { /* ignore */ }
-        const question = String(args.question || '请补充信息').slice(0, 2000);
-        const options = (Array.isArray(args.options) ? args.options : [])
-          .map((o) => String(o).slice(0, 200)).slice(0, 4);
-        const content = [turn, question].filter(Boolean).join('\n\n');
-        const assistant = store.appendMessage(c.id, 'assistant', content, {
-          reasoning: reasoning || undefined,
-          ask: { question, options },
-          ...uiMeta(),
-          ...toolMeta(),
-        });
-        send({ type: 'ask', message: assistant });
-        return;
-      }
-
       calls = calls.map((c, i) => ({ ...c, id: c.id || `call_${round}_${i}` }));
       const toolMessages = [];
-      for (const c of calls) {
-        const name = c.function?.name || '';
+      for (const call of calls) {
+        const name = call.function?.name || '';
         let args = {};
-        try { args = JSON.parse(c.function?.arguments || '{}'); } catch { /* ignore */ }
+        try { args = JSON.parse(call.function?.arguments || '{}'); } catch { /* ignore */ }
         const runRecord = {
-          id: c.id,
+          id: call.id,
           name,
-          arguments: c.function?.arguments || '',
+          arguments: call.function?.arguments || '',
           args,
           status: 'running',
           startedAt: new Date().toISOString(),
@@ -276,6 +310,54 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         toolRuns.push(runRecord);
         send({ type: 'tool', tool: runRecord });
         const began = Date.now();
+
+        // ask_user：阻塞本轮，回答后把答案作为工具结果继续，而不是开启新一轮
+        if (name === 'ask_user') {
+          const question = String(args?.question || '请补充信息').slice(0, 2000);
+          const options = normalizeAskOptions(args?.options);
+          const askId = `ask_${store.uid()}`;
+          const content = [turn, question].filter(Boolean).join('\n\n');
+          runRecord.result = '等待用户回答…';
+          send({ type: 'tool_update', tool: runRecord });
+          const assistant = store.appendMessage(c.id, 'assistant', content, {
+            reasoning: reasoning || undefined,
+            ask: { id: askId, question, options, answered: false },
+            ...uiMeta(),
+            ...toolMeta(),
+          });
+          send({ type: 'ask', message: assistant });
+          // 提问前的组件/工具卡片已经挂在这条消息上，续写阶段不要重复渲染
+          uiWidgets.length = 0;
+          toolRuns.length = 0;
+
+          const res = await waitForAsk(askId, { timeoutMs: 10 * 60 * 1000, signal: abort.signal });
+          if (res.aborted) return;
+          if (res.timeout) {
+            store.updateMessage(c.id, assistant.id, { ask: { ...assistant.ask, timedOut: true } });
+            runRecord.status = 'error';
+            runRecord.result = '等待回答超时';
+            runRecord.ms = Date.now() - began;
+            send({ type: 'tool_update', tool: runRecord });
+            send({ type: 'ask_timeout', id: assistant.id });
+            return;
+          }
+          const answer = String(res.answer || '').slice(0, 4000);
+          const updated = store.updateMessage(c.id, assistant.id, {
+            ask: { ...assistant.ask, answered: true, answer },
+          });
+          runRecord.status = 'done';
+          runRecord.result = `用户回答：${answer}`;
+          runRecord.ms = Date.now() - began;
+          send({ type: 'ask_answer', id: assistant.id, message: updated });
+          send({ type: 'tool_update', tool: runRecord });
+          toolMessages.push({ role: 'tool', tool_call_id: call.id, content: `用户回答：${answer}` });
+          // 提问前的文字已写入独立消息，后续输出放进新的气泡
+          full = '';
+          reasoning = '';
+          send({ type: 'continue' });
+          continue;
+        }
+
         let content;
         try {
           content = await executeTool(name, args, toolCtx);
@@ -286,7 +368,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         runRecord.result = content;
         runRecord.ms = Date.now() - began;
         send({ type: 'tool_update', tool: runRecord });
-        toolMessages.push({ role: 'tool', tool_call_id: c.id, content });
+        toolMessages.push({ role: 'tool', tool_call_id: call.id, content });
       }
       convo = [
         ...convo,

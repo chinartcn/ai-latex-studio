@@ -1,21 +1,22 @@
 import * as memory from './memory.js';
 import * as workspace from './workspace.js';
 import * as widgets from './widgets.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 export const TOOL_DEFS = [
   {
     type: 'function',
     function: {
       name: 'ask_user',
-      description: '当你需要用户补充信息、确认选项或做决定时，调用此工具向用户提问。调用后本轮回答会暂停，等待用户回答。',
+      description: '向用户提问以补充信息、确认选项或做决定。这是阻塞式提问：本轮会暂停并等待用户回答，回答会作为工具结果返回给你，然后本轮继续。',
       parameters: {
         type: 'object',
         properties: {
           question: { type: 'string', description: '要问用户的问题' },
           options: {
             type: 'array',
-            items: { type: 'string' },
-            description: '可选的快捷选项，最多 4 个；没有选项时省略',
+            description: '可选的快捷选项，最多 6 个。每项可以是字符串，也可以是 {label, value} 对象；没有选项时省略',
           },
         },
         required: ['question'],
@@ -87,9 +88,10 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'render_ui',
-      description: '在聊天页面里渲染一个可交互界面（问卷、待办或自定义 HTML/JS）。用户点击后会把回调交给你。' +
+      description: '在聊天页面里渲染一个可交互界面（问卷、待办或自定义 HTML/JS）。用户操作后会把回调交给你，界面默认会自动折叠；' +
+        '如果想保持展开，在 JS 里调用 ore.config({keepOpen:true})。' +
         'mode=blocking 时本轮会暂停等待用户操作，拿到结果后继续；mode=nonblocking 时界面常驻，用户操作会作为回调在之后对话中交给你。' +
-        '已有组件可用 widget_id 修改后重新渲染。',
+        '每次渲染都会返回 widget_id。可用 list_ui 查看本会话已有组件，再用 widget_id 修改后重新渲染。',
       parameters: {
         type: 'object',
         properties: {
@@ -104,22 +106,42 @@ export const TOOL_DEFS = [
             enum: ['survey', 'todo', 'custom'],
             description: 'survey 问卷 / todo 待办 / custom 自定义 HTML+JS，默认 custom',
           },
-          widget_id: { type: 'string', description: '可选：传入已有组件 id 以修改并重新渲染' },
+          widget_id: { type: 'string', description: '可选：已有组件 id（也可写成 ui_id），修改并重新渲染' },
+          ui_id: { type: 'string', description: 'widget_id 的别名' },
           data: {
             type: 'object',
             description: '模板数据。survey: {title, description, questions:[{label, type:"single|multi|text|rating", options:[], max}]}；' +
               'todo: {title, description, items:[{text, done}]}',
           },
-          html: { type: 'string', description: 'custom 模板的 HTML 片段（放在 #app 中）' },
+          html: { type: 'string', description: 'custom 模板的 HTML 片段（放在 #app 中）。其中的 <script> 会被延迟到运行环境之后执行' },
           js: {
             type: 'string',
             description: 'custom 模板的 JS。定义 function render({ore, data, widget}) {...}，用 ore.mount(html) 渲染，' +
               '用 ore.on(action, fn) 监听，用 ore.emit(action, payload) 回调给 AI。' +
-              '可用 API：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/list/row/col/space/formValue/status/mount。' +
-              '只能使用这些 API，不要臆造其它组件名。',
+              '可用 API：text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/list/row/col/space/formValue/status/mount/config。' +
+              '只想使用这些 API，不要臆造其它组件名。ore.config({keepOpen:true}) 可让操作后不自动折叠。',
           },
+          file: {
+            type: 'string',
+            description: '可选：从 workspace/ 内的文件加载界面。.html 作为 html，.js 作为 js，.json 可包含 {title, html, js, data, template, mode}',
+          },
+          html_file: { type: 'string', description: '可选：从 workspace/ 读取 HTML 文件' },
+          js_file: { type: 'string', description: '可选：从 workspace/ 读取 JS 文件' },
         },
         required: ['title', 'mode'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_ui',
+      description: '列出当前对话中所有通过 render_ui 创建的交互组件，包括 id、标题、模板、模式、状态、版本和最近的回调。修改或再次展示已有组件时，先调用它拿到 widget_id。',
+      parameters: {
+        type: 'object',
+        properties: {
+          limit: { type: 'number', description: '最多列出多少个，默认 20' },
+        },
       },
     },
   },
@@ -161,30 +183,67 @@ function jsonText(value) {
   }
 }
 
+const UI_FILE_MAX = 256 * 1024;
+
+function readUiFile(rel) {
+  const p = workspace.safePath(String(rel || ''));
+  const st = fs.statSync(p);
+  if (!st.isFile()) throw new Error(`不是文件：${rel}`);
+  if (st.size > UI_FILE_MAX) throw new Error(`界面文件不能超过 256KB：${rel}`);
+  return { ext: path.extname(p).toLowerCase(), text: fs.readFileSync(p, 'utf8') };
+}
+
 async function execRenderUi(args, ctx) {
-  const mode = args?.mode === 'blocking' ? 'blocking' : 'nonblocking';
-  const template = ['survey', 'todo', 'custom'].includes(args?.template) ? args.template : 'custom';
-  const patch = {
-    title: args?.title,
-    mode,
-    template,
-    data: args?.data,
-    html: args?.html,
-    js: args?.js,
-  };
+  let mode = args?.mode === 'blocking' ? 'blocking' : 'nonblocking';
+  let template = ['survey', 'todo', 'custom'].includes(args?.template) ? args.template : undefined;
+  let title = args?.title;
+  let data = args?.data;
+  let html = args?.html;
+  let js = args?.js;
+  const loadedFiles = [];
+
+  const files = [];
+  if (args?.file) files.push(args.file);
+  if (args?.html_file) files.push(args.html_file);
+  if (args?.js_file) files.push(args.js_file);
+  for (const rel of files) {
+    const { ext, text } = readUiFile(rel);
+    loadedFiles.push(rel);
+    if (ext === '.json') {
+      let obj;
+      try { obj = JSON.parse(text); } catch { throw new Error(`JSON 解析失败：${rel}`); }
+      if (obj.title && title == null) title = String(obj.title);
+      if (obj.mode && args?.mode == null) mode = obj.mode === 'blocking' ? 'blocking' : 'nonblocking';
+      if (obj.template && args?.template == null) template = obj.template;
+      if (obj.data && data == null) data = obj.data;
+      if (obj.html && html == null) html = String(obj.html);
+      if (obj.js && js == null) js = String(obj.js);
+    } else if (ext === '.js' || ext === '.mjs') {
+      js = text;
+    } else if (ext === '.html' || ext === '.htm') {
+      html = text;
+    } else {
+      throw new Error(`不支持的文件类型：${ext || '(无扩展名)'}，请使用 .html / .js / .json`);
+    }
+  }
+  if (files.length) template = template || 'custom';
+
+  const widgetId = args?.widget_id || args?.ui_id;
+  const patch = { title, mode, data, html, js };
+  if (template !== undefined) patch.template = template;
   let w = null;
-  if (args?.widget_id) {
-    w = widgets.patchWidget(args.widget_id, patch);
-    if (!w) return `未找到组件：${args.widget_id}`;
+  if (widgetId) {
+    w = widgets.patchWidget(widgetId, patch);
+    if (!w) return `未找到组件：${widgetId}`;
   } else {
     w = widgets.createWidget({
       conversationId: ctx?.conversationId,
-      title: args?.title || '交互界面',
+      title: title || '交互界面',
       mode,
-      template,
-      html: args?.html || '',
-      js: args?.js || '',
-      data: args?.data || {},
+      template: template || 'custom',
+      html: html || '',
+      js: js || '',
+      data: data || {},
     });
   }
 
@@ -192,9 +251,11 @@ async function execRenderUi(args, ctx) {
   ctx?.uiWidgets?.push(pub);
   ctx?.send?.({ type: 'ui', widget: pub });
 
+  const where = loadedFiles.length ? `，来源文件 ${loadedFiles.join('、')}` : '';
   if (w.mode !== 'blocking') {
-    return `界面已展示给用户（widget_id=${w.id}，标题「${w.title}」）。` +
-      '这是非阻塞界面，用户的操作会作为回调在之后的对话中交给你；你无需等待，可以先继续回答。';
+    return `界面已展示给用户（widget_id=${w.id}，标题「${w.title}」，版本 ${w.version}${where}）。` +
+      '这是非阻塞界面，用户的操作会作为回调在之后的对话中交给你；你无需等待，可以先继续回答。' +
+      '之后可用 list_ui 找到它，再用 render_ui 传 widget_id 修改。';
   }
 
   const res = await (ctx?.waitForUi ? ctx.waitForUi(w.id, { timeoutMs: 10 * 60 * 1000 }) : { timeout: true });
@@ -214,8 +275,21 @@ async function execRenderUi(args, ctx) {
   }
   widgets.setStatus(w.id, 'answered');
   pushUpdate();
-  return `用户已在界面中操作：action=${res.action || '(无)'}，payload=${jsonText(res.payload)}。` +
+  return `用户已在界面中操作：widget_id=${w.id}，action=${res.action || '(无)'}，payload=${jsonText(res.payload)}。` +
     '请根据该结果继续处理，不要重复渲染同一界面。';
+}
+
+function execListUi(ctx, args) {
+  const limit = Math.max(1, Math.min(50, Number(args?.limit) || 20));
+  const list = widgets.listWidgets(ctx?.conversationId).slice(-limit);
+  if (!list.length) return '本会话还没有通过 render_ui 创建的组件。';
+  return list.map((w) => {
+    const cbs = (Array.isArray(w.callbacks) ? w.callbacks : []).slice(-3);
+    const cbText = cbs.length
+      ? '；最近回调：' + cbs.map((c) => `${c.action}${c.delivered ? '(已交付)' : '(待交付)'}`).join('、')
+      : '';
+    return `- widget_id=${w.id} 标题「${w.title}」模板=${w.template} 模式=${w.mode} 状态=${w.status} 版本=${w.version} 更新=${w.updatedAt}${cbText}`;
+  }).join('\n') + '\n需要修改或再次展示时，用 render_ui 并传对应的 widget_id。';
 }
 
 export async function executeTool(name, args, ctx = {}) {
@@ -244,6 +318,9 @@ export async function executeTool(name, args, ctx = {}) {
     }
     if (name === 'render_ui') {
       return await execRenderUi(args, ctx);
+    }
+    if (name === 'list_ui') {
+      return execListUi(ctx, args);
     }
     return `未知工具：${name}`;
   } catch (e) {

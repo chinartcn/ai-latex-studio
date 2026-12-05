@@ -276,35 +276,64 @@ function ToolCalls({ tools }) {
   );
 }
 
-function AskCard({ ask, onAnswer }) {  const [text, setText] = useState('');
+function AskCard({ ask, onAnswer }) {
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
   if (!ask) return null;
-  const options = Array.isArray(ask.options) ? ask.options : [];
+  const options = (Array.isArray(ask.options) ? ask.options : []).map((o, i) => {
+    if (o && typeof o === 'object') {
+      const label = o.label ?? o.text ?? o.title ?? o.name ?? o.value ?? '';
+      return { key: `${i}-${String(label)}`, label: String(label), value: o.value != null ? String(o.value) : String(label) };
+    }
+    return { key: `${i}-${String(o)}`, label: String(o), value: String(o) };
+  }).filter((o) => o.label);
+
   if (ask.answered) {
-    return <div className="ask-card ask-answered">已回答</div>;
+    return (
+      <div className="ask-card ask-answered">
+        已回答{ask.answer ? `：${String(ask.answer).slice(0, 500)}` : ''}
+      </div>
+    );
   }
+  if (ask.timedOut) {
+    return <div className="ask-card ask-answered">等待回答超时，可在新消息里继续</div>;
+  }
+  const submit = async (value) => {
+    const answer = String(value || '').trim();
+    if (!answer || sending) return;
+    setSending(true);
+    try {
+      await onAnswer?.(answer);
+    } finally {
+      setSending(false);
+    }
+  };
   return (
     <div className="ask-card">
       <div className="ask-title">需要你确认</div>
       {options.length > 0 && (
         <div className="ask-options">
           {options.map((o) => (
-            <OreButton key={o} color="secondary" onClick={() => onAnswer?.(o)}>{o}</OreButton>
+            <OreButton key={o.key} color="secondary" disabled={sending} onClick={() => submit(o.value)}>{o.label}</OreButton>
           ))}
         </div>
       )}
       <form className="ask-form" onSubmit={(e) => e.preventDefault()}>
         <input
           value={text}
+          disabled={sending}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
-              if (text.trim()) onAnswer?.(text.trim());
+              submit(text);
             }
           }}
-          placeholder="输入回答…"
+          placeholder={sending ? '已提交，AI 正在继续…' : '输入回答…'}
         />
-        <OreButton variant="hero" onClick={() => { if (text.trim()) onAnswer?.(text.trim()); }}>发送</OreButton>
+        <OreButton variant="hero" disabled={sending} onClick={() => submit(text)}>
+          {sending ? '提交中…' : '发送'}
+        </OreButton>
       </form>
     </div>
   );
@@ -331,6 +360,8 @@ export function WidgetCard({ widget, theme, onCallback }) {
   const frameRef = useRef(null);
   const [status, setStatus] = useState(widget.status || 'active');
   const [height, setHeight] = useState(200);
+  const [collapsed, setCollapsed] = useState(false);
+  const keepOpenRef = useRef(false);
 
   useEffect(() => { setStatus(widget.status || 'active'); }, [widget.status, widget.id]);
 
@@ -343,8 +374,13 @@ export function WidgetCard({ widget, theme, onCallback }) {
       if (d.type === 'resize') {
         const h = Number(d.height);
         if (h > 0) setHeight(Math.max(80, Math.min(1600, Math.round(h))));
+      } else if (d.type === 'config') {
+        // 界面通过 ore.config({keepOpen:true}) 要求操作后保持展开
+        keepOpenRef.current = Boolean(d.keepOpen);
+        if (d.keepOpen) setCollapsed(false);
       } else if (d.type === 'callback') {
         setStatus('answered');
+        if (!keepOpenRef.current && !d.keepOpen) setCollapsed(true);
         onCallback?.(widget, d.action, d.payload);
       }
     };
@@ -361,27 +397,38 @@ export function WidgetCard({ widget, theme, onCallback }) {
       : widget.mode === 'blocking' ? '等待你的操作…' : '可直接操作';
 
   return (
-    <div className="widget-card">
+    <div className={`widget-card${collapsed ? ' is-collapsed' : ''}`}>
       <div className="widget-head">
         <div className="widget-title">
           <OreTag variant="primary" outlined>UI</OreTag>
-          <span className="widget-name">{widget.title}</span>
+          <span className="widget-name" title={widget.id}>{widget.title}</span>
+          <span className="widget-id" title={`widget_id=${widget.id}`}>#{String(widget.id || '').slice(0, 8)}</span>
           <span className={`widget-status widget-status-${status}`}>{statusText}</span>
         </div>
         <div className="widget-actions">
           <span className="widget-mode">{widget.mode === 'blocking' ? '阻塞' : '非阻塞'}</span>
+          <OreButton variant="default" color="secondary" onClick={() => setCollapsed((v) => !v)}>
+            {collapsed ? '展开' : '收起'}
+          </OreButton>
           <OreButton variant="default" color="secondary" onClick={syncTheme}>↻ 主题</OreButton>
         </div>
       </div>
-      <iframe
-        ref={frameRef}
-        className="widget-frame"
-        title={widget.title}
-        sandbox="allow-scripts"
-        srcDoc={widget.doc || ''}
-        style={{ height: `${height}px` }}
-        onLoad={syncTheme}
-      />
+      <div className={`widget-body${collapsed ? ' is-collapsed' : ''}`}>
+        <iframe
+          ref={frameRef}
+          className="widget-frame"
+          title={widget.title}
+          sandbox="allow-scripts"
+          srcDoc={widget.doc || ''}
+          style={{ height: `${height}px` }}
+          onLoad={syncTheme}
+        />
+      </div>
+      {collapsed && (
+        <div className="widget-collapsed-hint">
+          {status === 'answered' ? '已操作，点击「展开」查看' : '已折叠，点击「展开」继续操作'}
+        </div>
+      )}
     </div>
   );
 }
@@ -483,7 +530,7 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
         blocks.map((b, i) => <BlockView key={i} block={b} recompile={recompile} toast={toast} />)
       )}
       {widgetList}
-      {ask && <AskCard ask={ask} onAnswer={onAnswer} />}
+      {ask && <AskCard ask={ask} onAnswer={(t) => onAnswer?.(ask, t)} />}
     </div>
   );
 }

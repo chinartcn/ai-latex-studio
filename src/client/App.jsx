@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  createConversation, deleteConversation, getConversation, getHealth, getSettings,
+  answerAsk, createConversation, deleteConversation, getConversation, getHealth, getSettings,
   listConversations, patchConversation, postUiCallback, putSettings, streamChat, uploadFile,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
@@ -79,6 +79,19 @@ export default function App() {
       toast(widget.mode === 'blocking' ? '已提交，AI 正在继续' : '已提交，将在下次对话交给 AI');
     } catch (e) {
       toast(e.message || '提交失败');
+    }
+  }, [toast]);
+
+  // 阻塞式提问：把回答提交给服务端，当前这一轮会继续输出
+  const onAskAnswer = useCallback(async (ask, text) => {
+    if (!ask?.id) { toast('该提问已结束'); return; }
+    try {
+      await answerAsk(ask.id, text);
+      setMessages((prev) => prev.map((m) => (
+        m.id === ask.id ? { ...m, ask: { ...m.ask, answered: true, answer: text } } : m
+      )));
+    } catch (e) {
+      toast(e.message || '回答提交失败');
     }
   }, [toast]);
 
@@ -234,6 +247,24 @@ export default function App() {
         } else if (ev.type === 'ask') {
           setMessages((prev) => prev.map((m, i) =>
             i === prev.length - 1 ? { ...ev.message, streaming: false } : m));
+        } else if (ev.type === 'ask_answer') {
+          setMessages((prev) => prev.map((m) => (
+            m.id === ev.id && ev.message ? { ...m, ...ev.message } : m
+          )));
+        } else if (ev.type === 'ask_timeout') {
+          setMessages((prev) => prev.map((m) => (
+            m.id === ev.id ? { ...m, ask: { ...m.ask, timedOut: true } } : m
+          )));
+        } else if (ev.type === 'continue') {
+          // 回答之后开启新的气泡，提问前的文字保留在独立消息里
+          setMessages((prev) => [...prev, {
+            id: `tmp-a-${Date.now()}`,
+            role: 'assistant',
+            content: '',
+            createdAt: new Date().toISOString(),
+            streaming: true,
+            tools: [],
+          }]);
         } else if (ev.type === 'done') {
           setMessages((prev) => prev.map((m, i) =>
             i === prev.length - 1
@@ -355,7 +386,7 @@ export default function App() {
                 return (
                   <MessageRow key={m.id} message={item} model={settings.model}
                               streaming={Boolean(m.streaming)} toast={toast}
-                              onAskAnswer={(text) => send(text)}
+                              onAskAnswer={onAskAnswer}
                               onUiCallback={onUiCallback} theme={theme}
                               collapseLines={settings.collapseLines} />
                 );

@@ -568,6 +568,13 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 .widget-status-expired { color: #e0a03a; }
 .widget-actions { display: flex; align-items: center; gap: 8px; }
 .widget-mode { font-size: 11px; color: var(--ui-muted); border: 1px solid var(--ui-border, #3c3c46); border-radius: 999px; padding: 1px 8px; }
+.widget-id { font-size: 10.5px; color: var(--ui-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; opacity: .8; }
+.widget-body { overflow: hidden; }
+.widget-body.is-collapsed { display: none; }
+.widget-collapsed-hint {
+  padding: 9px 12px; font-size: 12px; color: var(--ui-muted);
+  border-top: 1px solid var(--ui-border, #3c3c46);
+}
 .widget-frame {
   display: block; width: 100%; border: 0; background: transparent; min-height: 80px;
 }

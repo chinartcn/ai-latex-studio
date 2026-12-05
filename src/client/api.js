@@ -34,6 +34,8 @@ export const addMemory = (content, tags) =>
 export const deleteMemory = (id) => api(`/api/memories/${id}`, { method: 'DELETE' });
 export const postUiCallback = (widgetId, action, payload) =>
   api('/api/ui/callback', { method: 'POST', body: JSON.stringify({ widgetId, action, payload }) });
+export const answerAsk = (askId, answer) =>
+  api(`/api/ask/${encodeURIComponent(askId)}/answer`, { method: 'POST', body: JSON.stringify({ answer }) });
 export const getWidget = (id) => api(`/api/widgets/${id}`);
 
 /** SSE 流式对话：onEvent({type:'start'|'delta'|'done'|'error', ...}) */

@@ -262,12 +262,13 @@ $$
 
 | 工具 | 用途 | 关键参数 | 返回 |
 | --- | --- | --- | --- |
-| `ask_user` | 向用户提问并暂停本轮 | `question`；`options?`（最多 4 个） | 用户回答 |
+| `ask_user` | 向用户提问并**阻塞**本轮 | `question`；`options?`（字符串或 `{label,value}`，最多 6 个） | 用户回答（本轮继续） |
 | `node_run` | 编写并运行 Node.js 代码 | `code`；`timeout_ms?` | 退出码、stdout/stderr |
 | `fs_read` | 读取 `workspace/` 内文件 | `path`；`offset?`；`limit?` | 带行号文本 |
 | `fs_write` | 写入 / 追加 `workspace/` 内文件 | `path`；`content`；`append?` | 写入结果 |
 | `fs_list` | 列出 `workspace/` 目录 | `path?`；`recursive?` | 文件列表 |
-| `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`widget_id?` | 用户操作回调 |
+| `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`file?`；`html_file?`；`js_file?`；`widget_id?` | `widget_id` 与用户操作回调 |
+| `list_ui` | 列出本会话所有 UI 组件 | `limit?` | 组件 id、状态、最近回调 |
 | `remember` | 写入长期记忆 | `content`；`tags?` | 确认信息 |
 | `recall` | 检索长期记忆 | `query?` | 相关记忆列表 |
 
@@ -276,7 +277,8 @@ $$
 - 按步骤推进：`recall` 确认偏好 → `fs_list` 看目录 → `node_run` / `fs_write` 处理 → 用结果回答。
 - 只调用当前步骤真正需要的工具；同一轮可以请求多个工具，服务端会按顺序执行。
 - 工具返回失败时先读错误信息、调整参数再重试，不要原样重复调用。
-- 需要用户选择或填写时用 `render_ui`（blocking）或 `ask_user`；等待期间不要假设结果。
+- 需要用户选择或填写时用 `render_ui`（blocking）或 `ask_user`；`ask_user` 会阻塞到用户回答，答案会作为工具结果返回，**不要**在得到答案后再用文字重新问一遍。
+- 要修改或再次展示已有的 UI 组件，先用 `list_ui` 拿到 `widget_id`，再用 `render_ui` 传 `widget_id`。
 - 达到轮次上限仍未完成时，先总结当前进展并给出下一步建议，避免对话卡死。
 
 ### 8.2 Node 与文件工具
@@ -302,7 +304,9 @@ $$
   - `survey`：问卷。`data = { title, description, questions: [{ label, type: "single"|"multi"|"text"|"rating", options: [], max }] }`，用户提交后回调 `action="submit"`，`payload={ answers }`。
   - `todo`：待办清单。`data = { title, description, items: [{ text, done }] }`，用户增删勾选后回调 `action="change"`，`payload={ action, items }`。
   - `custom`：自定义 `html` + `js`（默认）。
-- `widget_id`：传入已有组件的 id 即可修改并重新渲染，不要重复创建。
+- `widget_id`：传入已有组件的 id 即可修改并重新渲染，不要重复创建。每次 `render_ui` 都会返回并分配一个唯一的 `widget_id`（界面上以 `#xxxxxxxx` 显示）。
+- `file` / `html_file` / `js_file`：从 `workspace/` 内加载界面文件。`file` 支持 `.html`（作为 HTML）、`.js`（作为 JS）、`.json`（可含 `{title, html, js, data, template, mode}`）；后两者分别只读取 HTML / JS。文件路径与 `fs_read` 相同，只能是 `workspace/` 内的相对路径。
+- 自动折叠：用户操作后界面默认折叠成一行，点击「展开」可继续操作。若希望保持展开，在 JS 里调用 `ore.config({ keepOpen: true })`（或设置 `window.ORE_KEEP_OPEN = true`）。
 
 `custom` 的 JS 约定（在 sandbox iframe 中运行）：
 
@@ -325,14 +329,23 @@ function render({ ore, data, widget }) {
 - 组件：`button({label, action, payload, color, block})`、`input`、`textarea`、`select({name, options, value})`、`checkbox`、`radio`、`rating`、`tag`、`card({title, desc, body, footer})`。
 - 布局：`row(html)`、`col(html)`。
 - 渲染：`mount(html)`、`append(html)`、`reportHeight()`。
-- 交互：`on(action, fn)`、`emit(action, payload)`、`formValue(root, name, type)`、`status(msg)`。
+- 交互：`on(action, fn)`、`emit(action, payload)`、`formValue(root, name, type)`、`status(msg)`、`config({ keepOpen })`。
 - 数据：`data`（即传入的 `data` 字段）、`widget`（`{id,title,mode,template}`）、`esc(text)`。
 
-只能使用上面列出的 API。不要臆造 `ore.textareaArea`、`ore.paragraph` 之类的名字；如果用到不存在的 API，界面会显示「界面脚本出错」。
+只能使用上面列出的 API。不要臆造 `ore.textareaArea`、`ore.paragraph` 之类的名字；未知 API 会返回空字符串并在控制台告警，渲染函数抛错时界面会显示「界面脚本出错」。
 
 规则：
 
 - 用 `blocking` 拿到结果后**不要再渲染同一个界面**，直接根据回调继续。
 - `nonblocking` 的回调可能在下一次用户消息时才到达；那时你会收到类似「组件收到回调 action=… payload=…」的系统提示，据此继续即可。
+- 需要多次更新同一个界面时，用 `list_ui` 找到 id，然后 `render_ui` 带 `widget_id` 覆盖 HTML/JS 或 `data`，不要新建重复组件。
 - 界面里不要发起网络请求、不要访问父页面 DOM，只通过 `ore.emit` 回传数据。
+
+### 8.4 阻塞式提问 `ask_user`
+
+- 调用 `ask_user({ question, options })` 后本轮立即暂停，用户回答后**同一轮**继续，答案作为工具结果返回。
+- `options` 每项可以是字符串，也可以是 `{label, value}` 对象：`label` 用于显示，`value` 用于回传。最多 6 个。
+- 适合少量、必须确认的信息（是否继续、二选一）。需要填表、多问题、复杂交互时优先用 `render_ui`（blocking）。
+- 等待最长 10 分钟；超时后提问会标记为超时，你应在最终回答里说明未收到回答。
+- 不要在用户回答后用文字再问一遍，直接使用返回的答案继续任务。
 

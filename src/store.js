@@ -105,6 +105,17 @@ export function updateMessageContent(id, messageId, content) {
   return m;
 }
 
+export function updateMessage(id, messageId, patch = {}) {
+  const c = getConversation(id);
+  if (!c) return null;
+  const m = c.messages.find((x) => x.id === messageId);
+  if (!m) return null;
+  Object.assign(m, patch);
+  c.updatedAt = now();
+  writeConversation(c);
+  return m;
+}
+
 export function removeLastAssistant(id) {
   const c = getConversation(id);
   if (!c) return false;
