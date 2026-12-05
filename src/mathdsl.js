@@ -265,8 +265,170 @@ function parseLoop(tokens, i, kind, text, line) {
   return { node: { type: kind, header, body: body.nodes, line }, next: body.next };
 }
 
+/* ------------------------------------------------------------------
+ * 简易 JIT：把“直线型” for 循环体翻译成原生 JS（只支持数值表达式/赋值），
+ * 循环次数多时避免每轮走 mathjs 解释器。任何不支持的写法都会安全回退。
+ * ------------------------------------------------------------------ */
+const JIT_FUNCS = {
+  sin: 'Math.sin', cos: 'Math.cos', tan: 'Math.tan',
+  asin: 'Math.asin', acos: 'Math.acos', atan: 'Math.atan', atan2: 'Math.atan2',
+  sinh: 'Math.sinh', cosh: 'Math.cosh', tanh: 'Math.tanh',
+  exp: 'Math.exp', ln: 'Math.log', log10: 'Math.log10', log2: 'Math.log2', log: 'Math.log',
+  sqrt: 'Math.sqrt', cbrt: 'Math.cbrt', abs: 'Math.abs',
+  floor: 'Math.floor', ceil: 'Math.ceil', round: 'Math.round', sign: 'Math.sign',
+  min: 'Math.min', max: 'Math.max', pow: 'Math.pow', hypot: 'Math.hypot',
+};
+const JIT_CONSTS = {
+  pi: 'Math.PI', PI: 'Math.PI', e: 'Math.E', E: 'Math.E',
+  tau: '(2 * Math.PI)', phi: '((1 + Math.sqrt(5)) / 2)',
+};
+
+/** 把 math 表达式翻译为 JS；不支持时抛错，由调用方回退到解释执行 */
+function jitExpr(expr, scope, known) {
+  const s = String(expr);
+  let i = 0;
+  const skip = () => { while (i < s.length && /\s/.test(s[i])) i += 1; };
+  const has = (name) => Object.prototype.hasOwnProperty.call(scope, name);
+
+  function parseExpr() {
+    let code = parseTerm();
+    for (;;) {
+      skip();
+      const ch = s[i];
+      if (ch !== '+' && ch !== '-') return code;
+      i += 1;
+      code = `(${code} ${ch} ${parseTerm()})`;
+    }
+  }
+  function parseTerm() {
+    let code = parseUnary();
+    for (;;) {
+      skip();
+      const ch = s[i];
+      if (ch !== '*' && ch !== '/') return code;
+      i += 1;
+      code = `(${code} ${ch} ${parseUnary()})`;
+    }
+  }
+  function parseUnary() {
+    skip();
+    if (s[i] === '+') { i += 1; return parseUnary(); }
+    if (s[i] === '-') { i += 1; return `(-${parseUnary()})`; }
+    return parsePower();
+  }
+  function parsePower() {
+    const base = parseAtom();
+    skip();
+    if (s[i] !== '^') return base;
+    i += 1;
+    return `Math.pow(${base}, ${parseUnary()})`;
+  }
+  function parseAtom() {
+    skip();
+    const ch = s[i];
+    if (ch === '(') {
+      i += 1;
+      const inner = parseExpr();
+      skip();
+      if (s[i] !== ')') throw new Error('缺少右括号');
+      i += 1;
+      return `(${inner})`;
+    }
+    const num = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(s.slice(i));
+    if (num) { i += num[0].length; return num[0]; }
+    const idm = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(i));
+    if (!idm) throw new Error(`不支持的片段：${s.slice(i)}`);
+    const name = idm[0];
+    i += name.length;
+    skip();
+    if (s[i] === '(') {
+      if (has(name)) throw new Error(`作用域函数 ${name} 不支持 JIT`);
+      i += 1;
+      const args = [];
+      skip();
+      if (s[i] === ')') i += 1;
+      else {
+        for (;;) {
+          args.push(parseExpr());
+          skip();
+          if (s[i] === ',') { i += 1; continue; }
+          if (s[i] === ')') { i += 1; break; }
+          throw new Error('函数参数需要逗号分隔');
+        }
+      }
+      if (!args.length) throw new Error(`函数 ${name} 缺少参数`);
+      if ((name === 'log' || name === 'ln') && args.length === 2) {
+        return `(Math.log(${args[0]}) / Math.log(${args[1]}))`;
+      }
+      const fn = JIT_FUNCS[name];
+      if (!fn) throw new Error(`函数 ${name} 不支持 JIT`);
+      return `${fn}(${args.join(', ')})`;
+    }
+    if (has(name)) {
+      const v = scope[name];
+      if (typeof v !== 'number' && typeof v !== 'boolean') throw new Error(`变量 ${name} 不是数值`);
+      return `S[${JSON.stringify(name)}]`;
+    }
+    if (JIT_CONSTS[name]) return JIT_CONSTS[name];
+    if (known.has(name)) return `S[${JSON.stringify(name)}]`;
+    throw new Error(`未定义变量 ${name}`);
+  }
+
+  const out = parseExpr();
+  skip();
+  if (i < s.length) throw new Error(`不支持的字符：${s[i]}`);
+  return out;
+}
+
+/** 尝试把 for 循环编译成原生 JS；成功返回被赋值的变量名，失败返回 null */
+function tryJitForLoop(node, spec, start, end, stepValue, scope) {
+  const assigned = [];
+  const stmts = [];
+  const known = new Set([...Object.keys(scope), spec.name]);
+  for (const item of node.body) {
+    if (item.type !== 'stmt') return null;
+    const text = String(item.text || '').trim();
+    if (!text) continue;
+    if (/^(?:print|show|display)\s*\(/.test(text)) return null;
+    const assign = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*([\s\S]+)$/.exec(text);
+    try {
+      if (assign) {
+        stmts.push('S[' + JSON.stringify(assign[1]) + '] = ' + jitExpr(assign[2], scope, known) + ';');
+        known.add(assign[1]);
+        assigned.push(assign[1]);
+      } else {
+        stmts.push('void (' + jitExpr(text, scope, known) + ');');
+      }
+    } catch {
+      return null;
+    }
+  }
+  const cond = stepValue > 0 ? '__i <= end' : '__i >= end';
+  const code = 'for (let __i = start; ' + cond + '; __i += step) {\n'
+    + 'S[' + JSON.stringify(spec.name) + '] = __i;\n' + stmts.join('\n') + '\n}';
+  let fn;
+  try {
+    fn = new Function('S', 'start', 'end', 'step', code);
+  } catch {
+    return null;
+  }
+  const snapshot = { ...scope };
+  try {
+    fn(scope, start, end, stepValue);
+  } catch {
+    for (const key of Object.keys(scope)) delete scope[key];
+    Object.assign(scope, snapshot);
+    return null;
+  }
+  return assigned;
+}
+
 /** 执行 .math 脚本，返回 { output, lastTex, lastLabel, variables, count } */
-export function runMathScript(source) {
+export function runMathScript(source, options = {}) {
+  const rawTimeout = Number(options.timeoutMs);
+  const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0
+    ? Math.min(600000, Math.max(500, rawTimeout))
+    : MAX_MS;
   const scope = createMathScope();
   const numericNames = new Set();
   const symbolicValues = {};
@@ -294,8 +456,9 @@ export function runMathScript(source) {
   const countStep = (line) => {
     steps += 1;
     if (steps > MAX_STEPS) throw new Error(`第 ${line} 行：执行步骤过多（超过 ${MAX_STEPS} 步）`);
-    if (Date.now() - startedAt > MAX_MS) {
-      throw new Error(`执行超时（超过 ${MAX_MS / 1000} 秒），请减少循环次数或改写为向量化表达式`);
+    if (Date.now() - startedAt > timeoutMs) {
+      const sec = Math.round(timeoutMs / 100) / 10;
+      throw new Error(`执行超时（超过 ${sec} 秒），请减少循环次数、提高 timeout，或改写为向量化表达式`);
     }
   };
 
@@ -454,6 +617,21 @@ export function runMathScript(source) {
         if (stepValue === 0) throw new Error(`第 ${node.line} 行：for 的步长不能为 0`);
         const total = Math.floor(Math.abs((end - start) / stepValue)) + 1;
         if (total > MAX_LOOP) throw new Error(`第 ${node.line} 行：for 循环超过 ${MAX_LOOP} 次，请减少次数或改写为向量化表达式`);
+
+        // 多次循环优先走原生 JIT，失败时回退到逐条解释
+        const jitAssigned = total > 1
+          ? tryJitForLoop(node, spec, start, end, stepValue, scope)
+          : null;
+        if (jitAssigned) {
+          numericNames.add(spec.name);
+          delete symbolicValues[spec.name];
+          for (const name of jitAssigned) {
+            numericNames.add(name);
+            delete symbolicValues[name];
+          }
+          countStep(node.line);
+          continue;
+        }
 
         numericNames.add(spec.name);
         delete symbolicValues[spec.name];

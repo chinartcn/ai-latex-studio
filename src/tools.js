@@ -192,13 +192,14 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'math',
-      description: '执行 .math 脚本（Math DSL）：低级支持数值表达式、变量、函数定义、print；高级支持 simplify/expand/factor/solve/diff/integrate/defint/limit/subst 符号命令；控制流支持 if/else if/else、for、while、break、continue。数值变量会自动代入符号命令，符号结果可赋值后继续使用。默认只求解不画图；render:true 时只渲染最后一个符号结果。code 与 file 二选一。',
+      description: '执行 .math 脚本（Math DSL）：低级支持数值表达式、变量、函数定义、print；高级支持 simplify/expand/factor/solve/diff/integrate/defint/limit/subst 符号命令；控制流支持 if/else if/else、for、while、break、continue。数值变量会自动代入符号命令，符号结果可赋值后继续使用。默认只求解不画图；render:true 时只渲染最后一个符号结果；timeout 可自定义执行超时（秒）。code 与 file 二选一。',
       parameters: {
         type: 'object',
         properties: {
           code: { type: 'string', description: '.math 脚本内容；与 file 二选一' },
           file: { type: 'string', description: 'workspace/ 内的 .math 文件路径；与 code 二选一' },
           render: { type: 'boolean', description: '默认 false（只求解不画图）；true 时编译并显示最后一个符号结果' },
+          timeout: { type: 'number', description: '执行超时时间（秒），默认 30，范围 0.5-600' },
         },
       },
     },
@@ -508,7 +509,9 @@ async function execMathScript(args, ctx) {
 
   let res;
   try {
-    res = runMathScript(source);
+    const timeoutSec = Number(args?.timeout);
+    const timeoutMs = Number.isFinite(timeoutSec) && timeoutSec > 0 ? timeoutSec * 1000 : undefined;
+    res = runMathScript(source, { timeoutMs });
   } catch (e) {
     return `Math 脚本执行失败：${e?.message || e}`;
   }

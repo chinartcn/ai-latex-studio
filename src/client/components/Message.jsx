@@ -625,6 +625,12 @@ export function MessageRow({ message, model, streaming = false, toast, onAskAnsw
           <span>{isUser ? '你' : `AI · ${model || ''}`}</span>
           {message.interrupted && <span className="msg-interrupted">已中断</span>}
           <span className="msg-time">{time}</span>
+          {!streaming && String(message.content || '').trim() && (
+            <button className="msg-copy" title="复制为 Markdown"
+                    onClick={() => copyText(message.content || '', toast, '已复制 Markdown')}>
+              复制 MD
+            </button>
+          )}
         </div>
         <div ref={bodyRef}
              className={`msg-body${collapsed ? ' is-collapsed' : ''}`}

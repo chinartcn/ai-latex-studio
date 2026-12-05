@@ -227,6 +227,8 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 .msg-meta { display: flex; gap: 10px; align-items: center; font-size: 11px; color: var(--ui-muted); margin-bottom: 7px; }
 .msg-row.user .msg-meta { color: #dce8ff; justify-content: flex-end; }
 .msg-time { opacity: .75; }
+.msg-copy { margin-left: auto; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--ui-border, #3c3c46); background: transparent; color: var(--ui-muted); font-size: 10.5px; cursor: pointer; }
+.msg-copy:hover { color: var(--ui-text); border-color: var(--ui-accent, #6b8afd); }
 .msg-content { line-height: 1.75; word-break: break-word; }
 .msg-body.is-collapsed { overflow: hidden; position: relative; }
 .msg-body.is-collapsed::after {
