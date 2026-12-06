@@ -289,24 +289,43 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'canvas',
-      description: '用 @napi-rs/canvas 创建和绘制位图画布。先 action=create 创建空白画布，之后用 action=draw 传 canvas_id 和 ops 多次追加绘制，action=render 把当前画布输出为 PNG 并显示在对话中；默认字体为内置 Minecraft。',
+      description: '用 @napi-rs/canvas 创建和绘制位图画布。先 action=create 创建空白画布，之后用 action=draw 传 canvas_id 和 ops 多次追加绘制，或用 action=script 直接执行 JS 操作画布；action=render 显示当前画布，action=save 保存为图片文件；默认字体为内置 Minecraft。',
       parameters: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['create', 'draw', 'render', 'info', 'list', 'delete'], description: 'create 新建空白画布；draw 追加绘制；render 显示当前画布；info 查看信息；list 列出画布；delete 删除' },
-          canvas_id: { type: 'string', description: 'create 返回的画布 id（cv_xxx），draw/render/info/delete 时必填' },
+          action: { type: 'string', enum: ['create', 'draw', 'script', 'render', 'save', 'info', 'list', 'delete'], description: 'create 新建空白画布；draw 追加绘制；script 执行 JS 绘图；render 显示当前画布；save 保存为图片；info 查看信息；list 列出画布；delete 删除' },
+          canvas_id: { type: 'string', description: 'create 返回的画布 id（cv_xxx），draw/script/render/save/info/delete 时必填' },
           width: { type: 'number', description: 'create：宽度，默认 800，32-2048' },
           height: { type: 'number', description: 'create：高度，默认 480，32-2048' },
           background: { type: 'string', description: 'create：背景色，默认 #ffffff；填 transparent 表示透明' },
           ops: {
             type: 'array',
             items: { type: 'object' },
-            description: 'draw：操作数组。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}；颜色用 #rrggbb / rgba(...)，图片 path 为 workspace/ 内路径',
+            description: 'draw：操作数组。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)，图片 path 支持 workspace 相对路径或绝对路径',
           },
-          title: { type: 'string', description: '显示标题（render/draw 时可选）' },
-          show: { type: 'boolean', description: 'draw 后是否立即显示，默认 true' },
+          code: { type: 'string', description: 'script：直接执行的 JS 代码。可用 ctx、canvas、width、height，以及 ore.rect/circle/line/text/path/image/clear/background/op；异步可用 await，例如 await ore.image("a.png", 10, 10, 80, 80)' },
+          path: { type: 'string', description: 'save：保存到 workspace 的相对路径，默认 canvas/<canvas_id>.png；按扩展名支持 .png/.jpg/.webp' },
+          title: { type: 'string', description: '显示标题（render/draw/script 时可选）' },
+          show: { type: 'boolean', description: 'draw/script 后是否立即显示，默认 true' },
         },
         required: ['action'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_image',
+      description: '读取本地图片并显示在对话中。path 可以是 workspace 相对路径或本机绝对路径，支持 png/jpg/webp/gif/bmp/svg；返回图片尺寸、格式与大小，外部图片会复制到 workspace/images/ 后展示。',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: '图片路径：workspace 相对路径（如 images/a.png）或绝对路径（如 /Users/me/a.png）' },
+          title: { type: 'string', description: '显示标题，默认使用文件名' },
+          max_width: { type: 'number', description: '可选：宽度超过该值时等比缩小（输出 PNG）' },
+          show: { type: 'boolean', description: '是否显示在对话中，默认 true' },
+        },
+        required: ['path'],
       },
     },
   },
@@ -1656,7 +1675,7 @@ async function execCanvas(args, ctx) {
       background: args?.background,
     });
     return `已创建空白画布 canvas_id=${doc.id}（${doc.width}x${doc.height}，背景 ${doc.background}）。` +
-      '后续用 action=draw 传 canvas_id 和 ops 继续绘制，action=render 显示。';
+      '后续用 action=draw 传 ops，或 action=script 直接执行 JS 绘制；action=save 保存图片。';
   }
 
   if (action === 'draw') {
@@ -1670,12 +1689,31 @@ async function execCanvas(args, ctx) {
     return `已向 canvas_id=${doc.id} 追加 ${args.ops.length} 个操作，共 ${doc.ops.length} 个，并更新对话中的画布（widget_id=${pub.id}，PNG：canvas/${doc.id}.png）。`;
   }
 
+  if (action === 'script') {
+    if (!id) throw new Error('script 需要 canvas_id');
+    const code = String(args?.code || '').trim();
+    if (!code) throw new Error('script 需要 code');
+    const doc = canvas.addCanvasOps(id, [{ op: 'script', code }]);
+    if (args?.show === false) {
+      await canvas.renderCanvasPng(id);
+      return `已在 canvas_id=${doc.id} 执行 JS，共 ${doc.ops.length} 个操作。`;
+    }
+    const pub = await presentCanvas(doc, ctx, args?.title);
+    return `已在 canvas_id=${doc.id} 执行 JS，共 ${doc.ops.length} 个操作，并更新对话中的画布（widget_id=${pub.id}，PNG：canvas/${doc.id}.png）。`;
+  }
+
   if (action === 'render' || action === 'show') {
     if (!id) throw new Error('render 需要 canvas_id');
     const doc = canvas.getCanvasDoc(id);
     if (!doc) throw new Error(`画布不存在：${id}`);
     const pub = await presentCanvas(doc, ctx, args?.title);
     return `已显示画布 canvas_id=${doc.id}（widget_id=${pub.id}，PNG：canvas/${doc.id}.png）。`;
+  }
+
+  if (action === 'save') {
+    if (!id) throw new Error('save 需要 canvas_id');
+    const saved = await canvas.saveCanvasImage(id, args?.path);
+    return `已保存画布 ${id} 到 workspace/${saved.rel}（${saved.format}，${(saved.size / 1024).toFixed(1)} KB）。`;
   }
 
   if (action === 'info') {
@@ -1700,7 +1738,54 @@ async function execCanvas(args, ctx) {
     return canvas.deleteCanvasDoc(id) ? `已删除画布 ${id}。` : `画布不存在：${id}`;
   }
 
-  throw new Error('action 必须是 create / draw / render / info / list / delete');
+  throw new Error('action 必须是 create / draw / script / render / save / info / list / delete');
+}
+
+async function execReadImage(args, ctx) {
+  const src = String(args?.path || '').trim();
+  if (!src) throw new Error('请提供图片路径');
+  const maxWidth = Math.max(0, Number(args?.max_width) || 0);
+  const info = await canvas.readLocalImage(src, { maxWidth });
+  const title = String(args?.title || path.basename(info.abs) || '图片').slice(0, 80);
+
+  let rel = '';
+  if (!path.isAbsolute(src) && !maxWidth) {
+    const maybe = src.replace(/^workspace\//, '');
+    try {
+      if (workspace.safePath(maybe) === info.abs) rel = maybe;
+    } catch { /* 复制到 workspace */ }
+  }
+  if (!rel) {
+    const base = path.basename(info.abs, path.extname(info.abs)).replace(/[^\w.-]+/g, '_').slice(0, 40) || 'image';
+    let mtime = 0;
+    try { mtime = fs.statSync(info.abs).mtimeMs; } catch { /* ignore */ }
+    const hash = crypto.createHash('sha1').update(`${info.abs}|${mtime}|${maxWidth}`).digest('hex').slice(0, 8);
+    const ext = info.ext === 'jpeg' ? 'jpg' : info.ext;
+    rel = `images/${base}-${hash}.${ext}`;
+    const abs = workspace.safePath(rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, info.buffer);
+  }
+
+  const sizeText = `${(info.size / 1024).toFixed(1)} KB`;
+  const dims = info.width && info.height ? `${info.width}x${info.height}` : 'SVG';
+  if (args?.show === false) {
+    return `已读取图片 ${title}（${dims}，${info.ext}，${sizeText}），workspace 路径：${rel}。`;
+  }
+
+  const url = `/api/workspace/raw?path=${encodeURIComponent(rel)}`;
+  const html = `<div style="padding:8px;text-align:center"><img src="${url}" alt="${escHtml(title)}" style="max-width:100%;height:auto;border-radius:8px;display:block;margin:0 auto"/></div>`;
+  const w = widgets.createWidget({
+    conversationId: ctx?.conversationId,
+    title,
+    template: 'custom',
+    html,
+    data: { image: { path: rel, width: info.width, height: info.height, format: info.ext, size: info.size } },
+  });
+  const pub = widgets.publicWidget(w);
+  ctx?.uiWidgets?.push(pub);
+  ctx?.send?.({ type: 'ui', widget: pub });
+  return `已读取图片 ${title}（${dims}，${info.ext}，${sizeText}），已显示在对话（widget_id=${pub.id}），workspace 路径：${rel}。`;
 }
 
 export async function executeTool(name, args, ctx = {}) {
@@ -1781,6 +1866,7 @@ export async function executeTool(name, args, ctx = {}) {
     }
     if (name === 'chart') return execChart(args, ctx);
     if (name === 'canvas') return await execCanvas(args, ctx);
+    if (name === 'read_image') return await execReadImage(args, ctx);
     if (name === 'math_plot') {
       return await execMathPlot(args, ctx);
     }

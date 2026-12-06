@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import vm from 'node:vm';
 import { createCanvas, GlobalFonts, loadImage, Path2D } from '@napi-rs/canvas';
 import { PATHS } from './config.js';
 import * as workspace from './workspace.js';
@@ -13,6 +14,7 @@ const MAX_SIZE = 2048;
 const MIN_SIZE = 32;
 const MAX_OPS_PER_CALL = 200;
 const MAX_OPS_TOTAL = 5000;
+const MAX_SCRIPT_CHARS = 20000;
 export const DEFAULT_FONT = 'Minecraft';
 const PNG_REL_DIR = 'canvas';
 
@@ -156,6 +158,81 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function resolveImagePath(p) {
+  const s = String(p || '').trim();
+  if (!s) throw new Error('图片路径不能为空');
+  return path.isAbsolute(s) ? s : workspace.safePath(s.replace(/^workspace\//, ''));
+}
+
+function readImageBuffer(p) {
+  const abs = resolveImagePath(p);
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`图片不存在：${p}`);
+  const st = fs.statSync(abs);
+  if (st.size > 40 * 1024 * 1024) throw new Error('图片超过 40MB 限制');
+  return { abs, buffer: fs.readFileSync(abs), size: st.size };
+}
+
+/** 画布内可用的绘图助手，供 script 操作 / 直接 JS 使用 */
+export function createCanvasHelpers(ctx) {
+  const canvas = ctx.canvas;
+  const api = {
+    ctx,
+    canvas,
+    width: canvas.width,
+    height: canvas.height,
+    font: DEFAULT_FONT,
+    op: (op) => applyOp(ctx, op),
+    clear: () => applyOp(ctx, { op: 'clear' }),
+    background: (color) => applyOp(ctx, { op: 'background', color }),
+    rect: (x, y, w, h, opts) => applyOp(ctx, { op: 'rect', x, y, w, h, ...(opts || {}) }),
+    circle: (x, y, r, opts) => applyOp(ctx, { op: 'circle', x, y, r, ...(opts || {}) }),
+    line: (x1, y1, x2, y2, opts) => applyOp(ctx, { op: 'line', x: x1, y: y1, x2, y2, ...(opts || {}) }),
+    text: (text, x, y, opts) => applyOp(ctx, { op: 'text', text, x, y, ...(opts || {}) }),
+    path: (d, opts) => applyOp(ctx, { op: 'path', d, ...(opts || {}) }),
+    image: (p, x, y, w, h) => applyOp(ctx, { op: 'image', path: p, x, y, w, h }),
+    loadImage: async (p) => {
+      const { buffer } = readImageBuffer(p);
+      return loadImage(buffer);
+    },
+  };
+  return api;
+}
+
+/** 执行画布 JS（可 await；ctx / canvas / ore 均可直接使用） */
+export async function runCanvasScript(ctx, code, { canvasId } = {}) {
+  ensureFonts();
+  const src = String(code || '').trim();
+  if (!src) throw new Error('js 不能为空');
+  if (src.length > MAX_SCRIPT_CHARS) throw new Error(`js 过长（最多 ${MAX_SCRIPT_CHARS} 字符）`);
+  const helpers = createCanvasHelpers(ctx);
+  const sandbox = {
+    console,
+    Math,
+    Date,
+    JSON,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Promise,
+    width: ctx.canvas.width,
+    height: ctx.canvas.height,
+    ctx,
+    canvas: ctx.canvas,
+    ore: helpers,
+    canvasId: canvasId || '',
+  };
+  sandbox.globalThis = sandbox;
+  const context = vm.createContext(sandbox);
+  const fn = vm.runInContext(
+    `(async function (ctx, canvas, ore, width, height) {\n${src}\n})`,
+    context,
+    { timeout: 5000, filename: 'canvas-script.js' },
+  );
+  return fn(ctx, ctx.canvas, helpers, ctx.canvas.width, ctx.canvas.height);
+}
+
 async function applyOp(ctx, op) {
   const alpha = op.alpha === undefined ? 1 : Math.max(0, Math.min(1, Number(op.alpha) || 0));
   ctx.save();
@@ -218,24 +295,24 @@ async function applyOp(ctx, op) {
       break;
     }
     case 'image': {
-      const rel = String(op.path || '').replace(/^workspace\//, '');
-      if (!rel) throw new Error('image 操作需要 path（workspace 内图片）');
-      const abs = workspace.safePath(rel);
-      if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`图片不存在：${rel}`);
-      const img = await loadImage(fs.readFileSync(abs));
+      const { buffer } = readImageBuffer(op.path);
+      const img = await loadImage(buffer);
       const w = Number(op.w ?? op.width) || img.width;
       const h = Number(op.h ?? op.height) || img.height;
       ctx.drawImage(img, x, y, w, h);
       break;
     }
+    case 'script':
+      await runCanvasScript(ctx, String(op.code || ''), { canvasId: op.canvasId });
+      break;
     default:
       throw new Error(`不支持的操作：${op.op}`);
   }
   ctx.restore();
 }
 
-/** 渲染画布为 PNG buffer */
-export async function renderCanvasPng(id) {
+/** 渲染画布为 PNG / JPEG / WebP buffer */
+export async function renderCanvasPng(id, { format = 'png' } = {}) {
   ensureFonts();
   const doc = getCanvasDoc(id);
   if (!doc) throw new Error(`画布不存在：${id}`);
@@ -246,17 +323,61 @@ export async function renderCanvasPng(id) {
     ctx.fillRect(0, 0, doc.width, doc.height);
   }
   for (const op of doc.ops) await applyOp(ctx, op);
-  return canvas.encode('png');
+  const fmt = ['png', 'jpeg', 'webp', 'avif'].includes(String(format).toLowerCase())
+    ? String(format).toLowerCase()
+    : 'png';
+  return canvas.encode(fmt);
+}
+
+/** 把画布保存为 workspace 内的图片文件（按扩展名决定格式） */
+export async function saveCanvasImage(id, relPath) {
+  const doc = getCanvasDoc(id);
+  if (!doc) throw new Error(`画布不存在：${id}`);
+  const rel = String(relPath || `canvas/${id}.png`).trim().replace(/^workspace\//, '');
+  const ext = (path.extname(rel).slice(1) || 'png').toLowerCase();
+  const requested = ext === 'jpg' ? 'jpeg' : ext;
+  const format = ['png', 'jpeg', 'webp', 'avif'].includes(requested) ? requested : 'png';
+  const buf = await renderCanvasPng(id, { format });
+  const abs = workspace.safePath(rel);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, buf);
+  return {
+    rel,
+    size: buf.length,
+    format,
+    buffer: buf,
+    url: `/api/workspace/raw?path=${encodeURIComponent(rel)}`,
+  };
 }
 
 /** 渲染并写入 workspace/canvas/<id>.png，返回相对路径 */
 export async function exportCanvasPng(id) {
-  const buf = await renderCanvasPng(id);
-  const rel = `${PNG_REL_DIR}/${id}.png`;
-  const abs = workspace.safePath(rel);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, buf);
-  return { rel, buffer: buf, url: `/api/canvas/${id}/image` };
+  const saved = await saveCanvasImage(id, `${PNG_REL_DIR}/${id}.png`);
+  return { rel: saved.rel, buffer: saved.buffer, url: saved.url };
+}
+
+/** 读取本地图片（workspace 相对路径或绝对路径），可选等比缩小 */
+export async function readLocalImage(p, { maxWidth } = {}) {
+  const { abs, buffer, size } = readImageBuffer(p);
+  const ext = (path.extname(abs).slice(1) || 'png').toLowerCase();
+  if (ext === 'svg' || buffer.slice(0, 400).toString('utf8').includes('<svg')) {
+    return { abs, ext: 'svg', size, width: 0, height: 0, buffer };
+  }
+  const img = await loadImage(buffer);
+  let out = buffer;
+  let outExt = ext;
+  let width = img.width;
+  let height = img.height;
+  const limit = Number(maxWidth) || 0;
+  if (limit > 0 && width > limit) {
+    width = Math.max(1, Math.round(limit));
+    height = Math.max(1, Math.round((img.height * width) / img.width));
+    const c = createCanvas(width, height);
+    c.getContext('2d').drawImage(img, 0, 0, width, height);
+    out = await c.encode('png');
+    outExt = 'png';
+  }
+  return { abs, ext: outExt, size: out.length, width, height, buffer: out };
 }
 
 export function publicCanvas(doc) {

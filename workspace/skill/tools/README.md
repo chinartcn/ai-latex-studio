@@ -1,13 +1,13 @@
 # 工具导览
 
-本项目内置 35 个工具，按用途分为六类。每个工具都有独立文档，写明用途、参数、返回与示例。
+本项目内置 36 个工具，按用途分为六类。每个工具都有独立文档，写明用途、参数、返回与示例。
 写交互界面 / 悬浮窗前，先读 [ore-api.md](ore-api.md) —— widget 运行时的完整 API 参考（组件、状态、生命周期、页面操作、通信、主题、持久化等）。复杂交互界面用 [lit.md](lit.md) 的 Lit 组件写法。
 
 > `ore-api.md` / `lit.md` 是**参考资料**，不是工具名；不要把它们当作 `lit(...)`、`ore-api(...)` 调用。工具只能是下表中带反引号的名称。
 
 ## MCP 动态工具
 
-在设置面板「MCP · 工具服务器」中启用远程 MCP Server 后，其工具会自动加入模型工具列表，命名为 `mcp_<服务器名>_<工具名>`，不占用下方 35 个内置工具名额。参数按各工具的 JSON Schema 传入，详见 [mcp.md](mcp.md)。
+在设置面板「MCP · 工具服务器」中启用远程 MCP Server 后，其工具会自动加入模型工具列表，命名为 `mcp_<服务器名>_<工具名>`，不占用下方 36 个内置工具名额。参数按各工具的 JSON Schema 传入，详见 [mcp.md](mcp.md)。
 
 ## 数学与排版
 
@@ -20,6 +20,7 @@
 | `math_plot` | 绘制一元函数图像 | [math_plot.md](math_plot.md) |
 | `chart` | 用 Chart.js 展示柱状/折线/饼图等 | [chart.md](chart.md) |
 | `canvas` | 用 @napi-rs/canvas 绘制位图并输出 PNG | [canvas.md](canvas.md) |
+| `read_image` | 读取本地图片并显示在对话中 | [read_image.md](read_image.md) |
 | `save_svg` | 把编译好的 SVG 保存到 workspace | [save_svg.md](save_svg.md) |
 
 ## 交互与界面

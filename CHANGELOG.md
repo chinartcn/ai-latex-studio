@@ -13,6 +13,8 @@
 ### 新增
 
 - 新增 `canvas` 工具：基于 `@napi-rs/canvas` 创建持久化位图画布，先 `create` 建空画布，再用 `draw` 多次追加矩形、圆形、直线、文字、路径与图片，`render` 输出 PNG 并以同一张卡片更新在对话中；默认使用内置 Minecraft 字体。
+- `canvas` 工具支持 `script` 直接执行 JS 操作 `ctx` / `canvas`（提供 `ore.rect/circle/line/text/image` 等助手，作为 `script` 操作持久化并重放），并新增 `save` 按 png/jpg/webp 保存到任意 `workspace/` 路径。
+- 新增 `read_image` 工具：从 workspace 相对路径或本机绝对路径读取 PNG/JPEG/WebP/GIF/BMP/SVG，可等比缩放，外部图片自动复制到 `workspace/images/` 并显示在对话中。
 - Ore API 1.9.0：新增 `ore.canvas`（`create/draw/get/list/remove/imageUrl`）与 `/api/canvas/*` 接口，widget 与扩展可直接调用服务端画布。
 - 新增 `chart` 工具：用 Chart.js 在对话中直接展示柱状、折线、饼图、环形、雷达、极坐标、散点与气泡图；支持内联 `data`（记录数组 / `{labels,datasets}` / `{labels,series}`）或读取 `workspace/` 内的 `.json` / `.csv` / `.tsv`。
 - Ore API 1.8.0：widget 与扩展页面内置 Chart.js 4，新增 `ore.chart(canvas, config)` / `ore.Chart`；`vendor/chart/chart.umd.js` 由 `npm run build:chart` 从 `node_modules` 复制，离线包可用。
