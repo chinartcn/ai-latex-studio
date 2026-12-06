@@ -96,6 +96,41 @@ function upsertUiWidget(setMessages, widget) {
   });
 }
 
+/** 把高频流式增量合并到一帧内更新，避免每个 token 触发整页重渲染 */
+function createDeltaBuffer(apply) {
+  let content = '';
+  let reasoning = '';
+  let raf = 0;
+  let timer = 0;
+  const cancel = () => {
+    if (raf) cancelAnimationFrame(raf);
+    if (timer) clearTimeout(timer);
+    raf = 0;
+    timer = 0;
+  };
+  const flush = () => {
+    cancel();
+    if (!content && !reasoning) return;
+    const c = content;
+    const r = reasoning;
+    content = '';
+    reasoning = '';
+    apply(c, r);
+  };
+  const schedule = () => {
+    if (raf) return;
+    raf = requestAnimationFrame(flush);
+    // 后台标签页 rAF 可能不触发，用定时器兜底
+    timer = setTimeout(flush, 80);
+  };
+  return {
+    delta(t) { content += t; schedule(); },
+    reasoning(t) { reasoning += t; schedule(); },
+    flush,
+    reset() { content = ''; reasoning = ''; cancel(); },
+  };
+}
+
 /** 只更新最后一条 assistant 消息；如果最后一条不是 assistant，则补一条，避免把输出写进用户消息 */
 function patchLastAssistant(setMessages, fn) {
   setMessages((prev) => {
@@ -126,12 +161,14 @@ function mergeFloat(prev, widget, closed = false) {
 }
 
 import { OreButton, OreDivider, OreSpinner, OreSwitch, OreTag } from './components/Ore.jsx';
-import { SettingsDrawer, SkillModal } from './components/SettingsDrawer.jsx';
 import { ExtensionsModal, ExtensionSlot } from './components/ExtensionsModal.jsx';
-import { LatexEditor } from './components/LatexEditor.jsx';
-import { MemoryModal } from './components/MemoryModal.jsx';
-import { ArtifactsPanel } from './components/ArtifactsPanel.jsx';
-import { CommandPalette } from './components/CommandPalette.jsx';
+// 弹窗/侧栏面板按需加载，减少首屏 JS
+const SettingsDrawer = React.lazy(() => import('./components/SettingsDrawer.jsx').then((m) => ({ default: m.SettingsDrawer })));
+const SkillModal = React.lazy(() => import('./components/SettingsDrawer.jsx').then((m) => ({ default: m.SkillModal })));
+const LatexEditor = React.lazy(() => import('./components/LatexEditor.jsx').then((m) => ({ default: m.LatexEditor })));
+const MemoryModal = React.lazy(() => import('./components/MemoryModal.jsx').then((m) => ({ default: m.MemoryModal })));
+const ArtifactsPanel = React.lazy(() => import('./components/ArtifactsPanel.jsx').then((m) => ({ default: m.ArtifactsPanel })));
+const CommandPalette = React.lazy(() => import('./components/CommandPalette.jsx').then((m) => ({ default: m.CommandPalette })));
 
 const EXAMPLES = [
   { label: '推导 softmax 梯度', prompt: '用 $$ 推导 softmax 的梯度，并解释每一步' },
@@ -555,6 +592,11 @@ export default function App() {
   const fileRef = useRef(null);
   const booted = useRef(false);
   const currentIdRef = useRef(null);
+  const latestMessagesRef = useRef(messages);
+  const latestStreamingRef = useRef(streaming);
+  const sendRef = useRef(null);
+  latestMessagesRef.current = messages;
+  latestStreamingRef.current = streaming;
 
   const toast = useCallback((msg) => {
     setToastText(msg);
@@ -698,12 +740,19 @@ export default function App() {
     }, 6000);
 
     const updateLast = (fn) => patchLastAssistant(setMessages, fn);
+    const buf = createDeltaBuffer((c, r) => updateLast((m) => ({
+      ...m,
+      content: c ? (m.content || '') + c : m.content,
+      reasoning: r ? ((m.reasoning || '') + r).slice(-4000) : m.reasoning,
+    })));
 
     try {
       await resumeChat(id, (ev) => {
         // 已经切走或换了连接时，忽略迟到的旧事件
         if (attachIdRef.current !== id) return;
         gotEvent = true;
+        if (ev.type === 'resume') buf.reset();
+        else if (ev.type !== 'delta' && ev.type !== 'reasoning') buf.flush();
         clearTimeout(firstTimer);
         if (ev.type === 'resume') {
           setHint('');
@@ -726,9 +775,9 @@ export default function App() {
             return [...prev, snapshot];
           });
         } else if (ev.type === 'delta') {
-          updateLast((m) => ({ ...m, content: (m.content || '') + ev.delta }));
+          buf.delta(ev.delta);
         } else if (ev.type === 'reasoning') {
-          updateLast((m) => ({ ...m, reasoning: ((m.reasoning || '') + ev.delta).slice(-4000) }));
+          buf.reasoning(ev.delta);
         } else if (ev.type === 'ui') {
           upsertUiWidget(setMessages, ev.widget);
         } else if (ev.type === 'math') {
@@ -797,6 +846,7 @@ export default function App() {
     } catch (e) {
       if (e.name !== 'AbortError') toast(e.message || '恢复生成失败');
     } finally {
+      if (attachIdRef.current === id) buf.flush(); else buf.reset();
       clearTimeout(firstTimer);
       if (attachRef.current === controller) {
         attachRef.current = null;
@@ -865,8 +915,13 @@ export default function App() {
 
   useEffect(() => {
     // 用户手动向上翻看历史时不要强制拉回底部，否则生成过程中会被反复拽下去
-    if (!stickToBottom.current) return;
-    endRef.current?.scrollIntoView({ behavior: streaming ? 'auto' : 'smooth', block: 'end' });
+    if (!stickToBottom.current) return undefined;
+    const el = messagesRef.current;
+    if (!el) return undefined;
+    const raf = requestAnimationFrame(() => {
+      el.scrollTo({ top: el.scrollHeight, behavior: streaming ? 'auto' : 'smooth' });
+    });
+    return () => cancelAnimationFrame(raf);
   }, [messages, streaming]);
 
   // 轮询已启用扩展的 UI 槽位，便于 AI 创建扩展后界面自动出现
@@ -1054,22 +1109,24 @@ export default function App() {
 
   /* ---------------- 消息操作 ---------------- */
   const regenerateMessage = useCallback(async (message, isLast) => {
-    if (streaming) { toast('正在生成中，请稍后再试'); return; }
-    const idx = messages.findIndex((m) => m.id === message.id);
+    if (latestStreamingRef.current) { toast('正在生成中，请稍后再试'); return; }
+    const list = latestMessagesRef.current;
+    const idx = list.findIndex((m) => m.id === message.id);
     let userMsg = null;
     for (let i = idx - 1; i >= 0; i -= 1) {
-      if (messages[i].role === 'user') { userMsg = messages[i]; break; }
+      if (list[i].role === 'user') { userMsg = list[i]; break; }
     }
     if (!userMsg) { toast('找不到对应的用户消息'); return; }
+    const id = currentIdRef.current;
     try {
-      if (isLast && currentId) await regenerate(currentId);
+      if (isLast && id) await regenerate(id);
     } catch (e) {
       toast(e.message || '重新生成失败');
       return;
     }
     if (isLast) setMessages((prev) => prev.filter((m) => m.id !== message.id));
-    void send(userMsg.content);
-  }, [messages, streaming, currentId, toast]);
+    void sendRef.current?.(userMsg.content);
+  }, [toast]);
 
   const editResendMessage = useCallback((message) => {
     setDraft(String(message.content || ''));
@@ -1078,9 +1135,9 @@ export default function App() {
   }, [toast]);
 
   const fixWithAI = useCallback((prompt) => {
-    if (streaming) { toast('正在生成中，请稍后再试'); return; }
-    void send(prompt);
-  }, [streaming, toast]);
+    if (latestStreamingRef.current) { toast('正在生成中，请稍后再试'); return; }
+    void sendRef.current?.(prompt);
+  }, [toast]);
 
   const sendToEditor = useCallback((source) => {
     setEditorSource(String(source || ''));
@@ -1357,8 +1414,9 @@ export default function App() {
     const atts = attachments;
     if (!content && !atts.length) return;
     const controller = new AbortController();
+    let id = currentId;
+    let buf = null;
     try {
-      let id = currentId;
       if (!id) {
         const c = await createConversation();
         id = c.id;
@@ -1381,20 +1439,23 @@ export default function App() {
 
       const useStream = Boolean(settings.stream);
       abortRef.current = controller;
+      buf = createDeltaBuffer((c, r) => patchLastAssistant(setMessages, (m) => ({
+        ...m,
+        content: c ? (m.content || '') + c : m.content,
+        reasoning: r ? ((m.reasoning || '') + r).slice(-4000) : m.reasoning,
+      })));
 
       await streamChat(id, content, useStream, (ev) => {
         // 切换会话后旧请求可能仍有迟到事件，不能写进当前会话
         if (currentIdRef.current !== id || abortRef.current !== controller) return;
+        if (ev.type !== 'delta' && ev.type !== 'reasoning') buf.flush();
         if (ev.type === 'start') {
           setMessages((prev) => prev.map((m) => (m.id === userMsg.id ? { ...m, id: ev.user?.id || m.id } : m)));
           void loadConversations();
         } else if (ev.type === 'delta') {
-          patchLastAssistant(setMessages, (m) => ({ ...m, content: (m.content || '') + ev.delta }));
+          buf.delta(ev.delta);
         } else if (ev.type === 'reasoning') {
-          patchLastAssistant(setMessages, (m) => ({
-            ...m,
-            reasoning: ((m.reasoning || '') + ev.delta).slice(-4000),
-          }));
+          buf.reasoning(ev.delta);
         } else if (ev.type === 'ui') {
           upsertUiWidget(setMessages, ev.widget);
         } else if (ev.type === 'math') {
@@ -1467,12 +1528,17 @@ export default function App() {
       // 出错时把流式占位消息收敛成已完成状态，避免一直转圈
       setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
     } finally {
+      if (buf) {
+        if (abortRef.current === controller && currentIdRef.current === id) buf.flush();
+        else buf.reset();
+      }
       if (abortRef.current === controller) {
         abortRef.current = null;
         setStreaming(false);
       }
     }
   }, [streaming, draft, attachments, currentId, settings.stream, loadConversations, toast]);
+  sendRef.current = send;
 
   // 页面修改钩子：界面通过 ore.pageAction(action, payload) 请求修改页面
   const handlePageAction = useCallback(async (action, payload) => {
@@ -1792,6 +1858,17 @@ export default function App() {
     }
   };
 
+  // 标记「提问之后已经出现过用户消息」——一次 O(n) 反向扫描，避免每帧 O(n²)
+  const hasLaterUser = useMemo(() => {
+    const flags = new Array(messages.length);
+    let seenUser = false;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      flags[i] = seenUser;
+      if (messages[i].role === 'user') seenUser = true;
+    }
+    return flags;
+  }, [messages]);
+
   return (
     <div className="app">
       <header className="topbar">
@@ -1881,11 +1958,13 @@ export default function App() {
             </>
           )}
           {sidebarTab === 'artifacts' && !artifactsFullscreen && (
-            <ArtifactsPanel conversationId={currentId}
-                            fullscreen={false}
-                            onToggleFullscreen={() => setArtifactsFullscreen(true)}
-                            onInsert={insertArtifact}
-                            onSendToEditor={sendToEditor} toast={toast} />
+            <React.Suspense fallback={null}>
+              <ArtifactsPanel conversationId={currentId}
+                              fullscreen={false}
+                              onToggleFullscreen={() => setArtifactsFullscreen(true)}
+                              onInsert={insertArtifact}
+                              onSendToEditor={sendToEditor} toast={toast} />
+            </React.Suspense>
           )}
           {sidebarTab === 'windows' && (
             <WindowPanel open={floatWins} closed={closedFloatWins} minimizedIds={minimizedIds}
@@ -1900,11 +1979,13 @@ export default function App() {
         </aside>
 
         {sidebarTab === 'artifacts' && artifactsFullscreen && (
-          <ArtifactsPanel conversationId={currentId}
-                          fullscreen
-                          onToggleFullscreen={() => { setArtifactsFullscreen(false); setSidebarOpen(true); }}
-                          onInsert={insertArtifact}
-                          onSendToEditor={sendToEditor} toast={toast} />
+          <React.Suspense fallback={null}>
+            <ArtifactsPanel conversationId={currentId}
+                            fullscreen
+                            onToggleFullscreen={() => { setArtifactsFullscreen(false); setSidebarOpen(true); }}
+                            onInsert={insertArtifact}
+                            onSendToEditor={sendToEditor} toast={toast} />
+          </React.Suspense>
         )}
 
         <main className="chat">
@@ -1925,11 +2006,10 @@ export default function App() {
               </div>
             ) : (
               messages.map((m, idx) => {
-                const answered = m.ask && messages.slice(idx + 1).some((x) => x.role === 'user');
-                const item = answered && !m.ask.answered ? { ...m, ask: { ...m.ask, answered: true } } : m;
                 return (
-                  <MessageRow key={m.id} message={item} model={settings.model}
+                  <MessageRow key={m.id} message={m} model={settings.model}
                               streaming={Boolean(m.streaming)} toast={toast}
+                              hasLaterUser={Boolean(m.ask && hasLaterUser[idx])}
                               onAskAnswer={onAskAnswer}
                               onUiCallback={onUiCallback} theme={theme}
                               collapseLines={settings.collapseLines}
@@ -2071,10 +2151,11 @@ export default function App() {
         </div>
       )}
       <WindowDock windows={minimizedWins} onRestore={restoreFloat} onClose={closeFloat} />
-      <CommandPalette open={showPalette} onClose={() => setShowPalette(false)} commands={paletteCommands} />
-
-      <SettingsDrawer open={showSettings} onClose={() => setShowSettings(false)}
-                      onSaved={(s) => { setSettings((prev) => ({ ...prev, ...s })); loadHealth(); }} toast={toast} />
+      <React.Suspense fallback={null}>
+        {showPalette && <CommandPalette open onClose={() => setShowPalette(false)} commands={paletteCommands} />}
+        {showSettings && <SettingsDrawer open onClose={() => setShowSettings(false)}
+                        onSaved={(s) => { setSettings((prev) => ({ ...prev, ...s })); loadHealth(); }} toast={toast} />}
+      </React.Suspense>
       <ExtensionsModal open={showExtensions} onClose={() => setShowExtensions(false)}
                        toast={toast} onChanged={loadExtUi} />
       {shellAsk && (
@@ -2090,11 +2171,13 @@ export default function App() {
           </div>
         </div>
       )}
-      <SkillModal open={showSkill} onClose={() => setShowSkill(false)} toast={toast} />
-      <LatexEditor open={showEditor} onClose={() => setShowEditor(false)} toast={toast}
-                   split={editorSplit} initialSource={editorSource}
-                   onToggleSplit={() => setEditorSplit((v) => !v)} />
-      <MemoryModal open={showMemory} onClose={() => setShowMemory(false)} toast={toast} />
+      <React.Suspense fallback={null}>
+        {showSkill && <SkillModal open onClose={() => setShowSkill(false)} toast={toast} />}
+        {showEditor && <LatexEditor open onClose={() => setShowEditor(false)} toast={toast}
+                     split={editorSplit} initialSource={editorSource}
+                     onToggleSplit={() => setEditorSplit((v) => !v)} />}
+        {showMemory && <MemoryModal open onClose={() => setShowMemory(false)} toast={toast} />}
+      </React.Suspense>
       <div className={`toast ${toastText ? '' : 'hidden'}`}>{toastText}</div>
       {!health && <div className="boot"><OreSpinner /> 正在连接服务…</div>}
     </div>

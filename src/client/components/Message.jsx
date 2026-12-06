@@ -722,11 +722,15 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
   );
 }
 
-export function MessageRow({
+export function MessageRowBase({
   message, model, streaming = false, toast, onAskAnswer, onUiCallback, theme = 'dark',
   collapseLines = 0, onRegenerate, onEditResend, onFix, onSendToEditor, isLast = false,
+  hasLaterUser = false,
 }) {
   const isUser = message.role === 'user';
+  const ask = message.ask && hasLaterUser && !message.ask.answered
+    ? { ...message.ask, answered: true }
+    : message.ask;
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
   const [limitPx, setLimitPx] = useState(null);
@@ -735,7 +739,7 @@ export function MessageRow({
   const artifactCount = (message.math?.length || 0) + (message.svgs?.length || 0) + (message.ui?.length || 0);
   const longAssistant = !isUser && !streaming
     && (String(message.content || '').length > 1600 || artifactCount >= 2);
-  const collapsible = !streaming && !message.ask
+  const collapsible = !streaming && !ask
     && ((isUser && userLines > 0) || longAssistant);
   // 长推导默认折叠成摘要；用户消息沿用设置里的行数
   const lines = isUser ? userLines : 12;
@@ -777,7 +781,7 @@ export function MessageRow({
              className={`msg-body${collapsed ? ' is-collapsed' : ''}`}
              style={collapsed ? { maxHeight: limitPx ? `${limitPx}px` : `calc(${lines} * 1.75em)` } : undefined}>
           <MessageContent content={message.content || ''} reasoning={message.reasoning || ''}
-                          attachments={message.attachments || []} ask={message.ask}
+                          attachments={message.attachments || []} ask={ask}
                           onAnswer={onAskAnswer} streaming={streaming} toast={toast}
                           ui={message.ui || []} onUiCallback={onUiCallback} theme={theme}
                           math={message.math || []} svgs={message.svgs || []} tools={message.tools || []}
@@ -808,5 +812,7 @@ export function MessageRow({
     </div>
   );
 }
+
+export const MessageRow = React.memo(MessageRowBase);
 
 

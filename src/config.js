@@ -215,9 +215,15 @@ export function updateSettings(patch) {
   return publicSettings();
 }
 
+let skillCache = { mtimeMs: -1, size: -1, text: '' };
+
 export function loadSkill() {
   try {
-    return fs.readFileSync(PATHS.skill, 'utf8');
+    const st = fs.statSync(PATHS.skill);
+    if (st.mtimeMs === skillCache.mtimeMs && st.size === skillCache.size) return skillCache.text;
+    const text = fs.readFileSync(PATHS.skill, 'utf8');
+    skillCache = { mtimeMs: st.mtimeMs, size: st.size, text };
+    return text;
   } catch {
     return '';
   }

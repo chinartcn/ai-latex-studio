@@ -14,5 +14,17 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
+          if (id.includes('node_modules/showdown/')) return 'markdown';
+          if (id.includes('node_modules/katex/')) return 'katex';
+          if (id.includes('node_modules/oreui-web/') || /node_modules\/(lit|lit-html|lit-element|@lit)\//.test(id)) return 'oreui';
+          return 'vendor';
+        },
+      },
+    },
   },
 });

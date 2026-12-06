@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS, getSettings, publicSettings, updateSettings, loadSkill } from './config.js';
@@ -16,6 +17,15 @@ import { compileTailwind } from './tailwind.js';
 
 const app = express();
 app.disable('x-powered-by');
+app.use(compression({
+  threshold: 1024,
+  // SSE 需要逐条即时到达，不能缓冲压缩
+  filter: (req, res) => {
+    const type = String(res.getHeader('Content-Type') || '');
+    if (type.includes('text/event-stream')) return false;
+    return compression.filter(req, res);
+  },
+}));
 app.use(express.json({ limit: '30mb' }));
 
 store.ensureDirs();
@@ -127,6 +137,8 @@ function createChatState(conversationId) {
     toolRuns: [],
     cancelled: false,
     saved: false,
+    streamBuf: [],
+    flushTimer: null,
     startedAt: new Date().toISOString(),
   };
   state.snapshot = () => ({
@@ -150,6 +162,26 @@ function chatBroadcast(state, obj) {
 function chatHeartbeat(state) {
   for (const sub of [...state.subscribers]) {
     try { sub.write(': ping\n\n'); } catch { state.subscribers.delete(sub); }
+  }
+}
+
+/* 把上游高频 delta 合并成更少的 SSE 事件，降低写包与前端更新次数 */
+const STREAM_FLUSH_MS = 20;
+function flushChatStream(state) {
+  if (state.flushTimer) {
+    clearTimeout(state.flushTimer);
+    state.flushTimer = null;
+  }
+  const parts = state.streamBuf.splice(0);
+  for (const p of parts) chatBroadcast(state, { type: p.type, delta: p.text });
+}
+function queueChatStream(state, type, text) {
+  const buf = state.streamBuf;
+  const last = buf[buf.length - 1];
+  if (last && last.type === type) last.text += text;
+  else buf.push({ type, text });
+  if (!state.flushTimer) {
+    state.flushTimer = setTimeout(() => flushChatStream(state), STREAM_FLUSH_MS);
   }
 }
 
@@ -202,7 +234,13 @@ function normalizeAskOptions(raw) {
 
 // 前端由 Vite 构建到 dist/：React + Showdown + KaTeX + oreui-web 全部打包进产物
 const distReady = fs.existsSync(path.join(PATHS.dist, 'index.html'));
-if (distReady) app.use(express.static(PATHS.dist, { index: false, maxAge: 0 }));
+if (distReady) {
+  // 带 hash 的构建产物可以长期缓存
+  app.use('/assets', express.static(path.join(PATHS.dist, 'assets'), {
+    index: false, maxAge: '1y', immutable: true,
+  }));
+  app.use(express.static(PATHS.dist, { index: false, maxAge: 0 }));
+}
 app.use('/uploads', express.static(PATHS.uploads, { index: false, maxAge: 0 }));
 app.use('/vendor/katex', express.static(path.join(PATHS.root, 'node_modules', 'katex', 'dist'), {
   index: false,
@@ -812,7 +850,10 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   const { uiWidgets, mathItems, toolRuns } = state;
   let full = '';
   let reasoning = '';
-  const send = (obj) => chatBroadcast(state, obj);
+  const send = (obj) => {
+    if (obj.type !== 'delta' && obj.type !== 'reasoning') flushChatStream(state);
+    chatBroadcast(state, obj);
+  };
   send({ type: 'start', user: userMsg });
   void extensions.emitHook('chat:start', { conversationId: c.id, content: userMsg.content, message: userMsg });
   void extensions.emitHook('message:user', { conversationId: c.id, message: userMsg });
@@ -861,8 +902,8 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         messages: convo,
         tools: withTools ? tools : undefined,
         signal: abort.signal,
-        onDelta: (d) => { full += d; state.full = full; send({ type: 'delta', delta: d }); },
-        onReasoning: (d) => { reasoning += d; state.reasoning = reasoning; send({ type: 'reasoning', delta: d }); },
+        onDelta: (d) => { full += d; state.full = full; queueChatStream(state, 'delta', d); },
+        onReasoning: (d) => { reasoning += d; state.reasoning = reasoning; queueChatStream(state, 'reasoning', d); },
         onToolCalls: (tc) => { calls = tc; },
       });
       let turn;
@@ -1006,6 +1047,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       void extensions.emitHook('chat:error', { conversationId: c.id, error: e?.message || String(e) });
     }
   } finally {
+    flushChatStream(state);
     clearInterval(heartbeat);
     if (activeChats.get(c.id) === state) activeChats.delete(c.id);
     for (const sub of [...state.subscribers]) {
@@ -1035,7 +1077,10 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'API 不存在' }));
 // SPA fallback：非 /api 路径返回 Vite 构建入口
 app.get('*', (req, res) => {
   const index = path.join(PATHS.dist, 'index.html');
-  if (fs.existsSync(index)) return res.sendFile(index);
+  if (fs.existsSync(index)) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.sendFile(index);
+  }
   res.status(503).type('text/html; charset=utf-8').send(
     '<h2>前端尚未构建</h2><p>请先运行 <code>./setup.sh</code>（或 <code>npm install &amp;&amp; npm run build</code>），然后重启服务。</p>',
   );
