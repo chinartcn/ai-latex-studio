@@ -68,6 +68,10 @@ export const listJobs = (conversationId) =>
 export const getJob = (id) => api(`/api/jobs/${encodeURIComponent(id)}`);
 export const killJob = (id) => api(`/api/jobs/${encodeURIComponent(id)}/kill`, { method: 'POST', body: '{}' });
 export const regenerate = (id) => api(`/api/conversations/${id}/regenerate`, { method: 'POST', body: '{}' });
+export const getAbout = () => api('/api/about');
+export const checkUpdate = () => api('/api/update/check');
+export const getUpdateStatus = () => api('/api/update/status', { cache: 'no-store' });
+export const applyUpdate = () => api('/api/update/apply', { method: 'POST', body: '{}' });
 
 async function readSSE(resp, onEvent) {
   const reader = resp.body.getReader();

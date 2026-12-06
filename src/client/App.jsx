@@ -5,6 +5,7 @@ import {
   getSettings, killJob, listAgents, listAllWindows, listConversations, listJobs, listPublicExtensions,
   openWidgetWindow, patchConversation, postUiCallback, putSettings,
   resumeChat, saveFloat, stopChat, streamChat, uploadFile, updateWidget,
+  applyUpdate, getUpdateStatus,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
 
@@ -571,6 +572,24 @@ function JobInlineCard({ job, onOpen, onCancel }) {
   );
 }
 
+function UpdateOverlay({ job }) {
+  const pct = Math.max(0, Math.min(100, Number(job.progress) || 0));
+  return (
+    <div className="update-overlay" role="alertdialog" aria-label="系统更新">
+      <div className="update-card">
+        <div className="panel-kicker">SYSTEM UPDATE</div>
+        <h2>{job.error ? '更新失败' : '正在更新'}</h2>
+        <p className="update-msg">{job.message || '准备中…'}</p>
+        <div className="update-bar"><span style={{ width: `${job.error ? 100 : pct}%` }} /></div>
+        <div className="update-pct">{job.error ? '请检查后重试' : `${pct}%`}</div>
+        {job.error
+          ? <pre className="update-error">{job.error}</pre>
+          : <div className="update-hint">更新期间服务会短暂重启，请勿关闭页面。</div>}
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark');
   const [health, setHealth] = useState(null);
@@ -588,6 +607,7 @@ export default function App() {
   const [hint, setHint] = useState('');
   const [toastText, setToastText] = useState('');
   const [showSettings, setShowSettings] = useState(false);
+  const [updateJob, setUpdateJob] = useState(null);
   const [showSkill, setShowSkill] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
@@ -717,6 +737,66 @@ export default function App() {
       toast(e.message || '提交失败');
     }
   }, [toast]);
+
+  // 检查更新后：拉取、按需构建、重启服务，并轮询进度直到新进程就绪
+  const startUpdate = useCallback(async () => {
+    setUpdateJob({ active: true, phase: 'pulling', message: '正在拉取最新代码…', progress: 15 });
+    try {
+      const r = await applyUpdate();
+      if (r && r.ok === false) throw new Error(r.error || '无法开始更新');
+    } catch (e) {
+      setUpdateJob({ active: true, error: e.message || '更新失败', progress: 100 });
+      return;
+    }
+    const started = Date.now();
+    const poll = setInterval(async () => {
+      if (Date.now() - started > 15 * 60 * 1000) {
+        clearInterval(poll);
+        setUpdateJob((j) => ({ ...(j || {}), error: '更新超时，请手动检查服务' }));
+        return;
+      }
+      try {
+        const st = await getUpdateStatus();
+        if (st.phase === 'error') {
+          clearInterval(poll);
+          setUpdateJob({ active: true, error: st.error || st.message || '更新失败', progress: 100 });
+          return;
+        }
+        const progress = st.phase === 'building' ? 60
+          : st.phase === 'restarting' ? 88
+            : st.phase === 'done' ? 100 : 30;
+        setUpdateJob((prev) => ({
+          ...(prev || {}), active: true, phase: st.phase,
+          message: st.message || prev?.message || '正在更新…', progress,
+          uiChanged: st.uiChanged,
+        }));
+        if (st.phase === 'done') {
+          clearInterval(poll);
+          setTimeout(() => setUpdateJob(null), 1500);
+        }
+      } catch {
+        // 服务已经退出，进入重启等待：轮询 health 一旦恢复就刷新页面
+        clearInterval(poll);
+        setUpdateJob((j) => ({ ...(j || {}), phase: 'restarting', message: '服务重启中，等待连接…', progress: 92 }));
+        const waitStart = Date.now();
+        const wait = setInterval(async () => {
+          try {
+            const r = await fetch('/api/health', { cache: 'no-store' });
+            if (r.ok) {
+              clearInterval(wait);
+              setUpdateJob((j) => ({ ...(j || {}), message: '更新完成，正在刷新页面…', progress: 100 }));
+              setTimeout(() => location.reload(), 700);
+              return;
+            }
+          } catch { /* 继续等待 */ }
+          if (Date.now() - waitStart > 3 * 60 * 1000) {
+            clearInterval(wait);
+            setUpdateJob((j) => ({ ...(j || {}), error: '服务重启超时，请手动检查' }));
+          }
+        }, 1000);
+      }
+    }, 1200);
+  }, []);
 
   // 阻塞式提问：把回答提交给服务端，当前这一轮会继续输出
   const onAskAnswer = useCallback(async (ask, text) => {
@@ -2328,7 +2408,8 @@ export default function App() {
       <WindowDock windows={minimizedWins} onRestore={restoreFloat} onClose={closeFloat} />
       <React.Suspense fallback={null}>
         {showSettings && <SettingsDrawer open onClose={() => setShowSettings(false)}
-                        onSaved={(s) => { setSettings((prev) => ({ ...prev, ...s })); loadHealth(); }} toast={toast} />}
+                        onSaved={(s) => { setSettings((prev) => ({ ...prev, ...s })); loadHealth(); }}
+                        toast={toast} onUpdate={startUpdate} />}
       </React.Suspense>
       <ExtensionsModal open={showExtensions} onClose={() => setShowExtensions(false)}
                        toast={toast} onChanged={loadExtUi} />
@@ -2353,6 +2434,7 @@ export default function App() {
         {showMemory && <MemoryModal open onClose={() => setShowMemory(false)} toast={toast} />}
       </React.Suspense>
       <div className={`toast ${toastText ? '' : 'hidden'}`}>{toastText}</div>
+      {updateJob && <UpdateOverlay job={updateJob} />}
       {!health && <div className="boot"><OreSpinner /> 正在连接服务…</div>}
     </div>
   );

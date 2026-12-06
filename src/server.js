@@ -14,6 +14,7 @@ import * as jobs from './jobs.js';
 import * as agents from './agents.js';
 import * as extensions from './extensions.js';
 import { compileTailwind } from './tailwind.js';
+import * as updater from './update.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -280,6 +281,38 @@ app.get('/api/health', (req, res) => {
     katex: true,
     skillLoaded: Boolean(loadSkill()),
   });
+});
+
+/* ----------------------------- 关于 / 更新 ----------------------------- */
+const pkgInfo = (() => {
+  try { return JSON.parse(fs.readFileSync(path.join(PATHS.root, 'package.json'), 'utf8')); }
+  catch { return {}; }
+})();
+
+app.get('/api/about', (req, res) => {
+  res.json({
+    name: 'AI LaTeX Studio',
+    version: pkgInfo.version || '',
+    description: pkgInfo.description || 'AI 驱动的 LaTeX 展示引擎',
+    author: { name: 'rtcn', github: 'chinartcn', gitee: 'gitrtcn' },
+    links: {
+      github: 'https://github.com/chinartcn/ai-latex-studio',
+      gitee: 'https://gitee.com/gitrtcn',
+    },
+  });
+});
+
+app.get('/api/update/check', asyncRoute(async (req, res) => {
+  res.json(await updater.checkUpdate());
+}));
+
+app.get('/api/update/status', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(updater.getUpdateState());
+});
+
+app.post('/api/update/apply', (req, res) => {
+  res.json(updater.startUpdate());
 });
 
 /* Tailwind 子集编译：widget / 扩展页面把实际使用的 class 发过来，返回对应 utilities。

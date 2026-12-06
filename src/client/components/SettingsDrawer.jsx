@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { getHealth, getSettings, putSettings } from '../api.js';
+import { checkUpdate, getAbout, getHealth, getSettings, putSettings } from '../api.js';
 import { OreButton, OreDivider, OreSwitch } from './Ore.jsx';
 
 const EMPTY = {
@@ -21,12 +21,15 @@ const BUILTIN_SOURCES = [
 const PERM_LABELS = { readonly: '仅读取', workspace: '工作区内修改', full: '完全控制' };
 const CONFIRM_DEFAULTS = { readonly: 'none', workspace: 'dangerous', full: 'all' };
 
-export function SettingsDrawer({ open, onClose, onSaved, toast }) {
+export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
   const [form, setForm] = useState(EMPTY);
   const [apiKey, setApiKey] = useState('');
   const [bochaApiKey, setBochaApiKey] = useState('');
   const [health, setHealth] = useState('');
   const [busy, setBusy] = useState(false);
+  const [about, setAbout] = useState(null);
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -39,6 +42,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
     setApiKey('');
     setBochaApiKey('');
     setHealth('');
+    getAbout().then(setAbout).catch(() => {});
   }, [open]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -138,6 +142,25 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
       toast(h.tex.ready ? `TeX 已就绪：${h.tex.tex} + ${h.tex.conv}` : '未检测到 TeX 引擎，图形将显示源码');
     } catch (e) {
       setHealth(e.message);
+    }
+  };
+
+  const checkForUpdate = async () => {
+    if (checking) return;
+    setChecking(true);
+    try {
+      const info = await checkUpdate();
+      setUpdateInfo(info);
+      if (!info.available) {
+        toast(`已是最新版本 v${info.version || '—'}`);
+        return;
+      }
+      toast(`发现 ${info.behind} 个新提交，开始更新`);
+      onUpdate?.();
+    } catch (e) {
+      toast(e.message || '检查更新失败');
+    } finally {
+      setChecking(false);
     }
   };
 
@@ -311,6 +334,45 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
                        onChange={(e) => updateCustom(idx, { _newKey: e.target.value })} autoComplete="off" />
               </div>
             ))}
+          </div>
+
+          <OreDivider />
+          <div className="panel-kicker">UPDATE · 检查更新</div>
+          <div className="update-row">
+            <span className="update-version">当前版本 v{about?.version || '—'}</span>
+            <OreButton color="secondary" disabled={checking} loading={checking} onClick={checkForUpdate}>
+              检查更新
+            </OreButton>
+          </div>
+          {updateInfo && (
+            <small className="update-note">
+              {updateInfo.available
+                ? `发现 ${updateInfo.behind} 个新提交，正在更新…`
+                : `已是最新版本（${updateInfo.current}）`}
+            </small>
+          )}
+
+          <OreDivider />
+          <div className="panel-kicker">ABOUT · 关于</div>
+          <div className="about-card">
+            <div className="about-title">
+              {about?.name || 'AI LaTeX Studio'}
+              <span>v{about?.version || '—'}</span>
+            </div>
+            <p className="about-desc">
+              {about?.description || 'AI 驱动的 LaTeX 展示引擎：公式、TikZ 图形与可交互界面。'}
+            </p>
+            <p className="about-author">
+              by {about?.author?.name || 'rtcn'}
+              <span>GitHub: {about?.author?.github || 'chinartcn'}</span>
+              <span>Gitee: {about?.author?.gitee || 'gitrtcn'}</span>
+            </p>
+            <div className="about-links">
+              <a href={about?.links?.github || 'https://github.com/chinartcn/ai-latex-studio'}
+                 target="_blank" rel="noreferrer">GitHub 仓库</a>
+              <a href={about?.links?.gitee || 'https://gitee.com/gitrtcn'}
+                 target="_blank" rel="noreferrer">Gitee</a>
+            </div>
           </div>
 
           <div className="drawer-actions">
