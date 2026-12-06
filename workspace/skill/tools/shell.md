@@ -16,9 +16,15 @@
 
 ## 权限模式
 
-- `readonly`（仅读取）：只允许白名单读命令（ls/cat/head/tail/grep/rg/wc/pwd/file/stat/du/df/tree/find/which/echo/sort/uniq/cut/diff/jq 以及只读 git 子命令）。拒绝管道/重定向、危险参数和绝对路径。
+- `readonly`（仅读取）：只允许白名单读命令（ls/cat/head/tail/grep/rg/wc/pwd/file/stat/du/df/tree/find/which/echo/sort/uniq/cut/diff/jq 以及只读 git 子命令）。拒绝管道/重定向、危险参数和绝对路径。此模式下 `fs_write`、`node_run`、`save_svg` 也会被禁止修改 workspace。
 - `workspace`（工作区内修改）：命令在 `workspace/` 内执行，允许常规写入与构建；拒绝绝对路径、`..`、`sudo`/`su`。
-- `full`（完全控制）：不限制命令，但**每条命令都会在页面弹窗请求用户确认**，用户拒绝则不执行。
+- `full`（完全控制）：不限制命令，确认方式由确认策略决定。
+
+## 确认策略（每个权限模式可单独设置）
+
+- `all`：所有命令都需要用户在页面弹窗确认。
+- `dangerous`：仅危险命令（rm、mv、sudo、chmod、重定向写入、`| sh` 等）需要确认。
+- `none`：不拦截，直接执行；设置为该项时会先弹出危险提醒。
 
 ## 返回
 

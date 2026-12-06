@@ -572,9 +572,9 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
     uiWidgets,
     mathItems,
     waitForUi: (widgetId, opts) => waitForUi(widgetId, { ...opts, signal: abort.signal }),
-    requestShell: async (command) => {
+    requestShell: async (command, mode) => {
       const id = `shell_${store.uid()}`;
-      send({ type: 'shell_ask', id, command });
+      send({ type: 'shell_ask', id, command, mode });
       const r = await waitForShell(id, { signal: abort.signal });
       return r.approved === true;
     },

@@ -638,6 +638,7 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
   width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--ui-line);
   background: var(--ui-bg); color: var(--ui-ink); font: inherit; font-size: 13px;
 }
+.confirm-hint { display: block; font-size: 11.5px; color: var(--ui-muted); line-height: 1.6; margin: -6px 0 14px; }
 
 /* ---------------------- 搜索来源设置 ---------------------- */
 .search-sources { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 14px; }

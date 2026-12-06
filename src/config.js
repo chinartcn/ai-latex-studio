@@ -66,6 +66,9 @@ const DEFAULTS = {
   INPUT_COLLAPSE_LINES: '6',
   SHELL_ENABLED: 'false',
   SHELL_PERMISSION: 'readonly',
+  SHELL_CONFIRM_READONLY: 'none',
+  SHELL_CONFIRM_WORKSPACE: 'dangerous',
+  SHELL_CONFIRM_FULL: 'all',
   SEARCH_SOURCES: 'searchfree,uapis',
   SEARCH_MODE: 'order',
   BOCHA_API_KEY: '',
@@ -93,6 +96,7 @@ const SETTING_KEYS = [
   'OPENAI_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENAI_TEMPERATURE',
   'INJECT_SKILL', 'EXTRA_SYSTEM_PROMPT', 'STREAM', 'INPUT_COLLAPSE_LINES',
   'SHELL_ENABLED', 'SHELL_PERMISSION',
+  'SHELL_CONFIRM_READONLY', 'SHELL_CONFIRM_WORKSPACE', 'SHELL_CONFIRM_FULL',
   'SEARCH_SOURCES', 'SEARCH_MODE', 'BOCHA_API_KEY', 'DUCKDUCKGO_API_URL', 'SEARCH_CUSTOM_SOURCES',
 ];
 
@@ -116,6 +120,10 @@ export function getSettings() {
   s.SHELL_ENABLED = String(s.SHELL_ENABLED ?? 'false') === 'true';
   s.SHELL_PERMISSION = ['readonly', 'workspace', 'full'].includes(String(s.SHELL_PERMISSION))
     ? String(s.SHELL_PERMISSION) : 'readonly';
+  const confirmMode = (v, fallback) => (['all', 'dangerous', 'none'].includes(String(v)) ? String(v) : fallback);
+  s.SHELL_CONFIRM_READONLY = confirmMode(s.SHELL_CONFIRM_READONLY, 'none');
+  s.SHELL_CONFIRM_WORKSPACE = confirmMode(s.SHELL_CONFIRM_WORKSPACE, 'dangerous');
+  s.SHELL_CONFIRM_FULL = confirmMode(s.SHELL_CONFIRM_FULL, 'all');
   s.OPENAI_TEMPERATURE = Number(s.OPENAI_TEMPERATURE);
   return s;
 }
@@ -146,6 +154,11 @@ export function publicSettings() {
     collapseLines: s.INPUT_COLLAPSE_LINES,
     shellEnabled: Boolean(s.SHELL_ENABLED),
     shellPermission: s.SHELL_PERMISSION,
+    shellConfirm: {
+      readonly: s.SHELL_CONFIRM_READONLY,
+      workspace: s.SHELL_CONFIRM_WORKSPACE,
+      full: s.SHELL_CONFIRM_FULL,
+    },
     searchSources: sources,
     searchMode: s.SEARCH_MODE === 'random' ? 'random' : 'order',
     hasBochaKey: Boolean(s.BOCHA_API_KEY && s.BOCHA_API_KEY !== 'sk-your-key-here'),

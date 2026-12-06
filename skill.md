@@ -413,7 +413,8 @@ function render({ ore, data, widget }) {
 - `shell({ command, timeout_ms?, cwd? })`：必须先由用户在**聊天栏下方打开 Shell 开关**，否则直接返回未开启提示。权限模式在设置里选择：
   - 仅读取：只允许白名单读命令（ls/cat/grep/git status 等），不允许写文件或改变系统；
   - 工作区内修改：命令在 `workspace/` 内执行，允许常规构建/写入，但拒绝绝对路径、`..`、sudo；
-  - 完全控制：不限制命令，但**每条命令都会在页面弹窗请求用户确认**，用户拒绝则不执行。
+  - 完全控制：不限制命令，确认方式由下方确认策略决定。
+  每个权限模式可单独设置确认策略：`all` 全部确认、`dangerous` 仅危险命令（rm/mv/sudo 等）确认、`none` 不拦截（选择时会弹危险提醒）。「仅读取」下 fs_write / node_run / save_svg 也会被禁止修改 workspace。
   失败时按返回原因调整，不要反复尝试同一条被拒绝的命令。
 - 扩展系统：`data/extensions/<id>/` 下有 `manifest.json` 与入口 ESM 模块。`ext_write` 可直接创建/更新扩展文件；`ext_manage` 启停、删除、导出 zip 到 `workspace/extensions/`，或从 workspace 内的 zip 安装。
 - 扩展入口导出 `activate(ctx)`，可用 `ctx.hooks.on(name, fn)` 订阅观察性钩子（`chat:start`、`chat:done`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`chat:error`、`conversation:create`），用 `ctx.hooks.emit(name, payload)` 触发自定义钩子，用 `ctx.store` 持久化少量数据。

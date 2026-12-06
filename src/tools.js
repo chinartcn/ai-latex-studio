@@ -12,7 +12,7 @@ import { evaluateProgram, formatNumber } from './math.js';
 import { symbolicCompute } from './symbolic.js';
 import { runMathScript } from './mathdsl.js';
 import { webSearch, webFetch } from './search.js';
-import { runShell } from './shell.js';
+import { runShell, isDangerousCommand } from './shell.js';
 import * as extensions from './extensions.js';
 import { PATHS, getSettings } from './config.js';
 
@@ -937,6 +937,15 @@ function findArtifact(conversationId, id) {
   return w ? { kind: 'ui', data: widgets.publicWidget(w) } : null;
 }
 
+/** 「仅读取」权限下阻止会修改 workspace 的工具 */
+function readonlyWriteBlock(toolName) {
+  const s = getSettings();
+  if (s.SHELL_PERMISSION === 'readonly') {
+    return `当前是「仅读取」权限：${toolName} 会修改 workspace，已阻止。请在聊天框下方切换为「工作区内修改」或「完全控制」。`;
+  }
+  return '';
+}
+
 export async function executeTool(name, args, ctx = {}) {
   try {
     if (name === 'remember') {
@@ -1028,6 +1037,8 @@ export async function executeTool(name, args, ctx = {}) {
       )).join('\n');
     }
     if (name === 'save_svg') {
+      const blocked = readonlyWriteBlock('save_svg');
+      if (blocked) return blocked;
       const id = String(args?.id || '').trim();
       const rel = String(args?.path || '').trim();
       if (!id) return '缺少 id';
@@ -1125,6 +1136,8 @@ export async function executeTool(name, args, ctx = {}) {
       return '未知产物类型';
     }
     if (name === 'node_run') {
+      const blocked = readonlyWriteBlock('node_run');
+      if (blocked) return blocked;
       if (!String(args?.code || '').trim()) return '代码不能为空';
       if (args?.background) {
         const job = jobs.startBackgroundNode({
@@ -1140,6 +1153,8 @@ export async function executeTool(name, args, ctx = {}) {
       return workspace.readFileText(args?.path || '.', { offset: args?.offset, limit: args?.limit });
     }
     if (name === 'fs_write') {
+      const blocked = readonlyWriteBlock('fs_write');
+      if (blocked) return blocked;
       return workspace.writeFileText(args?.path || '', args?.content, { append: Boolean(args?.append) });
     }
     if (name === 'fs_list') {
@@ -1171,14 +1186,22 @@ export async function executeTool(name, args, ctx = {}) {
         return 'Shell 未开启：请在聊天框下方打开 Shell 开关，并在设置中选择权限模式后再试。';
       }
       const mode = s.SHELL_PERMISSION;
-      if (mode === 'full') {
+      const confirmPolicy = {
+        readonly: s.SHELL_CONFIRM_READONLY,
+        workspace: s.SHELL_CONFIRM_WORKSPACE,
+        full: s.SHELL_CONFIRM_FULL,
+      }[mode] || 'none';
+      const command = String(args?.command || '');
+      const needConfirm = confirmPolicy === 'all'
+        || (confirmPolicy === 'dangerous' && isDangerousCommand(command));
+      if (needConfirm) {
         if (typeof ctx?.requestShell !== 'function') {
-          return '完全控制模式需要用户在页面确认，但当前环境无法弹窗；请切换到其他权限模式。';
+          return '该命令需要用户在页面确认，但当前环境无法弹窗；请切换到其他确认策略。';
         }
-        const approved = await ctx.requestShell(String(args?.command || ''), mode);
+        const approved = await ctx.requestShell(command, mode);
         if (!approved) return '用户拒绝了该命令，未执行。';
       }
-      return await runShell(args?.command, {
+      return await runShell(command, {
         mode,
         timeoutMs: args?.timeout_ms,
         cwd: args?.cwd,

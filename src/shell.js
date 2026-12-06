@@ -78,6 +78,19 @@ export function explainMode(mode) {
   }[mode] || mode);
 }
 
+const DANGEROUS_CMD = /(^|[\s;&|(])(rm|rmdir|unlink|shred|dd|mkfs(\.[a-z0-9]+)?|wipefs|shutdown|reboot|halt|poweroff|kill|pkill|killall|chmod|chown|chgrp|mv|truncate|tee|sudo|su)(?![\w-])/i;
+const DANGEROUS_GIT = /\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--|push\s+(--force|-f))\b/i;
+
+/** 粗略判断命令是否具有破坏性，用于「仅危险确认」策略 */
+export function isDangerousCommand(command) {
+  const cmd = String(command || '');
+  if (DANGEROUS_CMD.test(cmd) || DANGEROUS_GIT.test(cmd)) return true;
+  if (/(^|[^>])>>?\s*\S/.test(cmd)) return true; // 输出重定向写入
+  if (/\|\s*(sh|bash|zsh|dash)\b/i.test(cmd)) return true; // 管道执行脚本
+  if (/sed\s+-i|perl\s+-i/i.test(cmd)) return true;
+  return false;
+}
+
 export async function runShell(command, { mode = 'readonly', timeoutMs, cwd } = {}) {
   const cmd = String(command || '').trim();
   if (!cmd) throw new Error('command 不能为空');

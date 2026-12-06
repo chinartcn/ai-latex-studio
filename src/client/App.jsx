@@ -526,7 +526,7 @@ export default function App() {
         } else if (ev.type === 'ask') {
           updateLast(() => ({ ...ev.message, streaming: false }));
         } else if (ev.type === 'shell_ask') {
-          setShellAsk({ id: ev.id, command: ev.command });
+          setShellAsk({ id: ev.id, command: ev.command, mode: ev.mode });
         } else if (ev.type === 'ask_answer') {
           setMessages((prev) => prev.map((m) => (
             m.id === ev.id && ev.message ? { ...m, ...ev.message } : m
@@ -969,7 +969,7 @@ export default function App() {
         } else if (ev.type === 'ask') {
           patchLastAssistant(setMessages, () => ({ ...ev.message, streaming: false }));
         } else if (ev.type === 'shell_ask') {
-          setShellAsk({ id: ev.id, command: ev.command });
+          setShellAsk({ id: ev.id, command: ev.command, mode: ev.mode });
         } else if (ev.type === 'ask_answer') {
           setMessages((prev) => prev.map((m) => (
             m.id === ev.id && ev.message ? { ...m, ...ev.message } : m
@@ -1358,7 +1358,7 @@ export default function App() {
       {shellAsk && (
         <div className="shell-ask-mask">
           <div className="shell-ask">
-            <div className="panel-kicker">SHELL · 完全控制模式</div>
+            <div className="panel-kicker">SHELL · {({ readonly: '仅读取', workspace: '工作区内修改', full: '完全控制' }[shellAsk.mode] || '命令确认')}</div>
             <h3>AI 请求执行命令</h3>
             <pre className="shell-ask-cmd">{shellAsk.command}</pre>
             <div className="shell-ask-actions">

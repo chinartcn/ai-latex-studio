@@ -6,6 +6,7 @@ const EMPTY = {
   baseURL: '', model: '', temperature: 0.3, extraSystemPrompt: '',
   injectSkill: true, stream: true, hasApiKey: false, collapseLines: 6,
   shellEnabled: false, shellPermission: 'readonly',
+  shellConfirm: { readonly: 'none', workspace: 'dangerous', full: 'all' },
   searchSources: ['searchfree', 'uapis'], searchMode: 'order', hasBochaKey: false,
   duckduckgoApiUrl: '', searchCustomSources: [],
 };
@@ -16,6 +17,9 @@ const BUILTIN_SOURCES = [
   { id: 'bocha', label: '博查 Bocha（需 Key）' },
   { id: 'duckduckgo', label: 'DuckDuckGo API（自建/公共）' },
 ];
+
+const PERM_LABELS = { readonly: '仅读取', workspace: '工作区内修改', full: '完全控制' };
+const CONFIRM_DEFAULTS = { readonly: 'none', workspace: 'dangerous', full: 'all' };
 
 export function SettingsDrawer({ open, onClose, onSaved, toast }) {
   const [form, setForm] = useState(EMPTY);
@@ -70,6 +74,19 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
     searchCustomSources: (f.searchCustomSources || []).filter((_, i) => i !== idx),
   }));
 
+  const setConfirm = (mode, value) => {
+    if (value === 'none') {
+      const ok = window.confirm(
+        `将「${PERM_LABELS[mode]}」设为不拦截：AI 执行的命令将不会弹窗确认，可能修改或删除文件。确定继续？`,
+      );
+      if (!ok) return;
+    }
+    setForm((f) => ({
+      ...f,
+      shellConfirm: { ...(f.shellConfirm || {}), [mode]: value },
+    }));
+  };
+
   const save = async () => {
     setBusy(true);
     try {
@@ -82,6 +99,9 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
         STREAM: form.stream,
         INPUT_COLLAPSE_LINES: form.collapseLines,
         SHELL_PERMISSION: form.shellPermission,
+        SHELL_CONFIRM_READONLY: (form.shellConfirm || {}).readonly || CONFIRM_DEFAULTS.readonly,
+        SHELL_CONFIRM_WORKSPACE: (form.shellConfirm || {}).workspace || CONFIRM_DEFAULTS.workspace,
+        SHELL_CONFIRM_FULL: (form.shellConfirm || {}).full || CONFIRM_DEFAULTS.full,
         SEARCH_SOURCES: (form.searchSources || []).join(','),
         SEARCH_MODE: form.searchMode === 'random' ? 'random' : 'order',
         DUCKDUCKGO_API_URL: String(form.duckduckgoApiUrl || '').trim(),
@@ -192,8 +212,24 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
               <option value="workspace">工作区内修改（允许在工作区执行 shell）</option>
               <option value="full">完全控制（无限制，执行前弹窗确认）</option>
             </select>
-            <small>需在聊天栏下方打开 Shell 开关后 AI 才能调用；完全控制模式每条命令都会请求确认。</small>
+            <small>需在聊天栏下方打开 Shell 开关后 AI 才能调用；确认策略可在下方按权限分别设置。</small>
           </label>
+
+          <div className="panel-kicker">SHELL · 确认策略（按权限分别设置）</div>
+          {['readonly', 'workspace', 'full'].map((mode) => (
+            <label className="field" key={mode}>
+              <span>{PERM_LABELS[mode]}</span>
+              <select value={(form.shellConfirm || {})[mode] || CONFIRM_DEFAULTS[mode]}
+                      onChange={(e) => setConfirm(mode, e.target.value)}>
+                <option value="all">全部命令都确认</option>
+                <option value="dangerous">仅危险命令确认（rm、mv、sudo 等）</option>
+                <option value="none">不拦截（直接执行）</option>
+              </select>
+            </label>
+          ))}
+          <small className="confirm-hint">
+            「仅读取」会禁止 fs_write / node_run / save_svg 修改 workspace；选择「不拦截」时会弹出危险提醒。
+          </small>
 
           <OreDivider />
           <div className="panel-kicker">SEARCH · 搜索来源</div>
