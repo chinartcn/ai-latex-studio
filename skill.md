@@ -70,9 +70,10 @@ version: 1.1.0
 
 ## 3. 数学公式写法
 
-- 用 KaTeX 支持的语法：`\frac`、`\sum`、`\int`、`\lim`、`\begin{aligned}`、`\mathbb`、`\mathcal`、`\nabla`、`\hat`、`\bar`、`\underbrace`、`\text`。
-- 避免 KaTeX 不支持的命令：`\ensuremath`、`\resizebox`、`\graphicx` 相关命令、`\newcommand` 之类需要在导言定义的东西。
-- 多行推导用 `$$` 包住一个 `\begin{aligned} ... \end{aligned}`，不要拆成多个 `$$`。
+- 用 KaTeX 支持的语法：`\frac`、`\sum`、`\int`、`\lim`、`\begin{aligned}`、`\mathbb`、`\mathcal`、`\nabla`、`\hat`、`\bar`、`\underbrace`、`\text`、`\operatorname`、`\xrightarrow`、`\cancel`。
+- 避免 KaTeX 不支持的命令：`\ensuremath`、`\resizebox`、`\graphicx` 相关命令、`\label`/`\ref`、`\DeclareMathOperator`、`\ce`、`\bbox`、`\sideset`、`\prescript`、`\multline`，以及 `\href`/`\url`/`\includegraphics`（trust 关闭，会显示红色命令名）。需要这些时用 `latex_render`。
+- 变量名不要带反斜杠：`\r`、`\v`、`\c`、`\u`、`\H` 是重音命令（`\r{a}` 会排版成 å），写成 `\r` 当半径/循环变量会报 `Expected group as argument to '\r'`。变量直接写 `r`、`t`、`x`。JS 里生成 TeX 时反斜杠要双写，`"\r"` 是回车、`"\t"` 是制表符，建议用 `String.raw`。
+- 多行推导用 `$$` 包住一个 `\begin{aligned} ... \end{aligned}`，不要拆成多个 `$$`。`align`/`gather` 等 display 环境只能在 `$$` 或 LaTeX 围栏里用。
 
 示例：
 
