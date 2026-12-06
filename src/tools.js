@@ -293,8 +293,8 @@ export const TOOL_DEFS = [
       parameters: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['create', 'draw', 'script', 'render', 'save', 'info', 'list', 'delete'], description: 'create 新建空白画布；draw 追加绘制；script 执行 JS 绘图；render 显示当前画布；save 保存为图片；info 查看信息；list 列出画布；delete 删除' },
-          canvas_id: { type: 'string', description: 'create 返回的画布 id（cv_xxx），draw/script/render/save/info/delete 时必填' },
+          action: { type: 'string', enum: ['create', 'draw', 'script', 'read', 'render', 'save', 'info', 'list', 'delete'], description: 'create 新建并显示画板；draw 追加绘制；script 执行 JS 绘图；read 读取并显示当前画布（不写入 workspace）；render 显示当前画布；save 保存为图片；info 查看信息；list 列出画布；delete 删除' },
+          canvas_id: { type: 'string', description: 'create 返回的画布 id（cv_xxx），draw/script/read/render/save/info/delete 时必填' },
           width: { type: 'number', description: 'create：宽度，默认 800，32-2048' },
           height: { type: 'number', description: 'create：高度，默认 480，32-2048' },
           background: { type: 'string', description: 'create：背景色，默认 #ffffff；填 transparent 表示透明' },
@@ -305,8 +305,8 @@ export const TOOL_DEFS = [
           },
           code: { type: 'string', description: 'script：直接执行的 JS 代码。可用 ctx、canvas、width、height，以及 ore.rect/circle/line/text/path/image/clear/background/op；异步可用 await，例如 await ore.image("a.png", 10, 10, 80, 80)' },
           path: { type: 'string', description: 'save：保存到 workspace 的相对路径，默认 canvas/<canvas_id>.png；按扩展名支持 .png/.jpg/.webp' },
-          title: { type: 'string', description: '显示标题（render/draw/script 时可选）' },
-          show: { type: 'boolean', description: 'draw/script 后是否立即显示，默认 true' },
+          title: { type: 'string', description: '显示标题（render/draw/script/read 时可选）' },
+          show: { type: 'boolean', description: 'draw/script/read 后是否显示，默认 true；画板会自动刷新' },
         },
         required: ['action'],
       },
@@ -1628,21 +1628,80 @@ function execChart(args, ctx) {
   return `图表已展示（widget_id=${w.id}，类型 ${type}，${datasetCount} 个数据系列${rel ? `，来源文件 ${rel}` : ''}）。可用 list_ui 找到它；修改时用 render_ui 传 widget_id，或重新调用 chart。`;
 }
 
+const CANVAS_BOARD_JS = `(function () {
+  var data = (window.__ORE__ && window.__ORE__.data && window.__ORE__.data.canvas) || {};
+  var el = document.getElementById('cv-board');
+  if (!el || !data.id || !window.ore || !ore.canvas) return;
+  var ctx = el.getContext('2d');
+  var last = data.updatedAt || '';
+  var timer = null;
+  function render(version) {
+    var img = new Image();
+    img.onload = function () {
+      var wrap = el.parentNode;
+      var avail = Math.max(120, (wrap ? wrap.clientWidth : data.width) - 20);
+      var scale = Math.min(1, avail / data.width);
+      var dpr = window.devicePixelRatio || 1;
+      el.width = Math.round(data.width * dpr);
+      el.height = Math.round(data.height * dpr);
+      el.style.width = Math.round(data.width * scale) + 'px';
+      el.style.height = Math.round(data.height * scale) + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, data.width, data.height);
+      ctx.drawImage(img, 0, 0, data.width, data.height);
+      var size = document.getElementById('cv-size');
+      if (size) size.textContent = data.width + '×' + data.height + ' · ' + (data.ops || 0) + ' 个操作';
+    };
+    img.src = ore.canvas.imageUrl(data.id, version || Date.now());
+  }
+  function check() {
+    fetch('/api/canvas/' + encodeURIComponent(data.id), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var c = j && j.canvas;
+        if (!c || c.updatedAt === last) return;
+        last = c.updatedAt;
+        data.updatedAt = c.updatedAt;
+        data.ops = c.ops;
+        render(c.updatedAt);
+      })
+      .catch(function () {});
+  }
+  var dl = document.getElementById('cv-dl');
+  if (dl) {
+    dl.onclick = function () {
+      var a = document.createElement('a');
+      a.href = ore.canvas.imageUrl(data.id, Date.now());
+      a.download = data.id + '.png';
+      a.click();
+    };
+  }
+  render(data.updatedAt || Date.now());
+  timer = setInterval(check, 1500);
+  if (ore.onDestroy) ore.onDestroy(function () { clearInterval(timer); });
+})();`;
+
 async function presentCanvas(doc, ctx, titleOverride) {
   const title = String(titleOverride || `画布 ${doc.id}`).slice(0, 80);
-  await canvas.exportCanvasPng(doc.id);
+  await canvas.renderCanvasPng(doc.id);
   const fresh = canvas.getCanvasDoc(doc.id) || doc;
-  const src = `/api/canvas/${fresh.id}/image?v=${encodeURIComponent(fresh.updatedAt || Date.now())}`;
-  const html = `<div style="padding:8px;text-align:center"><img src="${src}" alt="${escHtml(title)}" style="max-width:100%;height:auto;border-radius:8px;display:block;margin:0 auto"/></div>`;
+  const html = `<div style="padding:10px;border-radius:10px;background:var(--ore-surface,#15181d);border:1px solid var(--ore-border,#2a2f3a)">
+  <canvas id="cv-board" style="display:block;margin:0 auto;max-width:100%;border-radius:6px;background:#fff"></canvas>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--ore-muted,#8b93a7)">
+    <span id="cv-size">${fresh.width}×${fresh.height}</span>
+    <button id="cv-dl" style="padding:3px 10px;border-radius:6px;border:1px solid var(--ore-border,#2a2f3a);background:transparent;color:inherit;cursor:pointer;font:inherit">下载 PNG</button>
+  </div>
+</div>`;
   const data = { canvas: canvas.publicCanvas(fresh) };
   const existing = fresh.widgetId ? widgets.getWidget(fresh.widgetId) : null;
   const w = existing
-    ? widgets.patchWidget(existing.id, { title, html, data })
+    ? widgets.patchWidget(existing.id, { title, html, js: CANVAS_BOARD_JS, data })
     : widgets.createWidget({
       conversationId: ctx?.conversationId,
       title,
       template: 'custom',
       html,
+      js: CANVAS_BOARD_JS,
       data,
     });
   if (!w) throw new Error('画布展示失败：无法创建界面');
@@ -1674,8 +1733,9 @@ async function execCanvas(args, ctx) {
       height: args?.height,
       background: args?.background,
     });
-    return `已创建空白画布 canvas_id=${doc.id}（${doc.width}x${doc.height}，背景 ${doc.background}）。` +
-      '后续用 action=draw 传 ops，或 action=script 直接执行 JS 绘制；action=save 保存图片。';
+    const pub = await presentCanvas(doc, ctx, args?.title);
+    return `已创建并显示画板 canvas_id=${doc.id}（${doc.width}x${doc.height}，背景 ${doc.background}，widget_id=${pub.id}）。` +
+      '后续 draw / script 会实时刷新这块画板；可用 action=read 重新读取，action=save 保存图片。';
   }
 
   if (action === 'draw') {
@@ -1686,7 +1746,7 @@ async function execCanvas(args, ctx) {
       return `已向 canvas_id=${doc.id} 追加 ${args.ops.length} 个操作，共 ${doc.ops.length} 个。`;
     }
     const pub = await presentCanvas(doc, ctx, args?.title);
-    return `已向 canvas_id=${doc.id} 追加 ${args.ops.length} 个操作，共 ${doc.ops.length} 个，并更新对话中的画布（widget_id=${pub.id}，PNG：canvas/${doc.id}.png）。`;
+    return `已向 canvas_id=${doc.id} 追加 ${args.ops.length} 个操作，共 ${doc.ops.length} 个，画板已刷新（widget_id=${pub.id}）。`;
   }
 
   if (action === 'script') {
@@ -1699,7 +1759,20 @@ async function execCanvas(args, ctx) {
       return `已在 canvas_id=${doc.id} 执行 JS，共 ${doc.ops.length} 个操作。`;
     }
     const pub = await presentCanvas(doc, ctx, args?.title);
-    return `已在 canvas_id=${doc.id} 执行 JS，共 ${doc.ops.length} 个操作，并更新对话中的画布（widget_id=${pub.id}，PNG：canvas/${doc.id}.png）。`;
+    return `已在 canvas_id=${doc.id} 执行 JS，共 ${doc.ops.length} 个操作，画板已刷新（widget_id=${pub.id}）。`;
+  }
+
+  if (action === 'read') {
+    if (!id) throw new Error('read 需要 canvas_id');
+    const doc = canvas.getCanvasDoc(id);
+    if (!doc) throw new Error(`画布不存在：${id}`);
+    if (args?.show === false) {
+      const png = await canvas.renderCanvasPng(id);
+      const info = canvas.publicCanvas(doc);
+      return `已读取画布 ${info.id}（${info.width}x${info.height}，${info.ops} 个操作，PNG ${(png.length / 1024).toFixed(1)} KB），未写入本地文件。`;
+    }
+    const pub = await presentCanvas(doc, ctx, args?.title);
+    return `已读取画布 canvas_id=${doc.id} 并显示画板（widget_id=${pub.id}），未写入本地文件。`;
   }
 
   if (action === 'render' || action === 'show') {
@@ -1707,7 +1780,7 @@ async function execCanvas(args, ctx) {
     const doc = canvas.getCanvasDoc(id);
     if (!doc) throw new Error(`画布不存在：${id}`);
     const pub = await presentCanvas(doc, ctx, args?.title);
-    return `已显示画布 canvas_id=${doc.id}（widget_id=${pub.id}，PNG：canvas/${doc.id}.png）。`;
+    return `已显示画布 canvas_id=${doc.id}（widget_id=${pub.id}）。`;
   }
 
   if (action === 'save') {
@@ -1721,7 +1794,7 @@ async function execCanvas(args, ctx) {
     const doc = canvas.getCanvasDoc(id);
     if (!doc) throw new Error(`画布不存在：${id}`);
     const info = canvas.publicCanvas(doc);
-    return `画布 ${info.id}：${info.width}x${info.height}，${info.ops} 个操作，背景 ${info.background}，更新于 ${info.updatedAt}；PNG：${info.path}。`;
+    return `画布 ${info.id}：${info.width}x${info.height}，${info.ops} 个操作，背景 ${info.background}，更新于 ${info.updatedAt}；默认保存路径：${info.path}。`;
   }
 
   if (action === 'list') {
@@ -1738,7 +1811,7 @@ async function execCanvas(args, ctx) {
     return canvas.deleteCanvasDoc(id) ? `已删除画布 ${id}。` : `画布不存在：${id}`;
   }
 
-  throw new Error('action 必须是 create / draw / script / render / save / info / list / delete');
+  throw new Error('action 必须是 create / draw / script / read / render / save / info / list / delete');
 }
 
 async function execReadImage(args, ctx) {

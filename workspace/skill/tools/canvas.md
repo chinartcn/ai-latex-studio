@@ -1,14 +1,14 @@
 # canvas
 
-用 `@napi-rs/canvas` 在服务端创建位图画布，逐步绘制后输出 PNG 并显示在对话中。默认字体是项目自带的 **Minecraft** 字体。
+用 `@napi-rs/canvas` 在服务端创建位图画布。`create` 会立即在对话中显示一块画板，后续 `draw` / `script` 会实时刷新同一块画板。默认字体是项目自带的 **Minecraft** 字体。
 
-核心用法：先 `action=create` 建一张空画布，记住 `canvas_id`；之后用 `action=draw` 多次追加图形，画布会保留之前的内容。
+核心用法：先 `action=create` 建画布并显示画板，记住 `canvas_id`；之后用 `action=draw` 多次追加图形，画布会保留之前的内容。显示过程不会写本地文件，只有 `action=save` 才保存图片。
 
 ## 参数
 
 | 参数 | 说明 |
 | --- | --- |
-| `action` | `create` / `draw` / `script` / `render` / `save` / `info` / `list` / `delete` |
+| `action` | `create` / `draw` / `script` / `read` / `render` / `save` / `info` / `list` / `delete` |
 | `canvas_id` | `create` 返回的画布 id（`cv_xxx`） |
 | `width` / `height` | `create` 时的尺寸，默认 800×480，范围 32–2048 |
 | `background` | `create` 时的背景色，默认 `#ffffff`；`transparent` 表示透明 |
@@ -16,7 +16,7 @@
 | `code` | `script` 的 JS 代码，可直接操作 `ctx` / `canvas` |
 | `path` | `save` 的目标路径，默认 `canvas/<canvas_id>.png`，按扩展名支持 png/jpg/webp |
 | `title` | 显示标题 |
-| `show` | `draw` / `script` 后是否立即显示，默认 `true` |
+| `show` | `draw` / `script` / `read` 后是否显示，默认 `true` |
 
 ## 绘制操作
 
@@ -36,11 +36,13 @@
 
 ## 示例
 
-### 1. 创建空画布
+### 1. 创建画布并显示画板
 
 ```json
 { "action": "create", "width": 640, "height": 360, "background": "#111827" }
 ```
+
+创建完成后对话中会立即出现一块空画板，后续操作都会刷新它。
 
 ### 2. 后续绘制（可多次调用）
 
@@ -84,7 +86,15 @@
 
 保存到 `workspace/canvas/level.png`；`path` 也可以写成 `exports/level.jpg`、`exports/level.webp`，按扩展名编码。
 
-### 5. 只渲染不修改
+### 5. 读取画布
+
+```json
+{ "action": "read", "canvas_id": "cv_1a2b3c4d5e6f", "title": "当前画布" }
+```
+
+直接从内存中的操作序列渲染并显示，不需要先保存到本地再读取；`show:false` 时只返回尺寸与 PNG 大小。
+
+### 6. 只渲染不修改
 
 ```json
 { "action": "render", "canvas_id": "cv_1a2b3c4d5e6f", "title": "关卡示意图" }
@@ -93,8 +103,8 @@
 ## 说明
 
 - 画布以操作序列持久化在 `data/canvases/<id>.json`，服务重启后仍可继续绘制；`script` 操作同样会保存并在渲染时重放。
-- 每次 `draw`/`script`/`render` 会重新渲染 PNG 到 `workspace/canvas/<id>.png`，并更新对话中同一张图片卡片（不会重复插入）。
-- `save` 可另存到任意 `workspace/` 子路径，支持 PNG / JPEG / WebP。
+- `create` 后画板固定在对话中，`draw` / `script` / `read` 都会更新同一块画板；画板每 1.5 秒检查一次版本，因此 `ore.canvas.draw` 等外部修改也会自动刷新。
+- 显示与 `read` 不会写入 workspace；只有 `save` 才会保存图片文件。
 - 默认字体 `Minecraft`；`Minecraft Ten` 可用于标题类文字。中文字符会自动回退到系统字体。
 - `image` 与 `ore.image` / `ore.loadImage` 支持 workspace 相对路径或本机绝对路径（最大 40MB）。
 - 单次最多 200 个操作，单张画布最多 5000 个操作；保存路径限制在 `workspace/` 内。

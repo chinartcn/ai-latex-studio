@@ -289,7 +289,7 @@ $$
 | `latex_render` | 本地编译 LaTeX 并显示在对话里 | `latex`；`title?` | 渲染卡片（`math_id`） |
 | `math_plot` | 绘制一元函数图像并显示 | `expression`；`xmin?` `xmax?` `ymin?` `ymax?` `samples?`；`title?` | 渲染卡片（`math_id`） |
 | `chart` | 用 Chart.js 展示柱状/折线/饼图等 | `type?`；`title?`；`data?`；`file?`；`options?`；`height?`；`placement?` | 图表组件（`widget_id`） |
-| `canvas` | 创建/绘制位图画布，支持直接执行 JS 并保存图片 | `action`；`canvas_id?`；`code?`；`path?`；`ops?`；`width?` `height?` `background?` `title?` `show?` | 图片组件（`canvas_id` / `widget_id`） |
+| `canvas` | 创建并显示可实时刷新的画板，支持直接执行 JS、读取与保存 | `action`；`canvas_id?`；`code?`；`path?`；`ops?`；`width?` `height?` `background?` `title?` `show?` | 画板组件（`canvas_id` / `widget_id`） |
 | `read_image` | 读取本地图片并显示（支持绝对路径） | `path`；`title?`；`max_width?`；`show?` | 图片组件（`widget_id`） |
 | `save_svg` | 把编译好的 SVG 保存到 workspace | `id`（`math_` / `svg_`）；`path`（`.svg`） | 保存路径，可再被 `ore.svg` 内嵌 |
 | `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`file?`；`html_file?`；`js_file?`；`widget_id?`；`placement?`；`float?` | `widget_id` 与用户操作回调 |

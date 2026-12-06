@@ -350,12 +350,6 @@ export async function saveCanvasImage(id, relPath) {
   };
 }
 
-/** 渲染并写入 workspace/canvas/<id>.png，返回相对路径 */
-export async function exportCanvasPng(id) {
-  const saved = await saveCanvasImage(id, `${PNG_REL_DIR}/${id}.png`);
-  return { rel: saved.rel, buffer: saved.buffer, url: saved.url };
-}
-
 /** 读取本地图片（workspace 相对路径或绝对路径），可选等比缩小 */
 export async function readLocalImage(p, { maxWidth } = {}) {
   const { abs, buffer, size } = readImageBuffer(p);
