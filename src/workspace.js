@@ -133,6 +133,89 @@ export function listDir(rel = '.', { recursive = false } = {}) {
   return '（空目录）';
 }
 
+/* ----------------------------- 结构化文件操作（供 widget /api/workspace/* 使用） ----------------------------- */
+const relOf = (p) => path.relative(WS, p).split(path.sep).join('/');
+
+/** 列出目录条目（结构化，供 ore.fs.list） */
+export function listDirEntries(rel = '.', { recursive = false, limit = 1000 } = {}) {
+  const p = safePath(rel);
+  if (!fs.existsSync(p)) throw new Error(`路径不存在：${rel}`);
+  const st = fs.statSync(p);
+  const max = Math.max(1, Math.min(5000, Number(limit) || 1000));
+  const out = [];
+  const walk = (dir, depth) => {
+    if (out.length >= max) return;
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (out.length >= max) return;
+      if (d.name === '.runtime') continue;
+      const full = path.join(dir, d.name);
+      let s;
+      try { s = fs.lstatSync(full); } catch { continue; }
+      const type = d.isSymbolicLink() ? 'symlink' : d.isDirectory() ? 'dir' : 'file';
+      out.push({
+        name: d.name,
+        path: relOf(full),
+        type,
+        size: type === 'file' ? s.size : 0,
+        mtime: s.mtime.toISOString(),
+      });
+      if (recursive && type === 'dir' && depth < 8) walk(full, depth + 1);
+    }
+  };
+  if (st.isDirectory()) walk(p, 0);
+  else out.push({ name: path.basename(p), path: relOf(p), type: 'file', size: st.size, mtime: st.mtime.toISOString() });
+  return out.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1));
+}
+
+/** 写入文件；encoding 支持 utf8 / base64 */
+export function writeFileContent(rel, content, { encoding = 'utf8', append = false } = {}) {
+  const p = safePath(rel);
+  if (p === WS) throw new Error('不能写入 workspace 根目录');
+  const enc = String(encoding || 'utf8').toLowerCase();
+  if (enc !== 'utf8' && enc !== 'base64') throw new Error('encoding 只支持 utf8 / base64');
+  const buf = enc === 'base64'
+    ? Buffer.from(String(content ?? ''), 'base64')
+    : Buffer.from(String(content ?? ''), 'utf8');
+  if (buf.length > 8 * 1024 * 1024) throw new Error('文件超过 8MB，请拆分写入');
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  if (append) fs.appendFileSync(p, buf);
+  else fs.writeFileSync(p, buf);
+  return { path: relOf(p), size: buf.length, appended: Boolean(append) };
+}
+
+export function mkdirPath(rel) {
+  const p = safePath(rel);
+  if (p === WS) return { path: '', created: false };
+  if (fs.existsSync(p)) {
+    if (!fs.statSync(p).isDirectory()) throw new Error(`已存在同名文件：${rel}`);
+    return { path: relOf(p), created: false };
+  }
+  fs.mkdirSync(p, { recursive: true });
+  return { path: relOf(p), created: true };
+}
+
+export function deletePath(rel, { recursive = false } = {}) {
+  const p = safePath(rel);
+  if (p === WS) throw new Error('不能删除 workspace 根目录');
+  if (!fs.existsSync(p)) throw new Error(`路径不存在：${rel}`);
+  const st = fs.lstatSync(p);
+  if (st.isDirectory() && !recursive && fs.readdirSync(p).length) {
+    throw new Error('目录非空，需要 recursive: true 才能删除');
+  }
+  fs.rmSync(p, { recursive: Boolean(recursive), force: false });
+  return { path: relOf(p), type: st.isDirectory() ? 'dir' : 'file' };
+}
+
+export function renamePath(from, to) {
+  const src = safePath(from);
+  const dst = safePath(to);
+  if (src === WS || dst === WS) throw new Error('不能重命名 workspace 根目录');
+  if (!fs.existsSync(src)) throw new Error(`路径不存在：${from}`);
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.renameSync(src, dst);
+  return { from: relOf(src), to: relOf(dst) };
+}
+
 /* ----------------------------- node_run ----------------------------- */
 let permissionFlag;
 

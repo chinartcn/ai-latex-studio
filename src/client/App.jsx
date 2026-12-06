@@ -1975,7 +1975,8 @@ export default function App() {
         const op = String(payload?.op || 'get');
         const key = String(payload?.key || '');
         const widgetId = String(payload?.widgetId || '');
-        const prefix = `ore:store:${currentId || 'global'}:${widgetId}:`;
+        const shared = payload?.scope === 'shared';
+        const prefix = shared ? 'ore:store:shared:' : `ore:store:${currentId || 'global'}:${widgetId}:`;
         try {
           if (op === 'get') {
             const raw = localStorage.getItem(prefix + key);

@@ -349,7 +349,56 @@ app.get('/api/workspace/raw', (req, res) => {
   }
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'no-store');
-  res.sendFile(abs);
+  res.sendFile(abs, { dotfiles: 'allow' });
+});
+
+/* widget 侧文件管理（ore.fs.*）；所有路径都经过 workspace.safePath 校验 */
+app.get('/api/workspace/list', (req, res) => {
+  try {
+    const entries = workspace.listDirEntries(req.query.path || '.', {
+      recursive: req.query.recursive === '1' || req.query.recursive === 'true',
+      limit: req.query.limit,
+    });
+    res.json({ ok: true, path: String(req.query.path || '.'), entries });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.post('/api/workspace/write', (req, res) => {
+  try {
+    const r = workspace.writeFileContent(req.body?.path, req.body?.content, {
+      encoding: req.body?.encoding,
+      append: req.body?.append === true,
+    });
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.post('/api/workspace/mkdir', (req, res) => {
+  try {
+    res.json({ ok: true, ...workspace.mkdirPath(req.body?.path) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.post('/api/workspace/delete', (req, res) => {
+  try {
+    res.json({ ok: true, ...workspace.deletePath(req.body?.path, { recursive: req.body?.recursive === true }) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.post('/api/workspace/rename', (req, res) => {
+  try {
+    res.json({ ok: true, ...workspace.renamePath(req.body?.from, req.body?.to) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
 });
 
 app.get('/api/settings', (req, res) => res.json(publicSettings()));

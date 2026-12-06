@@ -21,6 +21,30 @@
     });
   }
 
+  function bytesToBase64(buf) {
+    var bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    var bin = '';
+    var step = 0x8000;
+    for (var i = 0; i < bytes.length; i += step) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+    }
+    return btoa(bin);
+  }
+
+  function fsRequest(method, url, body) {
+    return fetch(url, {
+      method: method,
+      cache: 'no-store',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error((j && j.error) || ('请求失败：' + r.status));
+        return j;
+      });
+    });
+  }
+
   // 自动渲染 HTML 中的 $...$、$$...$$、\(...\)、\[...\]
   function autoMath(root) {
     if (!window.renderMathInElement) return;
@@ -249,13 +273,7 @@
         if (as === 'blob') return r.blob();
         if (as === 'base64' || as === 'dataurl' || as === 'data-url') {
           return r.arrayBuffer().then(function (buf) {
-            var bytes = new Uint8Array(buf);
-            var bin = '';
-            var step = 0x8000;
-            for (var i = 0; i < bytes.length; i += step) {
-              bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
-            }
-            var b64 = btoa(bin);
+            var b64 = bytesToBase64(buf);
             return as === 'dataurl' || as === 'data-url'
               ? 'data:' + (r.headers.get('content-type') || 'application/octet-stream') + ';base64,' + b64
               : b64;
@@ -269,6 +287,58 @@
       return ore.readFile(file, { as: o.as || 'text', cache: o.cache });
     },
     readJSON: function (file, options) { return ore.readFile(file, { as: 'json', cache: (options || {}).cache }); },
+
+    // workspace 文件管理（宿主侧 safePath 校验，只能访问 workspace/ 内）
+    fs: {
+      list: function (dir, options) {
+        var o = options || {};
+        var qs = '?path=' + encodeURIComponent(String(dir || '.'));
+        if (o.recursive) qs += '&recursive=1';
+        if (o.limit) qs += '&limit=' + encodeURIComponent(String(o.limit));
+        return fsRequest('GET', '/api/workspace/list' + qs).then(function (r) {
+          return (r && r.entries) || [];
+        });
+      },
+      read: function (file, options) { return ore.readFile(file, options); },
+      write: function (file, content, options) {
+        var rel = String(file || '').trim();
+        if (!rel) return Promise.reject(new Error('fs.write 需要 workspace 文件路径'));
+        var o = options || {};
+        function send(value, encoding) {
+          var body = { path: rel, content: value, append: o.append === true };
+          if (encoding || o.encoding) body.encoding = encoding || o.encoding;
+          return fsRequest('POST', '/api/workspace/write', body);
+        }
+        if (typeof content === 'string') return send(content);
+        if (typeof Blob !== 'undefined' && content instanceof Blob) {
+          return content.arrayBuffer().then(function (buf) { return send(bytesToBase64(buf), 'base64'); });
+        }
+        if (typeof ArrayBuffer !== 'undefined' &&
+          (content instanceof ArrayBuffer || ArrayBuffer.isView(content))) {
+          return send(bytesToBase64(content), 'base64');
+        }
+        return send(String(content == null ? '' : content));
+      },
+      remove: function (file, options) {
+        var o = options || {};
+        return fsRequest('POST', '/api/workspace/delete', {
+          path: String(file || ''), recursive: o.recursive === true,
+        });
+      },
+      delete: function (file, options) { return ore.fs.remove(file, options); },
+      rename: function (from, to) {
+        return fsRequest('POST', '/api/workspace/rename', {
+          from: String(from || ''), to: String(to || ''),
+        });
+      },
+      mkdir: function (dir) {
+        return fsRequest('POST', '/api/workspace/mkdir', { path: String(dir || '') });
+      },
+      // 可直接用于 <img src> / fetch 的宿主 URL
+      url: function (file) {
+        return '/api/workspace/raw?path=' + encodeURIComponent(String(file || ''));
+      },
+    },
 
     // 读取 workspace 里的 SVG 源码（Promise），便于自己内联或修改
     loadSvg: function (file) {
@@ -533,7 +603,7 @@
   ore.esc = esc;
 
   /* ============================ 1.2.0 新增 API ============================ */
-  var ORE_VERSION = '1.5.0';
+  var ORE_VERSION = '1.6.0';
   var destroyed = false;
   var visible = true;
   var destroyHandlers = [];
@@ -739,25 +809,37 @@
   };
 
   /* 7. widget 级持久化（沙箱无同源 storage，走宿主 localStorage） */
-  function storeAction(op, key, value) {
+  function storeAction(op, key, value, scope) {
     return ore.pageAction('widgetStore', {
       op: op,
       key: String(key == null ? '' : key),
       value: value,
+      scope: scope || 'widget',
       widgetId: String(widget.id || ''),
     });
   }
-  ore.store = {
-    get: function (key, fallback) {
-      return storeAction('get', key).then(function (r) {
-        if (r && r.ok && r.found) return r.value;
-        return fallback === undefined ? null : fallback;
-      });
-    },
-    set: function (key, value) { return storeAction('set', key, value).then(function (r) { return Boolean(r && r.ok); }); },
-    remove: function (key) { return storeAction('remove', key).then(function (r) { return Boolean(r && r.ok); }); },
-    keys: function () { return storeAction('keys', '').then(function (r) { return (r && r.keys) || []; }); },
-  };
+  function makeStore(scope) {
+    return {
+      get: function (key, fallback) {
+        return storeAction('get', key, undefined, scope).then(function (r) {
+          if (r && r.ok && r.found) return r.value;
+          return fallback === undefined ? null : fallback;
+        });
+      },
+      set: function (key, value) {
+        return storeAction('set', key, value, scope).then(function (r) { return Boolean(r && r.ok); });
+      },
+      remove: function (key) {
+        return storeAction('remove', key, undefined, scope).then(function (r) { return Boolean(r && r.ok); });
+      },
+      keys: function () {
+        return storeAction('keys', '', undefined, scope).then(function (r) { return (r && r.keys) || []; });
+      },
+    };
+  }
+  ore.store = makeStore('widget');
+  // 跨 widget / 会话共享的持久化；建议 key 自带命名空间，如 'file-browser:lastDir'
+  ore.sharedStore = makeStore('shared');
 
   /* 9. JSZip：widget 页面已内置，直接 new JSZip() 或 new ore.JSZip() 即可读写 zip */
   ore.JSZip = window.JSZip || null;
@@ -768,6 +850,7 @@
     state: true, patch: true, onDestroy: true, onVisible: true,
     postMessage: true, onMessage: true, onPush: true,
     theme: true, themeVar: true, confirm: true, toast: true, form: true, store: true,
+    sharedStore: true, fs: true,
     icon: true, download: true, clipboard: true, drag: true, console: true,
     requestAI: true, openWindow: true, openLink: true, updateWidget: true, notify: true, pickFile: true,
     windows: true,
@@ -1102,7 +1185,7 @@
     get: function (target, prop) {
       if (prop in target) return target[prop];
       if (typeof prop === 'string') {
-        console.warn('[ore] 未知 API：ore.' + prop + '（可用：state/patch/onDestroy/onVisible/theme/themeVar/confirm/toast/form/store/icon/download/drag/console；text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/list/row/col/space/formValue/pageInfo/onPage/pageAction/mount/on/emit/status/config；windows/openWindow/requestAI/updateWidget/postMessage/onMessage/onPush）');
+        console.warn('[ore] 未知 API：ore.' + prop + '（可用：state/patch/onDestroy/onVisible/theme/themeVar/confirm/toast/form/store/sharedStore/fs/icon/download/drag/console；text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/list/row/col/space/formValue/pageInfo/onPage/pageAction/mount/on/emit/status/config；windows/openWindow/requestAI/updateWidget/postMessage/onMessage/onPush）');
       }
       return function () { return ''; };
     },

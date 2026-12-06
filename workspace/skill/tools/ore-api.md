@@ -1,7 +1,7 @@
 # Widget 运行时 API 参考（`ore.*`）
 
 适用：`render_ui` 创建的内联界面 / 悬浮窗，以及扩展注入页面里的 iframe。
-运行时版本：**1.5.0**。所有 API 都挂在全局 `ore` 上；常用方法另有全局同名函数兜底，但**始终推荐写 `ore.xxx(...)`**（`title` 与 `window.title` 冲突，必须带前缀）。
+运行时版本：**1.6.0**。所有 API 都挂在全局 `ore` 上；常用方法另有全局同名函数兜底，但**始终推荐写 `ore.xxx(...)`**（`title` 与 `window.title` 冲突，必须带前缀）。
 
 > 一句话心智模型：`ore.xxx()` 分两类——
 > **返回 HTML 字符串**的组件构造函数（`button/card/katex/...`），和**执行动作 / 读写状态**的函数（`mount/state/pageAction/...`）。
@@ -21,13 +21,14 @@
 | 窗口管理 | `ore.windows.open/close/resize/list` |
 | 读页面状态 | `ore.pageInfo()` / `ore.onPage(event, fn)` |
 | 主题 | `ore.theme()` / `ore.themeVar('--ore-text')` |
-| 持久化 | `ore.store.set/get/remove/keys` |
+| 持久化 | `ore.store.set/get/remove/keys`（widget 私有）/ `ore.sharedStore`（跨 widget） |
 | 反馈 | `ore.toast` / `ore.confirm` / `ore.notify` |
 | 导出 | `ore.download` / `ore.clipboard.write` |
 | 样式 | 直接写 Tailwind class；`ore.tailwind(...)` 手动刷新 |
 | 复杂交互 UI | `ore.lit`（`html / OreElement / repeat / classMap`），见 [lit.md](lit.md) |
 | 复用本地 JS | `ore.importJS('libs/x.js')`（相对 workspace） |
 | 读 workspace 文件 | `ore.readFile(path, {as})` / `ore.readText` / `ore.readJSON` |
+| 管理 workspace 文件 | `ore.fs.list/read/write/delete/rename/mkdir/url` |
 | 读写 zip | `new JSZip()` / `ore.JSZip`（内置，无需导入） |
 | 调试 | `ore.console.*` / `ore.debug(true)` / `ore.supports(name)` |
 
@@ -241,7 +242,7 @@ ore.on('save', function (payload) {
 | `clipboard.read` | — | 读剪贴板 → `{text}` |
 | `pickFile` | `{accept, multiple?}` | 选择并上传文件 → `{ok, files:[{path,absPath,name,size}], path, absPath}` |
 | `requestAI` | `{text}` | 交给 AI |
-| `widgetStore` | `{op:'get'\|'set'\|'remove'\|'keys', key, value}` | `ore.store` 的底层实现，通常不用直接调 |
+| `widgetStore` | `{op:'get'\|'set'\|'remove'\|'keys', key, value, scope?}` | `ore.store` / `ore.sharedStore` 的底层实现，通常不用直接调 |
 
 ### `ore.windows`（窗口管理）
 
@@ -292,21 +293,28 @@ ore.postMessage('widget_clock', { action: 'toggle', payload: null });
 
 ---
 
-## 8. 持久化（按 widgetId 隔离）
+## 8. 持久化（widget 私有 / 跨 widget 共享）
+
+`ore.store` 与 `ore.sharedStore` 接口完全一致：
 
 | API | 说明 |
 | --- | --- |
-| `ore.store.get(key, fallback?)` | `Promise<any>`，不存在返回 fallback / null |
+| `ore.store.get(key, fallback?)` | `Promise<any>`，不存在返回 fallback / null（widget 私有） |
 | `ore.store.set(key, value)` | `Promise<boolean>` |
 | `ore.store.remove(key)` | `Promise<boolean>` |
 | `ore.store.keys()` | `Promise<string[]>` |
+| `ore.sharedStore.get/set/remove/keys` | 同上，但跨 widget、跨会话共享 |
 
 ```js
 var mode = (await ore.store.get('mode')) || 'sec';
 ore.on('mode', function (m) { ore.store.set('mode', m); });
+
+// 文件浏览器与编辑器共享“最近目录”
+await ore.sharedStore.set('file-browser:lastDir', 'notes');
+var last = await ore.sharedStore.get('file-browser:lastDir', '.');
 ```
 
-> 数据保存在浏览器 localStorage，键按「会话 + widgetId」隔离；刷新后仍在，清浏览器数据会丢。
+> 数据保存在浏览器 localStorage。`ore.store` 按「会话 + widgetId」隔离；`ore.sharedStore` 是全局命名空间，建议 key 自带前缀（如 `file-browser:lastDir`）避免冲突。刷新后仍在，清浏览器数据会丢。
 
 ---
 
@@ -572,7 +580,33 @@ const data = await ore.readFile('assets/a.png', { as: 'dataurl' });
 - `path` 是 workspace 相对路径，也可传 `workspace/xxx`；也接受完整 `https://` 地址。
 - 二进制用 `arraybuffer` / `blob` / `base64` / `dataurl`，不要按文本读。
 - 读取失败（不存在、越界路径）会 reject，请 `try/catch`。
-- 写文件不在 widget 侧提供；需要生成文件请让 agent 用 `fs_write` / `node_run`。
+
+## 16.6 管理 workspace 文件（1.6+）
+
+`ore.fs.*` 让 widget 具备完整的文件管理能力；所有路径都由宿主用 `safePath` 校验，**只能访问 `workspace/` 内部**，越界（`../`、绝对路径）会 reject。
+
+| API | 返回 | 说明 |
+| --- | --- | --- |
+| `ore.fs.list(dir?, { recursive?, limit? })` | `Promise<Entry[]>` | 列目录，不用再生成索引文件；`Entry = {name, path, type:'file'\|'dir'\|'symlink', size, mtime}` |
+| `ore.fs.read(path, options?)` | 同 `ore.readFile` | 别名 |
+| `ore.fs.write(path, content, options?)` | `Promise<{path,size}>` | 写入文件，自动创建父目录；`options.encoding` 支持 `utf8`/`base64`，`append: true` 追加；也接受 `Blob`/`ArrayBuffer` |
+| `ore.fs.delete(path, { recursive? })` | `Promise<{path,type}>` | 删除文件或目录；非空目录需 `recursive: true`；别名 `ore.fs.remove` |
+| `ore.fs.rename(from, to)` | `Promise<{from,to}>` | 重命名/移动 |
+| `ore.fs.mkdir(path)` | `Promise<{path,created}>` | 创建目录（递归） |
+| `ore.fs.url(path)` | `string` | 返回可直接用于 `<img src>` / `fetch` 的宿主 URL |
+
+```js
+const entries = await ore.fs.list('notes', { recursive: true });
+await ore.fs.mkdir('notes/archive');
+await ore.fs.rename('notes/a.md', 'notes/archive/a.md');
+await ore.fs.write('notes/todo.md', '# TODO\n- 写综述\n');
+await ore.fs.delete('notes/archive/a.md');
+
+// 图片预览直接用宿主 URL，不必 readFile + createObjectURL
+document.querySelector('#pic').src = ore.fs.url('figures/plot.png');
+```
+
+> 写入上限 8MB；不要在前端循环写入大量小文件，批量生成仍建议交给 `fs_write` / `node_run`。
 
 ---
 

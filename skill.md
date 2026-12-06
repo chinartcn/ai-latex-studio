@@ -374,7 +374,8 @@ function render({ ore, data, widget }) {
 - zip：页面内置 JSZip，直接 `new JSZip()` 或 `new ore.JSZip()` 读写 zip，无需 importJS/CDN；生成 Blob 后可直接 `ore.download('x.zip', blob)`。
 - UI 框架：`ore.lit`（`html` / `OreElement` / 指令）写复杂交互组件；**复杂交互（时钟、仪表盘、多字段表单、列表增删）用 Lit，一次性静态输出仍直接拼 HTML**。旧写法保留为 legacy，不必主动迁移。详见 `skill/tools/lit.md`。
 - 主题：`theme()` → `'dark'|'light'`、`themeVar('--ore-text')`；颜色优先用 `var(--ore-*)`。
-- 持久化：`store.set/get/remove/keys`（按 widgetId 隔离，刷新后仍在）。
+- 持久化：`store.set/get/remove/keys`（按 widgetId 隔离，刷新后仍在）；`sharedStore` 同接口但跨 widget / 会话共享。
+- 文件：`readFile/readText/readJSON` 读取；`fs.list/write/delete/rename/mkdir/url` 管理 `workspace/` 内文件（宿主 safePath 校验，写入上限 8MB）。
 - 反馈/导出：`toast(msg, kind)`、`confirm(msg)`、`notify({title, body, onClick})`、`download(name, content, mime)`、`clipboard.write/read`。
 - 图标：`icon('clock', { size })`。
 - 版本/调试：`version`、`supports(name)`、`console.log/warn/error`、`debug(true)`；`ore.ui` 为完整 oreui-web 组件库。
