@@ -111,6 +111,8 @@ AI LaTeX Studio 的原创代码（src/、脚本、文档等）以 MIT License �
   以 Lit 3.3.3 为基础打包为全局 `Lit`，并加入本项目定义的 `OreElement`
   light-DOM 基类（继承 `LitElement`，源码见构建脚本）以及 `repeat`、
   `classMap`、`styleMap`、`when` 等指令。
+  `OreElement` 的 light-DOM 思路参考了 oreui-web（MPL-2.0）的做法，
+  但代码为本项目独立实现。
 - 构建脚本随仓库一同分发：`scripts/build-lit.mjs`。
 - 如后续修改该产物，将在此标注日期与内容。
 - 完整 BSD-3-Clause 文本见 vendor/lit/LICENSE。
