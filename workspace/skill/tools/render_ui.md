@@ -226,6 +226,53 @@ var questions = Array.isArray(data.questions) ? data.questions : [];
 - 用户操作后界面默认自动折叠。
 - 需要保持展开：JS 中 `ore.config({keepOpen:true})`，或设置 `window.ORE_KEEP_OPEN = true`。
 
+## 响应式状态与局部更新（1.2.0）
+
+动态界面（时钟、进度条、仪表盘）不要直接摸 DOM 或整块重渲染，用响应式状态：
+
+```js
+var t = ore.state({ sec: 0, mode: 'sec' });
+t.bind('#clock-time', function (s) { return s.mode === 'sec' ? s.sec + 's' : s.sec + 'ms'; });
+setInterval(function () { t.set({ sec: s.sec + 1 }); }, 1000); // 只更新绑定的节点
+ore.patch('#list', '<li>新的内容</li>'); // 只替换某段 HTML
+```
+
+## 生命周期（避免定时器泄漏）
+
+```js
+var timer = setInterval(tick, 1000);
+ore.onDestroy(function () { clearInterval(timer); }); // 关闭 / 卡片卸载时
+ore.onVisible(function (visible) { visible ? timer = setInterval(tick, 1000) : clearInterval(timer); }); // 折叠/展开、最小化/恢复
+```
+
+悬浮窗**拖动由平台统一处理**（拖动标题栏即可，位置会持久化）；widget 内部若需要自定义拖拽，用 `ore.drag(el, function ({dx,dy}) { ... })`。
+
+## 主题 / 弹窗 / 表单 / 持久化
+
+```js
+ore.theme();                    // 'dark' | 'light'
+ore.themeVar('--ore-text');     // 读取主题变量
+await ore.confirm('确定删除？'); // → true/false
+ore.toast('已保存', 'ok');       // ok | warn | error
+var form = ore.form({ name: '', level: 3 }).bind(document.getElementById('my-form'));
+form.values;                    // 随时读取最新值
+await ore.store.set('mode', 'min');   // 按 widgetId 隔离，刷新后仍在
+var mode = await ore.store.get('mode');
+```
+
+## 其他 API
+
+- `ore.version` / `ore.supports('state')`：版本与特性检测，旧 widget 可据此降级。
+- `ore.icon('clock', {size:18})`：内置图标（clock/copy/check/close/play/pause/download/refresh/plus/minus/settings/trash/search/sun/moon/chart/arrowRight/external/alert/info/spark）。
+- `ore.download('data.csv', csv, 'text/csv')`：导出文件。
+- `ore.clipboard.write(text)`：复制到剪贴板。
+- `ore.console.log/warn/error(...)` + `ore.debug(true)`：在 widget 内显示调试面板并转发日志。
+- `ore.ui`：完整 oreui-web 组件库（`<ore-button>`、`<ore-card>`、`<ore-textfield>`、`<ore-switch>`、`<ore-progress-bar>`…），样式已与主界面统一。
+
+## 展示产物卡片
+
+生成图形后想主动展示给用户，调用 `show_artifact({ id: 'math_xxx' })`（可加 `float:true` 用悬浮窗）。卡片带预览、点击放大、下载、复制源码、发送到编辑器。
+
 ## 注意
 
 - 每次渲染返回 `widget_id`；修改已有界面时传 `widget_id`，会生成新版本。

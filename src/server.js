@@ -5,7 +5,7 @@ import { PATHS, getSettings, publicSettings, updateSettings, loadSkill } from '.
 import * as store from './store.js';
 import * as memory from './memory.js';
 import { chat, buildMessages } from './ai.js';
-import { TOOL_DEFS, executeTool } from './tools.js';
+import { TOOL_DEFS, executeTool, listArtifactsForUI } from './tools.js';
 import * as workspace from './workspace.js';
 import * as widgets from './widgets.js';
 import { renderMessage, renderLatex, detectToolchain, parseBlocks } from './render.js';
@@ -22,6 +22,42 @@ fs.mkdirSync(PATHS.uploads, { recursive: true });
 workspace.ensureWorkspace();
 widgets.ensureWidgetsDir();
 jobs.markInterruptedJobs();
+
+/* 扩展入口 emit('ui:openWindow' / 'ui:closeWindow') 的平台实现 */
+extensions.setUiHooks({
+  openWindow: (payload) => {
+    const conversationId = String(payload?.conversationId || '') || store.listConversations()[0]?.id;
+    if (!conversationId) throw new Error('没有可用会话');
+    const w = widgets.createWidget({
+      conversationId,
+      title: payload?.title || '扩展窗口',
+      html: payload?.html || '',
+      js: payload?.js || '',
+      data: payload?.data || {},
+      placement: 'float',
+      float: payload?.float || null,
+    });
+    return widgets.publicWidget(w);
+  },
+  closeWindow: (payload) => {
+    const id = String(payload?.widgetId || payload?.id || '');
+    if (!id) throw new Error('缺少 widgetId');
+    return widgets.publicWidget(widgets.closeWidget(id));
+  },
+  updateWidget: (payload) => {
+    const id = String(payload?.widgetId || payload?.id || '');
+    if (!id) throw new Error('缺少 widgetId');
+    const patch = {};
+    for (const key of ['data', 'html', 'js', 'title', 'status']) {
+      if (payload?.[key] !== undefined) patch[key] = payload[key];
+    }
+    const w = widgets.patchWidget(id, patch);
+    if (!w) throw new Error('组件不存在');
+    const pub = widgets.publicWidget(w);
+    broadcastEvent({ type: 'widget_update', widget: pub });
+    return pub;
+  },
+});
 await extensions.initExtensions();
 
 /** 从助手消息里提取 ```svg 块，分配稳定的 svg_id，便于之后按 id 查看/复用 */
@@ -171,6 +207,11 @@ app.use('/vendor/katex', express.static(path.join(PATHS.root, 'node_modules', 'k
   index: false,
   maxAge: '7d',
 }));
+// oreui-web 组件库（供 widget iframe 使用，保证与主界面同一套组件）
+app.use('/vendor/oreui', express.static(path.join(PATHS.root, 'vendor', 'oreui'), {
+  index: false,
+  maxAge: '7d',
+}));
 
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -206,7 +247,7 @@ app.post('/api/upload', asyncRoute(async (req, res) => {
   const ext = (path.extname(name) || '').slice(0, 12).replace(/[^.a-zA-Z0-9]/g, '');
   const file = `${store.uid()}${ext}`;
   fs.writeFileSync(path.join(PATHS.uploads, file), buf);
-  res.status(201).json({ id: store.uid(), file, name, type, size: buf.length, url: `/uploads/${file}` });
+  res.status(201).json({ id: store.uid(), file, name, type, size: buf.length, url: `/uploads/${file}`, path: `/uploads/${file}`, absPath: path.join(PATHS.uploads, file) });
 }));
 
 /* ----------------------------- 记忆 ----------------------------- */
@@ -276,6 +317,63 @@ app.get('/api/workspace/svg', (req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 
+/* 全局事件流：向所有页面推送 widget 数据更新等 */
+const eventClients = new Set();
+function broadcastEvent(obj) {
+  const line = `data: ${JSON.stringify(obj)}\n\n`;
+  for (const res of [...eventClients]) {
+    try { res.write(line); } catch { eventClients.delete(res); }
+  }
+}
+
+app.get('/api/events', (req, res) => {
+  sseHeaders(res);
+  eventClients.add(res);
+  res.write('data: {"type":"hello"}\n\n');
+  const timer = setInterval(() => {
+    try { res.write(': ping\n\n'); } catch { /* ignore */ }
+  }, 20000);
+  res.on('close', () => {
+    clearInterval(timer);
+    eventClients.delete(res);
+  });
+});
+
+app.post('/api/widgets/:id/update', (req, res) => {
+  const patch = {};
+  for (const key of ['data', 'html', 'js', 'title', 'status']) {
+    if (req.body?.[key] !== undefined) patch[key] = req.body[key];
+  }
+  const w = widgets.patchWidget(req.params.id, patch);
+  if (!w) return res.status(404).json({ error: '组件不存在' });
+  const pub = widgets.publicWidget(w);
+  broadcastEvent({ type: 'widget_update', widget: pub });
+  res.json(pub);
+});
+
+app.post('/api/widgets', (req, res) => {
+  const conversationId = String(req.body?.conversationId || '');
+  if (!store.getConversation(conversationId)) return res.status(404).json({ error: '会话不存在' });
+  const w = widgets.createWidget({
+    conversationId,
+    title: req.body?.title || '扩展窗口',
+    html: req.body?.html || '',
+    js: req.body?.js || '',
+    data: req.body?.data || {},
+    placement: 'float',
+    float: req.body?.float || null,
+  });
+  res.status(201).json(widgets.publicWidget(w));
+});
+
+/* 把已有组件作为悬浮窗打开（不改变原组件内容） */
+app.post('/api/widgets/:id/open', (req, res) => {
+  const old = widgets.getWidget(req.params.id);
+  if (!old) return res.status(404).json({ error: '组件不存在' });
+  const w = widgets.patchWidget(req.params.id, { placement: 'float', status: 'active' });
+  res.json(widgets.publicWidget(w));
+});
+
 app.post('/api/ui/callback', (req, res) => {
   const widgetId = String(req.body?.widgetId || '');
   const action = String(req.body?.action || '');
@@ -323,6 +421,36 @@ app.post('/api/shell/:id/decision', (req, res) => {
   res.json({ ok: true, approved });
 });
 
+/* 扩展页面事件：下一次模型调用时注入给主 agent */
+const pendingExtEvents = new Map();
+function takeExtEvents(conversationId) {
+  const list = pendingExtEvents.get(conversationId) || [];
+  pendingExtEvents.delete(conversationId);
+  return list;
+}
+function formatExtEvents(list) {
+  return [
+    '以下是扩展页面发来的事件（据此决定是否执行操作或回复；不要向用户复述原始 JSON）：',
+    ...list.map((e) => `- 扩展 ${e.extId} · ${e.action}：${JSON.stringify(e.payload).slice(0, 2000)}`),
+  ].join('\n');
+}
+
+app.post('/api/extensions/:id/event', (req, res) => {
+  const ext = extensions.getExtension(req.params.id);
+  if (!ext?.enabled) return res.status(404).json({ error: '扩展未启用' });
+  const conversationId = String(req.body?.conversationId || '');
+  if (!store.getConversation(conversationId)) return res.status(404).json({ error: '会话不存在' });
+  const list = pendingExtEvents.get(conversationId) || [];
+  list.push({
+    extId: ext.id,
+    action: String(req.body?.action || ''),
+    payload: req.body?.payload ?? null,
+    at: new Date().toISOString(),
+  });
+  pendingExtEvents.set(conversationId, list.slice(-50));
+  res.json({ ok: true });
+});
+
 /* ----------------------------- 扩展系统 ----------------------------- */
 app.get('/api/extensions', (req, res) => res.json(extensions.listExtensions()));
 
@@ -359,6 +487,56 @@ app.delete('/api/extensions/:id', asyncRoute(async (req, res) => {
   res.json(r);
 }));
 
+app.get('/api/extensions/:id/store', (req, res) => {
+  const ext = extensions.getExtension(req.params.id);
+  if (!ext?.enabled) return res.status(404).json({ error: '扩展未启用' });
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ id: req.params.id, store: extensions.readExtensionStore(req.params.id) });
+});
+app.options('/api/extensions/:id/store', (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
+  res.end();
+});
+
+/* 给扩展页面注入 store 读取与自动刷新能力，面板无需自己处理跨域/轮询 */
+function injectExtBootstrap(html, id) {
+  const script = `<script>(function(){var id=${JSON.stringify(id)};window.__ORE_EXTENSION_ID__=id;`
+    + 'var seq=0,pending={};'
+    + 'function call(method,payload){return new Promise(function(resolve,reject){var rid="r"+(++seq);pending[rid]={resolve:resolve,reject:reject};'
+    + 'try{parent.postMessage({__ore_ext:true,id:rid,extId:id,method:method,payload:payload||null},"*");}catch(e){delete pending[rid];reject(e);return;}'
+    + 'setTimeout(function(){if(pending[rid]){delete pending[rid];reject(new Error("ore."+method+" 超时"));}},300000);});}'
+    + 'window.addEventListener("message",function(e){var d=e.data;if(!d||d.__ore_ext_result!==true||!pending[d.id])return;'
+    + 'var p=pending[d.id];delete pending[d.id];if(d.error)p.reject(new Error(d.error));else p.resolve(d.result);});'
+    + 'window.ore={id:id,'
+    + 'requestAI:function(text,opts){var p=Object.assign({},opts||{});p.text=String(text||"");return call("requestAI",p);},'
+    + 'openWindow:function(opts){return call("openWindow",opts||{});},'
+    + 'pageAction:function(action,payload){return call("pageAction",{action:String(action||""),payload:payload==null?null:payload});},'
+    + 'emit:function(action,payload){return call("emit",{action:String(action||""),payload:payload==null?null:payload});},'
+    + 'getInfo:function(){return call("getInfo",null);},'
+    + 'getStore:function(){return fetch("/api/extensions/"+encodeURIComponent(id)+"/store",{cache:"no-store"}).then(function(r){return r.json();});}};'
+    + 'var msgHandlers=[],pushHandlers=[],notifyHandlers={};'
+    + 'window.ore.updateWidget=function(wid,patch){var p=Object.assign({},patch||{});p.widgetId=String(wid||"");return call("updateWidget",p);};'
+    + 'window.ore.notify=function(opts){var o=Object.assign({},opts||{});var cb=o.onClick;delete o.onClick;if(typeof cb==="function"){var key="n"+Math.random().toString(36).slice(2);o.action=key;notifyHandlers[key]=cb;}return call("notify",o);};'
+    + 'window.ore.postMessage=function(target,msg){return call("postMessage",{targetWidgetId:String(target||""),action:String((msg&&msg.action)||""),payload:msg?msg.payload:null});};'
+    + 'window.ore.pickFile=function(opts){return call("pickFile",opts||{});};'
+    + 'window.ore.clipboard={write:function(t){return call("clipboard.write",{text:String(t==null?"":t)});},read:function(){return call("clipboard.read",null).then(function(r){return (r&&r.text)||"";});}};'
+    + 'window.ore.onMessage=function(fn){if(typeof fn==="function")msgHandlers.push(fn);return function(){msgHandlers=msgHandlers.filter(function(x){return x!==fn;});};};'
+    + 'window.ore.onPush=function(fn){if(typeof fn==="function")pushHandlers.push(fn);return function(){pushHandlers=pushHandlers.filter(function(x){return x!==fn;});};};'
+    + 'window.addEventListener("message",function(e){var d=e.data||{};'
+    + 'if(d.__ore_widget_msg)msgHandlers.slice().forEach(function(fn){try{fn({from:d.fromWidgetId,action:d.action,payload:d.payload});}catch(err){}});'
+    + 'if(d.__ore_widget_push)pushHandlers.slice().forEach(function(fn){try{fn(d.data,d.widget);}catch(err){}});'
+    + 'if(d.__ore_notify_click&&d.key&&notifyHandlers[d.key]){try{notifyHandlers[d.key]();}catch(err){}delete notifyHandlers[d.key];}});'
+    + 'window.oreExt=window.ore;'
+    + 'function pull(){window.ore.getStore().then(function(d){var s=(d&&d.store!==undefined)?d.store:d;window.__ORE_EXT_STORE__=s;'
+    + 'try{window.dispatchEvent(new CustomEvent("ore:store",{detail:s}));}catch(e){}}).catch(function(){});}'
+    + 'pull();setInterval(pull,2000);})();</script>';
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => `${m}\n${script}`);
+  if (/<body[^>]*>/i.test(html)) return html.replace(/<body[^>]*>/i, (m) => `${m}\n${script}`);
+  return script + html;
+}
+
 app.get('/api/extensions/:id/export', asyncRoute(async (req, res) => {
   try {
     const buf = await extensions.exportExtensionZip(req.params.id);
@@ -383,7 +561,12 @@ app.get('/extensions/:id/files/*', (req, res) => {
   if (!ext?.enabled) return res.status(404).send('扩展未启用');
   const file = extensions.resolveExtFile(req.params.id, req.params[0] || '');
   if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return res.status(404).send('文件不存在');
-  res.setHeader('Content-Type', EXT_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream');
+  const mime = EXT_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+  res.setHeader('Content-Type', mime);
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  if (mime.startsWith('text/html')) {
+    return res.send(injectExtBootstrap(fs.readFileSync(file, 'utf8'), req.params.id));
+  }
   res.sendFile(file);
 });
 
@@ -427,10 +610,29 @@ app.get('/api/conversations/:id/agents', (req, res) => {
   res.json(agents.listAgents(req.params.id));
 });
 
-/* 页面上的悬浮窗（刷新后据此恢复） */
+/* 页面上的悬浮窗（刷新后据此恢复）。?all=1 时连同已关闭窗口一并返回，供窗口管理重新打开 */
 app.get('/api/conversations/:id/windows', (req, res) => {
   if (!store.getConversation(req.params.id)) return res.status(404).json({ error: '会话不存在' });
-  res.json(widgets.listFloatWidgets(req.params.id).map((w) => widgets.publicWidget(w)));
+  const all = req.query.all === '1';
+  const list = all
+    ? widgets.listWidgets(req.params.id).filter((w) => w.placement === 'float')
+    : widgets.listFloatWidgets(req.params.id);
+  res.json(list.map((w) => widgets.publicWidget(w)));
+});
+
+/* 本会话所有带 id 的产物：配方图 / SVG / TikZ / 交互界面 / 后台任务 */
+app.get('/api/conversations/:id/artifacts', (req, res) => {
+  if (!store.getConversation(req.params.id)) return res.status(404).json({ error: '会话不存在' });
+  const kind = String(req.query.kind || '');
+  let artifacts = listArtifactsForUI(req.params.id);
+  if (kind) artifacts = artifacts.filter((a) => a.kind === kind || a.type === kind);
+  res.json({
+    conversationId: req.params.id,
+    kind: kind || 'all',
+    count: artifacts.length,
+    artifacts,
+    ts: new Date().toISOString(),
+  });
 });
 
 /* 刷新/重连：把新的 SSE 连接接到正在生成的对话上，先发快照再接后续事件 */
@@ -537,6 +739,8 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   // 上一轮结束后子 agent 发回的消息，在下一次对话开始时补进上下文
   const pendingAgent = agents.takeMessages(c.id, 'main');
   if (pendingAgent.length) messages.push({ role: 'user', content: agents.formatMessages(pendingAgent) });
+  const pendingExt = takeExtEvents(c.id);
+  if (pendingExt.length) messages.push({ role: 'user', content: formatExtEvents(pendingExt) });
 
   if (!useStream) {
     const abort = new AbortController();
@@ -572,9 +776,9 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
     uiWidgets,
     mathItems,
     waitForUi: (widgetId, opts) => waitForUi(widgetId, { ...opts, signal: abort.signal }),
-    requestShell: async (command, mode) => {
+    requestShell: async (command, mode, meta = {}) => {
       const id = `shell_${store.uid()}`;
-      send({ type: 'shell_ask', id, command, mode });
+      send({ type: 'shell_ask', id, command, mode, ...(meta || {}) });
       const r = await waitForShell(id, { signal: abort.signal });
       return r.approved === true;
     },
@@ -595,6 +799,10 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       const incoming = agents.takeMessages(c.id, 'main');
       if (incoming.length) {
         convo = [...convo, { role: 'user', content: agents.formatMessages(incoming) }];
+      }
+      const extEvents = takeExtEvents(c.id);
+      if (extEvents.length) {
+        convo = [...convo, { role: 'user', content: formatExtEvents(extEvents) }];
       }
       let calls = [];
       const run = (withTools) => chat({

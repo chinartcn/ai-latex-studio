@@ -163,7 +163,7 @@ function pickExt(code) {
 }
 
 /** 准备一次受权限模型约束的 Node 运行，供前台与后台任务共用 */
-export function prepareNodeRun(code) {
+export function prepareNodeRun(code, { allowChildProcess = false } = {}) {
   ensureWorkspace();
   const flag = detectPermissionFlag();
   if (!flag) {
@@ -178,6 +178,7 @@ export function prepareNodeRun(code) {
     flag,
     `--allow-fs-read=${WS}`,
     `--allow-fs-write=${WS}`,
+    ...(allowChildProcess ? ['--allow-child-process'] : []),
     ...(fs.existsSync(nodeModules) ? [`--allow-fs-read=${nodeModules}`] : []),
     file,
   ];
@@ -186,8 +187,8 @@ export function prepareNodeRun(code) {
   return { args, cwd: WS, env, file };
 }
 
-export async function runNode(code, { timeoutMs = 60000 } = {}) {
-  const { args, env, file } = prepareNodeRun(code);
+export async function runNode(code, { timeoutMs = 60000, allowChildProcess = false } = {}) {
+  const { args, env, file } = prepareNodeRun(code, { allowChildProcess });
 
   const limit = 20000;
   const run = (ms) => new Promise((resolve) => {

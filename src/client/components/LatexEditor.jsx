@@ -60,7 +60,7 @@ function downloadSvg(svg) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-export function LatexEditor({ open, onClose, toast }) {
+export function LatexEditor({ open, onClose, toast, split = false, initialSource = '', onToggleSplit }) {
   const [source, setSource] = useState(() => localStorage.getItem(STORAGE_KEY) || SAMPLE_TIKZ);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -100,6 +100,14 @@ export function LatexEditor({ open, onClose, toast }) {
     return () => { clearTimeout(t); window.removeEventListener('keydown', onKey); };
   }, [open, onClose]);
 
+  // 从消息里「发送到编辑器」时载入对应源码
+  useEffect(() => {
+    if (!open || !initialSource) return;
+    setSource(initialSource);
+    setResult(null);
+    setCompiledSource('');
+  }, [open, initialSource]);
+
   const compile = useCallback(async () => {
     if (busy) return;
     const src = source.trim();
@@ -123,6 +131,15 @@ export function LatexEditor({ open, onClose, toast }) {
     }
   }, [busy, source, toast, rememberHistory]);
 
+  // 分屏模式下源码停止输入 900ms 自动编译预览
+  useEffect(() => {
+    if (!open || !split) return undefined;
+    const src = source.trim();
+    if (!src || src === compiledSource) return undefined;
+    const t = setTimeout(() => { if (!busy) void compile(); }, 900);
+    return () => clearTimeout(t);
+  }, [open, split, source, compiledSource, busy, compile]);
+
   if (!open) return null;
 
   const copyError = () => {
@@ -142,8 +159,8 @@ export function LatexEditor({ open, onClose, toast }) {
         : ['等待编译', 'secondary'];
 
   return (
-    <div className="mask" onClick={onClose}>
-      <div className="editor-modal" onClick={(e) => e.stopPropagation()}>
+    <div className={split ? 'editor-split-wrap' : 'mask'} onClick={split ? undefined : onClose}>
+      <div className={split ? 'editor-modal editor-split' : 'editor-modal'} onClick={(e) => e.stopPropagation()}>
         <div className="editor-head">
           <div>
             <div className="panel-kicker">MANUAL LATEX</div>
@@ -151,6 +168,11 @@ export function LatexEditor({ open, onClose, toast }) {
           </div>
           <div className="editor-head-actions">
             <OreTag variant={status[1]} outlined>{status[0]}</OreTag>
+            {onToggleSplit && (
+              <OreButton color="secondary" onClick={onToggleSplit} title="在弹窗与左右分屏之间切换">
+                {split ? '弹窗模式' : '分屏'}
+              </OreButton>
+            )}
             <OreButton variant="hero" onClick={compile} loading={busy} disabled={busy}>
               {busy ? '编译中…' : '编译 ▶'}
             </OreButton>

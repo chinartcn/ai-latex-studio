@@ -99,10 +99,10 @@ export function markInterruptedJobs() {
   }
 }
 
-export function startBackgroundNode({ conversationId, code, timeoutMs = 10 * 60 * 1000 }) {
+export function startBackgroundNode({ conversationId, code, timeoutMs = 10 * 60 * 1000, allowChildProcess = false }) {
   const src = String(code || '');
   if (!src.trim()) throw new Error('代码不能为空');
-  const { args, cwd, env } = prepareNodeRun(src);
+  const { args, cwd, env } = prepareNodeRun(src, { allowChildProcess });
   const ms = Math.max(1000, Math.min(60 * 60 * 1000, Number(timeoutMs) || 10 * 60 * 1000));
   const job = {
     id: `job_${uid()}`,

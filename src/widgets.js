@@ -135,26 +135,45 @@ export const TEMPLATES = {
 /* ----------------------------- 资源 ----------------------------- */
 const CSS = `
 :root {
-  --ore-bg: #1b1b1f;
-  --ore-panel: #26262c;
-  --ore-panel-2: #303038;
-  --ore-text: #ececf1;
-  --ore-muted: #9a9aa8;
-  --ore-border: #3c3c46;
-  --ore-primary: #7c6cff;
-  --ore-primary-text: #ffffff;
-  --ore-ok: #34c98a;
-  --ore-warn: #e0a03a;
+  --ore-bg: #11151a;
+  --ore-panel: #222831;
+  --ore-panel-2: #2b323c;
+  --ore-text: #e9eef5;
+  --ore-muted: #9aa7b8;
+  --ore-border: #3b4552;
+  --ore-primary: #6cc349;
+  --ore-primary-text: #10200c;
+  --ore-ok: #6cc349;
+  --ore-warn: #ffd98a;
+  /* 与主界面一致的 oreui-web 语义变量 */
+  --ore-font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ore-font-display: var(--ore-font-body);
+  --ore-color-foreground: #e9eef5;
+  --ore-color-border: #4d5a69;
+  --ore-color-neutral-surface: #252c35;
+  --ore-color-neutral-surface-raised: #303844;
+  --ore-color-neutral-surface-deep: #1b2129;
+  --ore-color-neutral-surface-sunken: #151a21;
+  --ore-color-neutral-text: #c3ccd8;
+  color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --ore-bg: #f7f7fa;
+  --ore-bg: #e9edf2;
   --ore-panel: #ffffff;
-  --ore-panel-2: #f0f0f5;
-  --ore-text: #1c1c22;
-  --ore-muted: #6b6b7a;
-  --ore-border: #dcdce5;
-  --ore-primary: #5b4bff;
+  --ore-panel-2: #f4f6fa;
+  --ore-text: #1b2230;
+  --ore-muted: #67738a;
+  --ore-border: #d3dae5;
+  --ore-primary: #3c8527;
   --ore-primary-text: #ffffff;
+  --ore-color-foreground: #1b2230;
+  --ore-color-border: #b9c3d2;
+  --ore-color-neutral-surface: #ffffff;
+  --ore-color-neutral-surface-raised: #f4f6fa;
+  --ore-color-neutral-surface-deep: #e9edf2;
+  --ore-color-neutral-surface-sunken: #dfe5ee;
+  --ore-color-neutral-text: #3c4658;
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: transparent; color: var(--ore-text);
@@ -224,6 +243,77 @@ p { margin: 0 0 8px; }
 .ore-svg-inline svg { max-width: 100%; height: auto; }
 .ore-math-fallback { white-space: pre-wrap; }
 .katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
+
+/* ------ oreui-web 组件皮肤：与主界面统一（覆盖 Minecraft 像素风） ------ */
+ore-button, ore-tag, ore-card, ore-textfield, ore-textarea, ore-switch, ore-checkbox,
+ore-radio, ore-progress-bar, ore-progress-ring, ore-spinner, ore-toast, ore-modal {
+  --ore-font-body: var(--ore-font-body);
+}
+ore-button {
+  --ore-button-font-size: 13px;
+  display: inline-flex; align-items: center; justify-content: center; min-height: 34px;
+  padding: 6px 14px; border-radius: 5px; font-weight: 650; letter-spacing: .2px;
+  cursor: pointer; user-select: none; white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(0,0,0,.3); transition: filter .1s ease;
+}
+ore-button:hover { filter: brightness(1.07); }
+ore-textfield, ore-textarea {
+  display: block; width: 100%; --ore-textfield-border-radius: 6px;
+}
+ore-card { display: block; border-radius: 10px; }
+ore-tag { font-size: 11.5px; }
+ore-progress-bar { display: block; width: 100%; }
+ore-toast { position: fixed; z-index: 900; left: 50%; bottom: 18px; transform: translateX(-50%); }
+ore-modal { z-index: 800; }
+
+/* 新增 API 的 UI */
+.ore-modal-mask {
+  position: fixed; inset: 0; z-index: 950; background: rgba(0,0,0,.55);
+  display: flex; align-items: center; justify-content: center; padding: 18px;
+}
+.ore-modal-box {
+  width: min(420px, 92vw); background: var(--ore-panel); border: 1px solid var(--ore-border);
+  border-radius: 12px; padding: 16px; box-shadow: 0 18px 60px rgba(0,0,0,.45);
+}
+.ore-modal-box h3 { margin: 0 0 8px; font-size: 15px; }
+.ore-modal-box p { margin: 0 0 14px; color: var(--ore-muted); font-size: 13px; white-space: pre-wrap; }
+.ore-modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.ore-toast-pop {
+  position: fixed; z-index: 960; left: 50%; bottom: 16px; transform: translateX(-50%);
+  max-width: 90%; padding: 9px 16px; border-radius: 999px; font-size: 13px;
+  background: var(--ore-text); color: var(--ore-panel); box-shadow: 0 8px 26px rgba(0,0,0,.35);
+  animation: ore-toast-in .18s ease;
+}
+.ore-toast-pop.is-ok { background: var(--ore-ok); color: #06210f; }
+.ore-toast-pop.is-error { background: #d94a4a; color: #fff; }
+.ore-toast-pop.is-warn { background: #e0a03a; color: #2a1c00; }
+@keyframes ore-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.ore-debug-panel {
+  position: fixed; left: 6px; right: 6px; bottom: 6px; z-index: 940; max-height: 40vh; overflow: auto;
+  background: rgba(10,14,20,.94); color: #cfe3ff; border: 1px solid #36506e; border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; padding: 8px 10px; white-space: pre-wrap;
+}
+.ore-debug-panel .ore-debug-close { float: right; cursor: pointer; color: #8cb3ff; border: 0; background: none; font: inherit; }
+.ore-icon { display: inline-flex; vertical-align: -0.15em; }
+
+/* 产物卡片（show_artifact） */
+.ac-card { border: 1px solid var(--ore-border); border-radius: 10px; overflow: hidden; background: var(--ore-panel); }
+.ac-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--ore-border); }
+.ac-kind { font-size: 11px; color: var(--ore-primary); font-weight: 700; letter-spacing: .4px; }
+.ac-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-id { font-size: 10px; color: var(--ore-muted); }
+.ac-preview { display: flex; align-items: center; justify-content: center; padding: 12px; background: var(--ore-panel-2); min-height: 110px; }
+.ac-img { max-width: 100%; max-height: 320px; cursor: zoom-in; background: #fff; border-radius: 4px; }
+.ac-ph { color: var(--ore-muted); font-size: 12px; padding: 18px; text-align: center; }
+.ac-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--ore-border); }
+.ac-btn {
+  padding: 6px 12px; border-radius: 6px; border: 1px solid var(--ore-border);
+  background: var(--ore-panel-2); color: var(--ore-text); font: inherit; font-size: 12px; cursor: pointer;
+}
+.ac-btn:hover { border-color: var(--ore-primary); }
+.ac-btn.ac-primary { background: var(--ore-primary); color: var(--ore-primary-text); border-color: var(--ore-primary); font-weight: 650; }
+.ac-full { position: fixed; inset: 0; z-index: 980; background: rgba(0,0,0,.86); display: flex; align-items: center; justify-content: center; padding: 20px; cursor: zoom-out; }
+.ac-full img { max-width: 96vw; max-height: 90vh; background: #fff; }
 `;
 
 let runtimeCache = null;
@@ -259,11 +349,13 @@ export function buildDoc(w) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="stylesheet" href="/vendor/katex/katex.min.css" />
+<link rel="stylesheet" href="/vendor/oreui/oreui.css" />
 <style>${CSS}</style>
 </head>
 <body>
 <div id="app">${safeInline(w.html)}</div>
 <script>window.__ORE__ = { widget: ${jsonInline(meta)}, data: ${jsonInline(w.data || {})} };</script>
+<script src="/vendor/oreui/oreui.bundle.js"></script>
 <script src="/vendor/katex/katex.min.js"></script>
 <script src="/vendor/katex/contrib/auto-render.min.js"></script>
 <script>${runtimeSource()}</script>
@@ -353,10 +445,15 @@ export function patchWidget(id, patch = {}) {
   if (patch.placement !== undefined) next.placement = patch.placement === 'float' ? 'float' : 'inline';
   if (patch.float !== undefined) next.float = normalizeFloat(patch.float);
   if (patch.status !== undefined) next.status = String(patch.status);
-  next.version = (Number(old.version) || 1) + 1;
+  // 只有内容变化才重建文档；纯 data 推送不递增版本，避免 iframe 反复重载
+  const contentChanged = ['title', 'mode', 'template', 'html', 'js', 'placement', 'status']
+    .some((k) => patch[k] !== undefined);
+  if (contentChanged) {
+    next.version = (Number(old.version) || 1) + 1;
+    next.doc = buildDoc(next);
+  }
   next.updatedAt = now();
   next.callbacks = old.callbacks || [];
-  next.doc = buildDoc(next);
   writeWidget(next);
   return next;
 }

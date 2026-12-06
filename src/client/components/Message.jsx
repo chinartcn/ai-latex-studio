@@ -104,11 +104,69 @@ const STATUS = {
   text: ['文本', 'secondary'],
 };
 
-function Figure({ block, recompile, toast }) {
-  const r = block.render || {};
+/* 代码块：右上角复制，语言标签 */
+function CodeBlock({ code, lang, toast }) {
+  return (
+    <div className="code-block">
+      <div className="code-block-head">
+        <span className="code-lang">{lang || 'code'}</span>
+        <button className="code-copy" onClick={() => copyText(code, toast, '已复制代码')} title="复制代码">
+          复制
+        </button>
+      </div>
+      <pre className="code"><code>{code}</code></pre>
+    </div>
+  );
+}
+
+/** 从编译日志里提取出错行号，支持 "l.42" / "on line 42" 两种常见格式 */
+function parseErrorLines(render, tex) {
+  const text = [render?.error, render?.log].filter(Boolean).join('\n');
+  const lines = new Set();
+  let m;
+  const re1 = /(?:^|\n)\s*l\.(\d+)/g;
+  while ((m = re1.exec(text)) !== null) lines.add(Number(m[1]));
+  const re2 = /on line (\d+)/gi;
+  while ((m = re2.exec(text)) !== null) lines.add(Number(m[1]));
+  const total = String(tex || '').split('\n').length;
+  return [...lines].filter((n) => n >= 1 && n <= total + 2).sort((a, b) => a - b);
+}
+
+function Figure({ block, recompile, toast, onFix, onSendToEditor }) {
+  const [localRender, setLocalRender] = useState(null);
+  const r = localRender || block.render || {};
   const [label, tagVariant] = STATUS[r.kind] || ['LaTeX', 'secondary'];
   const [fullscreen, setFullscreen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draftTex, setDraftTex] = useState(block.tex || '');
+  const [compiling, setCompiling] = useState(false);
+  const [showSource, setShowSource] = useState(false);
   const svgSrc = useMemo(() => (r.kind === 'svg' ? svgDataUrl(r.svg) : ''), [r.kind, r.svg]);
+  const errorLines = useMemo(() => (r.kind === 'error' ? parseErrorLines(r, block.tex) : []), [r.kind, r, block.tex]);
+
+  const compileEdited = async () => {
+    const src = draftTex.trim();
+    if (!src || compiling) return;
+    setCompiling(true);
+    try {
+      const next = await renderSource(src, true);
+      setLocalRender(next);
+      if (next.kind === 'svg') toast?.('编译成功');
+      else if (next.kind === 'error') toast?.('编译失败，请检查源码');
+      else toast?.(next.reason || 'TeX 引擎不可用');
+    } catch (e) {
+      setLocalRender({ kind: 'error', error: e.message || '编译失败', log: '' });
+    } finally {
+      setCompiling(false);
+    }
+  };
+
+  const askAiFix = () => {
+    const log = [r.error || r.reason, r.log].filter(Boolean).join('\n').slice(-3000);
+    const prompt = `LaTeX 编译失败，请修复下面的源码并重新用 latex_render 渲染。\n\n源码：\n\`\`\`latex\n${block.tex}\n\`\`\`\n\n错误日志：\n\`\`\`\n${log}\n\`\`\``;
+    onFix?.(prompt);
+  };
+
   return (
     <div className="figure">
       <div className="figure-head">
@@ -118,7 +176,17 @@ function Figure({ block, recompile, toast }) {
         </div>
         <div className="figure-actions">
           <OreButton variant="default" color="secondary" onClick={() => copyText(block.tex, toast)}>复制源码</OreButton>
+          <OreButton variant="default" color="secondary" onClick={() => setEditing((v) => !v)}>
+            {editing ? '收起源码' : '编辑源码'}
+          </OreButton>
           <OreButton variant="default" color="secondary" onClick={recompile}>重新编译</OreButton>
+          {onSendToEditor && (
+            <OreButton variant="default" color="secondary"
+                       onClick={() => onSendToEditor(editing ? draftTex : block.tex)}>发送到编辑器</OreButton>
+          )}
+          {(r.kind === 'error' || r.kind === 'unavailable') && onFix && (
+            <OreButton variant="default" color="secondary" onClick={askAiFix}>让 AI 修复</OreButton>
+          )}
           {(r.kind === 'error' || r.kind === 'unavailable') && (
             <OreButton variant="default" color="secondary"
                        onClick={() => copyText([r.error || r.reason, r.log].filter(Boolean).join('\n\n'), toast, '报错已复制')}>
@@ -133,23 +201,68 @@ function Figure({ block, recompile, toast }) {
           )}
         </div>
       </div>
-      {(r.kind === 'unavailable' || r.kind === 'error') && (
-        <div className={`figure-note${r.kind === 'error' ? ' figure-error' : ''}`}>
-          {r.reason || r.error || '暂无法渲染'}
+      {r.kind === 'error' ? (
+        <div className="latex-error-card">
+          <div className="latex-error-head">
+            <span>编译失败</span>
+            {errorLines.length > 0 && (
+              <span className="latex-error-lines">第 {errorLines.join('、')} 行</span>
+            )}
+          </div>
+          <div className="latex-error-msg">{r.error || '未知错误'}</div>
+          {editing ? (
+            <div className="latex-edit">
+              <textarea className="latex-edit-input" spellCheck={false} value={draftTex}
+                        onChange={(e) => setDraftTex(e.target.value)} />
+              <div className="latex-edit-actions">
+                <OreButton variant="hero" onClick={compileEdited} loading={compiling} disabled={compiling}>
+                  {compiling ? '编译中…' : '重新编译'}
+                </OreButton>
+                <OreButton color="secondary" onClick={() => setDraftTex(block.tex)}>还原</OreButton>
+              </div>
+            </div>
+          ) : (
+            <div className="latex-code">
+              {String(block.tex || '').split('\n').map((ln, i) => (
+                <div key={i} className={`latex-code-line${errorLines.includes(i + 1) ? ' is-error' : ''}`}>
+                  <span className="latex-ln">{i + 1}</span>
+                  <code>{ln || ' '}</code>
+                </div>
+              ))}
+            </div>
+          )}
+          {r.log && <pre className="figure-source figure-log">{r.log}</pre>}
         </div>
+      ) : (
+        <>
+          {(r.kind === 'unavailable') && (
+            <div className="figure-note">{r.reason || '暂无法渲染'}</div>
+          )}
+          <div className="figure-canvas">
+            {r.kind === 'pending' ? (
+              <div className="figure-pending"><OreSpinner /> 正在编译图形…</div>
+            ) : r.kind === 'svg' ? (
+              <SvgImage src={svgSrc} alt="LaTeX 图形" className="figure-svg" />
+            ) : r.kind === 'katex' ? (
+              <div dangerouslySetInnerHTML={{ __html: renderKatex(r.tex, true) }} />
+            ) : editing ? (
+              <div className="latex-edit">
+                <textarea className="latex-edit-input" spellCheck={false} value={draftTex}
+                          onChange={(e) => setDraftTex(e.target.value)} />
+                <div className="latex-edit-actions">
+                  <OreButton variant="hero" onClick={compileEdited} loading={compiling} disabled={compiling}>
+                    {compiling ? '编译中…' : '重新编译'}
+                  </OreButton>
+                  <OreButton color="secondary" onClick={() => setDraftTex(block.tex)}>还原</OreButton>
+                </div>
+              </div>
+            ) : (
+              <pre className="figure-source">{block.tex}</pre>
+            )}
+          </div>
+          {r.log && !localRender && <pre className="figure-source figure-log">{r.log}</pre>}
+        </>
       )}
-      <div className="figure-canvas">
-        {r.kind === 'pending' ? (
-          <div className="figure-pending"><OreSpinner /> 正在编译图形…</div>
-        ) : r.kind === 'svg' ? (
-          <SvgImage src={svgSrc} alt="LaTeX 图形" className="figure-svg" />
-        ) : r.kind === 'katex' ? (
-          <div dangerouslySetInnerHTML={{ __html: renderKatex(r.tex, true) }} />
-        ) : (
-          <pre className="figure-source">{block.tex}</pre>
-        )}
-      </div>
-      {r.log && <pre className="figure-source figure-log">{r.log}</pre>}
       {fullscreen && <SvgFullscreen src={svgSrc} onClose={() => setFullscreen(false)} />}
     </div>
   );
@@ -200,7 +313,7 @@ function SvgErrorBlock({ block, toast }) {  return (
   );
 }
 
-function MathFigure({ item, toast }) {
+function MathFigure({ item, toast, onSendToEditor }) {
   const [fullscreen, setFullscreen] = useState(false);
   const src = useMemo(() => (item.svg ? svgDataUrl(item.svg) : ''), [item.svg]);
   if (!item.svg) return null;
@@ -219,6 +332,10 @@ function MathFigure({ item, toast }) {
           <OreButton variant="default" color="secondary" onClick={() => setFullscreen(true)}>全屏</OreButton>
           <OreButton variant="default" color="secondary"
                      onClick={() => downloadSvg(item.svg, toast)}>下载 SVG</OreButton>
+          {onSendToEditor && item.tex && (
+            <OreButton variant="default" color="secondary"
+                       onClick={() => onSendToEditor(item.tex)}>发送到编辑器</OreButton>
+          )}
         </div>
       </div>
       <div className="figure-canvas">
@@ -229,21 +346,21 @@ function MathFigure({ item, toast }) {
   );
 }
 
-function MathList({ items, toast }) {
+function MathList({ items, toast, onSendToEditor }) {
   if (!Array.isArray(items) || !items.length) return null;
   return (
     <div className="math-list">
-      {items.map((m) => <MathFigure key={m.id} item={m} toast={toast} />)}
+      {items.map((m) => <MathFigure key={m.id} item={m} toast={toast} onSendToEditor={onSendToEditor} />)}
     </div>
   );
 }
 
-function BlockView({ block, recompile, toast, svgId }) {
+function BlockView({ block, recompile, toast, svgId, onFix, onSendToEditor }) {
   switch (block.type) {
     case 'text':
       return <div className="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(block.text) }} />;
     case 'code':
-      return <pre className="code"><code>{block.code}</code></pre>;
+      return <CodeBlock code={block.code} lang={block.lang || block.language} toast={toast} />;
     case 'math':
       return <div className="math" dangerouslySetInnerHTML={{ __html: renderKatex(block.tex, block.display) }} />;
     case 'svg':
@@ -251,7 +368,7 @@ function BlockView({ block, recompile, toast, svgId }) {
     case 'svg-error':
       return <SvgErrorBlock block={block} toast={toast} />;
     case 'latex':
-      return <Figure block={block} recompile={recompile} toast={toast} />;
+      return <Figure block={block} recompile={recompile} toast={toast} onFix={onFix} onSendToEditor={onSendToEditor} />;
     default:
       return null;
   }
@@ -403,6 +520,24 @@ export function WidgetCard({ widget, theme, onCallback }) {
 
   useEffect(() => { setStatus(widget.status || 'active'); }, [widget.status, widget.id]);
 
+  // 生命周期：折叠时暂停、展开时恢复；卸载时通知 widget 清理定时器
+  useEffect(() => {
+    const frame = frameRef.current;
+    try {
+      frame?.contentWindow?.postMessage({ __ore_lifecycle: true, action: 'visible', visible: !collapsed }, '*');
+    } catch { /* ignore */ }
+    return undefined;
+  }, [collapsed]);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    return () => {
+      try {
+        frame?.contentWindow?.postMessage({ __ore_lifecycle: true, action: 'destroy' }, '*');
+      } catch { /* ignore */ }
+    };
+  }, []);
+
   useEffect(() => {
     const onMessage = (e) => {
       const d = e.data;
@@ -431,6 +566,7 @@ export function WidgetCard({ widget, theme, onCallback }) {
 
   const syncTheme = () => {
     frameRef.current?.contentWindow?.postMessage({ __ore_theme: theme, __ore_need_height: true }, '*');
+    frameRef.current?.contentWindow?.postMessage({ __ore_lifecycle: true, action: 'visible', visible: !collapsed }, '*');
   };
 
   const statusText = status === 'answered' ? '已操作'
@@ -459,8 +595,9 @@ export function WidgetCard({ widget, theme, onCallback }) {
         <iframe
           ref={frameRef}
           className="widget-frame"
+          data-widget-id={widget.id}
           title={widget.title}
-          sandbox="allow-scripts"
+          sandbox="allow-scripts allow-downloads"
           srcDoc={widget.doc || ''}
           style={{ height: `${height}px` }}
           onLoad={syncTheme}
@@ -475,7 +612,7 @@ export function WidgetCard({ widget, theme, onCallback }) {
   );
 }
 
-export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast, ui = [], math = [], svgs = [], onUiCallback, theme = 'dark', tools = [] }) {
+export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast, ui = [], math = [], svgs = [], onUiCallback, theme = 'dark', tools = [], onFix, onSendToEditor }) {
   const [blocks, setBlocks] = useState(() => cache.get(keyOf(content, false)) || null);
   const [force, setForce] = useState(0);
   const toastRef = useRef(toast);
@@ -549,7 +686,7 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
         )}
         {content && <div dangerouslySetInnerHTML={{ __html: html }} />}
         <ToolCalls tools={tools} />
-        <MathList items={math} toast={toast} />
+        <MathList items={math} toast={toast} onSendToEditor={onSendToEditor} />
         {widgetList}
         <div className="typing">
           <OreSpinner /> {content ? '正在生成…' : reasoning ? '正在思考…' : '正在生成…'}
@@ -574,25 +711,34 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
           let svgIndex = 0;
           return blocks.map((b, i) => {
             const svgId = b.type === 'svg' ? (svgs[svgIndex++]?.id || '') : '';
-            return <BlockView key={i} block={b} recompile={recompile} toast={toast} svgId={svgId} />;
+            return <BlockView key={i} block={b} recompile={recompile} toast={toast} svgId={svgId} onFix={onFix} onSendToEditor={onSendToEditor} />;
           });
         })()
       )}
-      <MathList items={math} toast={toast} />
+      <MathList items={math} toast={toast} onSendToEditor={onSendToEditor} />
       {widgetList}
       {ask && <AskCard ask={ask} onAnswer={(t) => onAnswer?.(ask, t)} />}
     </div>
   );
 }
 
-export function MessageRow({ message, model, streaming = false, toast, onAskAnswer, onUiCallback, theme = 'dark', collapseLines = 0 }) {
+export function MessageRow({
+  message, model, streaming = false, toast, onAskAnswer, onUiCallback, theme = 'dark',
+  collapseLines = 0, onRegenerate, onEditResend, onFix, onSendToEditor, isLast = false,
+}) {
   const isUser = message.role === 'user';
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
   const [limitPx, setLimitPx] = useState(null);
   const bodyRef = useRef(null);
-  const lines = Math.max(0, Number(collapseLines) || 0);
-  const collapsible = isUser && lines > 0 && !streaming && !message.ask;
+  const userLines = Math.max(0, Number(collapseLines) || 0);
+  const artifactCount = (message.math?.length || 0) + (message.svgs?.length || 0) + (message.ui?.length || 0);
+  const longAssistant = !isUser && !streaming
+    && (String(message.content || '').length > 1600 || artifactCount >= 2);
+  const collapsible = !streaming && !message.ask
+    && ((isUser && userLines > 0) || longAssistant);
+  // 长推导默认折叠成摘要；用户消息沿用设置里的行数
+  const lines = isUser ? userLines : 12;
 
   useEffect(() => {
     if (!collapsible) { setOverflowing(false); return undefined; }
@@ -613,6 +759,7 @@ export function MessageRow({ message, model, streaming = false, toast, onAskAnsw
   }, [collapsible, lines]);
 
   const collapsed = collapsible && overflowing && !expanded;
+  const canCopy = !streaming && Boolean(String(message.content || '').trim());
   const time = (() => {
     try { return new Date(message.createdAt || Date.now()).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
     catch { return ''; }
@@ -625,12 +772,6 @@ export function MessageRow({ message, model, streaming = false, toast, onAskAnsw
           <span>{isUser ? '你' : `AI · ${model || ''}`}</span>
           {message.interrupted && <span className="msg-interrupted">已中断</span>}
           <span className="msg-time">{time}</span>
-          {!streaming && String(message.content || '').trim() && (
-            <button className="msg-copy" title="复制为 Markdown"
-                    onClick={() => copyText(message.content || '', toast, '已复制 Markdown')}>
-              复制 MD
-            </button>
-          )}
         </div>
         <div ref={bodyRef}
              className={`msg-body${collapsed ? ' is-collapsed' : ''}`}
@@ -639,12 +780,29 @@ export function MessageRow({ message, model, streaming = false, toast, onAskAnsw
                           attachments={message.attachments || []} ask={message.ask}
                           onAnswer={onAskAnswer} streaming={streaming} toast={toast}
                           ui={message.ui || []} onUiCallback={onUiCallback} theme={theme}
-                          math={message.math || []} svgs={message.svgs || []} tools={message.tools || []} />
+                          math={message.math || []} svgs={message.svgs || []} tools={message.tools || []}
+                          onFix={onFix} onSendToEditor={onSendToEditor} />
         </div>
-        {collapsible && overflowing && (
-          <button className="collapse-toggle" onClick={() => setExpanded((v) => !v)}>
-            {expanded ? '收起' : '展开全部'}
+        {collapsed && (
+          <button className="collapse-summary" onClick={() => setExpanded(true)}>
+            {isUser ? '已折叠，点击展开' : `已折叠${artifactCount ? ` · 含 ${artifactCount} 张图` : ''} · 点击展开`}
           </button>
+        )}
+        {!streaming && (
+          <div className="msg-actions">
+            {canCopy && (
+              <button onClick={() => copyText(message.content || '', toast, '已复制')}>复制</button>
+            )}
+            {!isUser && onRegenerate && (
+              <button onClick={() => onRegenerate(message, isLast)}>重新生成</button>
+            )}
+            {isUser && onEditResend && (
+              <button onClick={() => onEditResend(message)}>编辑重发</button>
+            )}
+            {collapsible && overflowing && (
+              <button onClick={() => setExpanded((v) => !v)}>{expanded ? '折叠' : '展开全部'}</button>
+            )}
+          </div>
         )}
       </div>
     </div>

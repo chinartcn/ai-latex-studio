@@ -18,7 +18,7 @@ const registry = new Map();
 /** hookName -> Map(extId -> Set<fn>) */
 const hooks = new Map();
 
-export const UI_SLOTS = ['topbar.actions', 'sidebar.tools', 'chat.belowComposer'];
+export const UI_SLOTS = ['topbar.actions', 'sidebar.tools', 'chat.belowComposer', 'statusbar'];
 export const HOOK_NAMES = [
   'chat:start', 'chat:done', 'chat:error',
   'message:user', 'message:assistant',
@@ -92,9 +92,22 @@ function normalizeManifest(id, input) {
       title: String(u.title || m.name || id).slice(0, 80),
       page: u.page ? String(u.page).slice(0, 300) : '',
       html: u.html ? String(u.html).slice(0, 20000) : '',
-      height: Math.max(40, Math.min(1200, Number(u.height) || 220)),
+      height: Math.max(20, Math.min(1200, Number(u.height) || (u.slot === 'statusbar' ? 28 : 220))),
       width: Math.max(40, Math.min(1200, Number(u.width) || 280)),
     })).slice(0, 8)
+    : [];
+  const commands = Array.isArray(m.commands)
+    ? m.commands
+      .filter((c) => c && typeof c === 'object')
+      .map((c) => ({
+        id: String(c.id || c.title || '').slice(0, 60),
+        title: String(c.title || c.id || '').slice(0, 80),
+        description: String(c.description || '').slice(0, 200),
+        prompt: String(c.prompt || '').slice(0, 4000),
+        action: String(c.action || '').slice(0, 120),
+      }))
+      .filter((c) => c.title)
+      .slice(0, 20)
     : [];
   return {
     id,
@@ -104,6 +117,7 @@ function normalizeManifest(id, input) {
     author: String(m.author || '').slice(0, 80),
     main: String(m.main || 'index.js').slice(0, 200),
     ui,
+    commands,
   };
 }
 
@@ -174,6 +188,54 @@ function writeStore(id, data) {
   fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
 }
 
+/** 供扩展 UI / API 读取自身持久化数据 */
+export function readExtensionStore(id) {
+  if (!validId(id)) return {};
+  return readStore(id);
+}
+
+/* 扩展定时器：禁用/卸载时由宿主统一清理 */
+const extTimers = new Map();
+function trackTimer(id, handle) {
+  if (!extTimers.has(id)) extTimers.set(id, new Set());
+  extTimers.get(id).add(handle);
+  return handle;
+}
+function untrackTimer(id, handle) {
+  extTimers.get(id)?.delete(handle);
+}
+function clearExtTimers(id) {
+  const set = extTimers.get(id);
+  if (!set) return;
+  for (const h of set) { clearInterval(h); clearTimeout(h); }
+  extTimers.delete(id);
+}
+
+/* 平台级 UI 钩子：扩展入口可以 emit('ui:openWindow') 直接创建悬浮窗 */
+let uiHooks = { openWindow: null, closeWindow: null, updateWidget: null };
+
+export function setUiHooks(next) {
+  uiHooks = { ...uiHooks, ...(next || {}) };
+}
+
+async function emitFromExtension(extId, name, payload) {
+  try {
+    if (name === 'ui:openWindow' && typeof uiHooks.openWindow === 'function') {
+      const result = await uiHooks.openWindow({ ...(payload || {}), extId });
+      return { ok: true, widget: result };
+    }
+    if (name === 'ui:closeWindow' && typeof uiHooks.closeWindow === 'function') {
+      const result = await uiHooks.closeWindow({ ...(payload || {}), extId });
+      return { ok: true, widget: result };
+    }
+  } catch (e) {
+    logExt(extId, name, e);
+    return { ok: false, error: e?.message || String(e) };
+  }
+  await emitHook(name, payload);
+  return { ok: true };
+}
+
 function makeContext(entry) {
   const id = entry.manifest.id;
   return {
@@ -182,7 +244,7 @@ function makeContext(entry) {
     workspace: PATHS.workspace,
     hooks: {
       on: (name, fn) => addHandler(id, name, fn),
-      emit: (name, payload) => emitHook(String(name || ''), payload),
+      emit: (name, payload) => emitFromExtension(id, String(name || ''), payload),
     },
     store: {
       get: (key, fallback) => {
@@ -201,6 +263,27 @@ function makeContext(entry) {
       },
     },
     log: (...args) => console.log(`[extension:${id}]`, ...args),
+    setInterval: (fn, ms) => {
+      if (typeof fn !== 'function') throw new Error('setInterval 需要函数');
+      const h = setInterval(() => {
+        try { fn(); } catch (e) { logExt(id, 'setInterval', e); }
+      }, Math.max(16, Number(ms) || 1000));
+      return trackTimer(id, h);
+    },
+    setTimeout: (fn, ms) => {
+      if (typeof fn !== 'function') throw new Error('setTimeout 需要函数');
+      const h = setTimeout(() => {
+        untrackTimer(id, h);
+        try { fn(); } catch (e) { logExt(id, 'setTimeout', e); }
+      }, Math.max(0, Number(ms) || 0));
+      return trackTimer(id, h);
+    },
+    clearInterval: (h) => { clearInterval(h); untrackTimer(id, h); },
+    clearTimeout: (h) => { clearTimeout(h); untrackTimer(id, h); },
+    updateWidget: (widgetId, patch) => {
+      if (typeof uiHooks.updateWidget !== 'function') throw new Error('当前宿主不支持 updateWidget');
+      return uiHooks.updateWidget({ widgetId, ...(patch || {}), extId: id });
+    },
   };
 }
 
@@ -210,6 +293,7 @@ export async function unloadExtension(id) {
   const entry = registry.get(id);
   if (!entry) return;
   removeHandlers(id);
+  clearExtTimers(id);
   try {
     if (typeof entry.cleanup === 'function') await entry.cleanup();
     else if (entry.module && typeof entry.module.deactivate === 'function') await entry.module.deactivate();
@@ -295,7 +379,9 @@ export function publicExtension(entry) {
     enabled: Boolean(entry.enabled),
     loaded: Boolean(entry.loaded),
     error: entry.error || '',
+    commands: Array.isArray(m.commands) ? m.commands : [],
     ui: m.ui.map((u, index) => ({
+      extId: m.id,
       slot: u.slot,
       title: u.title,
       height: u.height,

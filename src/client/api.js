@@ -21,7 +21,17 @@ export const getConversation = (id) => api(`/api/conversations/${id}`);
 export const getLive = (id) => api(`/api/conversations/${id}/live`);
 export const listAgents = (id) => api(`/api/conversations/${id}/agents`);
 export const listWindows = (id) => api(`/api/conversations/${id}/windows`);
+export const listAllWindows = (id) => api(`/api/conversations/${id}/windows?all=1`);
+export const listArtifacts = (id) => api(`/api/conversations/${id}/artifacts`);
 export const closeWidget = (id) => api(`/api/widgets/${id}/close`, { method: 'POST', body: '{}' });
+export const createFloatWindow = (payload) =>
+  api('/api/widgets', { method: 'POST', body: JSON.stringify(payload) });
+export const openWidgetWindow = (id) =>
+  api(`/api/widgets/${encodeURIComponent(id)}/open`, { method: 'POST', body: '{}' });
+export const updateWidget = (id, patch) =>
+  api(`/api/widgets/${encodeURIComponent(id)}/update`, { method: 'POST', body: JSON.stringify(patch) });
+export const emitExtensionEvent = (extId, payload) =>
+  api(`/api/extensions/${encodeURIComponent(extId)}/event`, { method: 'POST', body: JSON.stringify(payload) });
 export const saveFloat = (id, float) =>
   api(`/api/widgets/${id}/float`, { method: 'POST', body: JSON.stringify({ float }) });
 export const patchConversation = (id, title) => api(`/api/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) });
@@ -56,6 +66,8 @@ export const installExtension = (data) =>
 export const listJobs = (conversationId) =>
   api(`/api/jobs?conversationId=${encodeURIComponent(conversationId || '')}`);
 export const getJob = (id) => api(`/api/jobs/${encodeURIComponent(id)}`);
+export const killJob = (id) => api(`/api/jobs/${encodeURIComponent(id)}/kill`, { method: 'POST', body: '{}' });
+export const regenerate = (id) => api(`/api/conversations/${id}/regenerate`, { method: 'POST', body: '{}' });
 
 async function readSSE(resp, onEvent) {
   const reader = resp.body.getReader();

@@ -9,6 +9,17 @@
 | `code` | string | 是 | — | 完整可运行代码，ESM 与 CommonJS 均可 |
 | `timeout_ms` | number | 否 | 前台 60000 / 后台 600000 | 超时毫秒，前台最大 10 分钟，后台最大 1 小时 |
 | `background` | boolean | 否 | false | 后台运行，立即返回 `job_id` |
+| `allow_child_process` | boolean | 否 | false | 允许使用 `child_process` 启动 python/ffmpeg 等；会先弹窗请求用户确认 |
+
+## 子进程（python / ffmpeg）
+
+默认被 Node 权限模型禁止。需要时传 `allow_child_process: true`，用户确认后可正常使用：
+
+```json
+{"code": "import { execFileSync } from 'node:child_process';\nconsole.log(execFileSync('python3', ['-V']).toString());", "allow_child_process": true}
+```
+
+确认弹窗被拒绝时返回「用户拒绝了子进程权限，未执行」。后台任务同样支持该参数。
 
 ## 运行环境
 

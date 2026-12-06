@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  answerAsk, closeWidget, createConversation, decideShell, deleteConversation, getConversation, getHealth, getJob, getLive,
-  getSettings, listAgents, listConversations, listJobs, listWindows, listPublicExtensions, patchConversation, postUiCallback, putSettings,
-  resumeChat, saveFloat, stopChat, streamChat, uploadFile,
+  answerAsk, closeWidget, createConversation, createFloatWindow, decideShell, deleteConversation,
+  emitExtensionEvent, getConversation, getHealth, getJob, getLive,
+  getSettings, killJob, listAgents, listAllWindows, listConversations, listJobs, listPublicExtensions,
+  openWidgetWindow, patchConversation, postUiCallback, putSettings, regenerate,
+  resumeChat, saveFloat, stopChat, streamChat, uploadFile, updateWidget,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
 
@@ -128,6 +130,8 @@ import { SettingsDrawer, SkillModal } from './components/SettingsDrawer.jsx';
 import { ExtensionsModal, ExtensionSlot } from './components/ExtensionsModal.jsx';
 import { LatexEditor } from './components/LatexEditor.jsx';
 import { MemoryModal } from './components/MemoryModal.jsx';
+import { ArtifactsPanel } from './components/ArtifactsPanel.jsx';
+import { CommandPalette } from './components/CommandPalette.jsx';
 
 const EXAMPLES = [
   { label: '推导 softmax 梯度', prompt: '用 $$ 推导 softmax 的梯度，并解释每一步' },
@@ -203,7 +207,7 @@ function AgentsBar({ agents, open, onToggle, detailId, onSelect, onClose }) {
 }
 
 /* 页面悬浮窗：可拖动，位置持久化，刷新后由服务端恢复 */
-function FloatWindow({ widget, theme, onClose, onMoved }) {
+function FloatWindow({ widget, theme, onClose, onMoved, onMinimize, minimized = false }) {
   const saved = (() => {
     try { return JSON.parse(localStorage.getItem(`ailatex-float:${widget.id}`) || 'null'); } catch { return null; }
   })();
@@ -217,7 +221,31 @@ function FloatWindow({ widget, theme, onClose, onMoved }) {
   const dragRef = useRef(null);
   const frameRef = useRef(null);
 
-  const syncTheme = () => frameRef.current?.contentWindow?.postMessage({ __ore_theme: theme }, '*');
+  const syncTheme = () => {
+    frameRef.current?.contentWindow?.postMessage({ __ore_theme: theme }, '*');
+    frameRef.current?.contentWindow?.postMessage({
+      __ore_lifecycle: true, action: 'visible', visible: !minimized,
+    }, '*');
+  };
+
+  // 最小化不销毁 iframe：暂停 widget；关闭（卸载）时才触发 onDestroy
+  useEffect(() => {
+    const frame = frameRef.current;
+    try {
+      frame?.contentWindow?.postMessage({
+        __ore_lifecycle: true, action: 'visible', visible: !minimized,
+      }, '*');
+    } catch { /* ignore */ }
+  }, [minimized]);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    return () => {
+      try {
+        frame?.contentWindow?.postMessage({ __ore_lifecycle: true, action: 'destroy' }, '*');
+      } catch { /* ignore */ }
+    };
+  }, []);
 
   const onPointerDown = (e) => {
     e.preventDefault();
@@ -236,24 +264,39 @@ function FloatWindow({ widget, theme, onClose, onMoved }) {
   const onPointerUp = () => {
     if (!dragRef.current) return;
     dragRef.current = null;
+    // 边缘吸附：靠近左右边缘时贴合，避免窗口停在被裁切的位置
+    const snap = 28;
+    const maxX = Math.max(0, window.innerWidth - size.w);
+    let x = posRef.current.x;
+    if (x < snap) x = 0;
+    else if (x > maxX - snap) x = Math.max(0, window.innerWidth - size.w);
+    if (x !== posRef.current.x) {
+      posRef.current = { ...posRef.current, x };
+      setPos((p) => ({ ...p, x }));
+    }
     const geo = { ...posRef.current, ...size };
     try { localStorage.setItem(`ailatex-float:${widget.id}`, JSON.stringify(geo)); } catch { /* ignore */ }
     onMoved?.(widget.id, geo);
   };
 
   return (
-    <div className="float-window" style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${size.w}px`, height: `${size.h}px` }}>
+    <div className="float-window" style={{
+      left: `${pos.x}px`, top: `${pos.y}px`, width: `${size.w}px`, height: `${size.h}px`,
+      ...(minimized ? { display: 'none' } : {}),
+    }}>
       <div className="float-head" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
         <span className="float-dot" />
         <span className="float-title" title={widget.title}>{widget.title}</span>
         <span className="float-id">#{String(widget.id || '').slice(0, 6)}</span>
-        <button className="float-close" onClick={() => onClose?.(widget)} title="关闭悬浮窗">×</button>
+        <button className="float-min" onClick={() => onMinimize?.(widget.id)} title="最小化到 dock" aria-label="最小化">—</button>
+        <button className="float-close" onClick={() => onClose?.(widget)} title="关闭悬浮窗" aria-label="关闭">×</button>
       </div>
       <iframe
         ref={frameRef}
         className="float-frame"
+        data-widget-id={widget.id}
         title={widget.title}
-        sandbox="allow-scripts"
+        sandbox="allow-scripts allow-downloads"
         srcDoc={widget.doc || ''}
         onLoad={syncTheme}
       />
@@ -300,6 +343,102 @@ class ErrorBoundary extends React.Component {
 }
 
 
+const formatElapsed = (ms) => {
+  const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return `${m}m${String(s % 60).padStart(2, '0')}s`;
+};
+
+/* 窗口管理：列出本会话所有悬浮窗（含已关闭），支持聚焦 / 最小化 / 恢复 */
+function WindowPanel({ open, closed, minimizedIds, onFocus, onMinimize, onClose, onReopen, onRestoreAll }) {
+  if (!open.length && !closed.length) {
+    return <div className="window-empty">本会话还没有悬浮窗</div>;
+  }
+  return (
+    <div className="window-panel">
+      {open.length > 0 && (
+        <>
+          <div className="sidebar-label">已打开 <span className="muted">{open.length}</span></div>
+          {open.map((w) => {
+            const minimized = minimizedIds.includes(w.id);
+            return (
+              <div key={w.id} className={`window-row${minimized ? ' is-minimized' : ''}`}>
+                <span className={`job-dot ${minimized ? 'job-done' : 'job-running'}`} />
+                <span className="window-name" title={w.title}>{w.title}</span>
+                <span className="window-state">{minimized ? '最小化' : '显示中'}</span>
+                <div className="window-row-actions">
+                  {minimized ? (
+                    <button onClick={() => onFocus(w.id)} title="恢复窗口">恢复</button>
+                  ) : (
+                    <button onClick={() => onMinimize(w.id)} title="最小化到 dock">最小化</button>
+                  )}
+                  <button onClick={() => onClose(w)} title="关闭悬浮窗">关闭</button>
+                </div>
+              </div>
+            );
+          })}
+          {minimizedIds.length > 0 && (
+            <button className="window-restore-all" onClick={onRestoreAll}>全部恢复</button>
+          )}
+        </>
+      )}
+      {closed.length > 0 && (
+        <>
+          <div className="sidebar-label">已关闭 <span className="muted">{closed.length}</span></div>
+          {closed.map((w) => (
+            <div key={w.id} className="window-row is-closed">
+              <span className="job-dot job-done" />
+              <span className="window-name" title={w.title}>{w.title}</span>
+              <div className="window-row-actions">
+                <button onClick={() => onReopen(w.id)} title="重新打开">重新打开</button>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* 最小化窗口的 dock */
+function WindowDock({ windows, onRestore, onClose }) {
+  if (!windows.length) return null;
+  return (
+    <div className="window-dock">
+      {windows.map((w) => (
+        <div key={w.id} className="dock-chip" title={w.title}>
+          <button className="dock-main" onClick={() => onRestore(w.id)}>▭ {w.title}</button>
+          <button className="dock-close" onClick={() => onClose(w)} title="关闭">×</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* 后台任务内联进度卡 */
+function JobInlineCard({ job, onOpen, onCancel }) {
+  const running = job.status === 'running';
+  const done = job.status === 'done';
+  const failed = job.status === 'error' || job.status === 'timeout' || job.status === 'interrupted';
+  const elapsed = job.ms != null ? job.ms : (job.startedAt ? Date.now() - new Date(job.startedAt).getTime() : 0);
+  return (
+    <div className={`job-inline${running ? ' is-running' : done ? ' is-done' : failed ? ' is-failed' : ''}`}>
+      <div className="job-inline-head">
+        <span className={`job-dot job-${job.status}`} />
+        <span className="job-inline-name">{String(job.code || '').split('\n')[0].slice(0, 80) || job.id}</span>
+        <span className={`job-status job-${job.status}`}>{jobStatusLabel(job.status)}</span>
+        <span className="job-inline-time">{formatElapsed(elapsed)}</span>
+        {running && <button className="job-inline-cancel" onClick={() => onCancel(job.id)}>取消</button>}
+        <button className="job-inline-open" onClick={() => onOpen(job.id)}>详情</button>
+      </div>
+      <div className="job-inline-bar">
+        <span style={done || failed ? { width: '100%' } : undefined} />
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark');
   const [health, setHealth] = useState(null);
@@ -320,14 +459,19 @@ export default function App() {
   const [showExtensions, setShowExtensions] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [jobs, setJobs] = useState([]);
-  const [jobsOpen, setJobsOpen] = useState(false);
-  const [jobsBarHidden, setJobsBarHidden] = useState(false);
   const [jobDetail, setJobDetail] = useState(null);
   const [agentsList, setAgentsList] = useState([]);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [agentsBarHidden, setAgentsBarHidden] = useState(false);
   const [agentDetailId, setAgentDetailId] = useState(null);
   const [floatWins, setFloatWins] = useState([]);
+  const [allWins, setAllWins] = useState([]);
+  const [minimizedIds, setMinimizedIds] = useState([]);
+  const [sidebarTab, setSidebarTab] = useState('chats');
+  const [showPalette, setShowPalette] = useState(false);
+  const [extCommands, setExtCommands] = useState([]);
+  const [editorSource, setEditorSource] = useState('');
+  const [editorSplit, setEditorSplit] = useState(false);
   const [shellAsk, setShellAsk] = useState(null);
   const [extUi, setExtUi] = useState([]);
   const liveInfoRef = useRef({});
@@ -435,7 +579,9 @@ export default function App() {
   const loadExtUi = useCallback(async () => {
     try {
       const list = await listPublicExtensions();
-      setExtUi((Array.isArray(list) ? list : []).flatMap((e) => e.ui || []));
+      const arr = Array.isArray(list) ? list : [];
+      setExtUi(arr.flatMap((e) => e.ui || []));
+      setExtCommands(arr.flatMap((e) => (e.commands || []).map((c) => ({ ...c, extId: e.id, extName: e.name }))));
     } catch { /* 扩展不影响主流程 */ }
   }, []);
 
@@ -526,7 +672,7 @@ export default function App() {
         } else if (ev.type === 'ask') {
           updateLast(() => ({ ...ev.message, streaming: false }));
         } else if (ev.type === 'shell_ask') {
-          setShellAsk({ id: ev.id, command: ev.command, mode: ev.mode });
+          setShellAsk({ id: ev.id, command: ev.command, mode: ev.mode, title: ev.title, kind: ev.kind });
         } else if (ev.type === 'ask_answer') {
           setMessages((prev) => prev.map((m) => (
             m.id === ev.id && ev.message ? { ...m, ...ev.message } : m
@@ -644,9 +790,32 @@ export default function App() {
     return () => clearInterval(timer);
   }, [loadExtUi]);
 
-  // 关闭后若任务/子 agent 清空，则允许下次重新显示
-  useEffect(() => { if (!jobs.length) setJobsBarHidden(false); }, [jobs.length]);
+  // 关闭后若子 agent 清空，则允许下次重新显示
   useEffect(() => { if (!agentsList.length) setAgentsBarHidden(false); }, [agentsList.length]);
+
+  // 全局事件流：后台任务/扩展推送 widget 数据时，实时转给对应 iframe
+  useEffect(() => {
+    const es = new EventSource('/api/events');
+    es.onmessage = (e) => {
+      let ev;
+      try { ev = JSON.parse(e.data); } catch { return; }
+      if (ev.type !== 'widget_update' || !ev.widget?.id) return;
+      const w = ev.widget;
+      setMessages((prev) => prev.map((m) => {
+        if (!Array.isArray(m.ui) || !m.ui.some((x) => x.id === w.id)) return m;
+        return { ...m, ui: m.ui.map((x) => (x.id === w.id ? { ...x, ...w } : x)) };
+      }));
+      setFloatWins((prev) => (prev.some((x) => x.id === w.id) ? mergeFloat(prev, w) : prev));
+      const frames = [...document.querySelectorAll('iframe[data-widget-id]')]
+        .filter((f) => f.getAttribute('data-widget-id') === w.id);
+      for (const f of frames) {
+        try {
+          f.contentWindow?.postMessage({ __ore_widget_push: true, widgetId: w.id, data: w.data, widget: w }, '*');
+        } catch { /* ignore */ }
+      }
+    };
+    return () => es.close();
+  }, []);
 
   // 轮询当前会话的后台任务，聊天框下方显示数量与详情
   useEffect(() => {
@@ -678,12 +847,16 @@ export default function App() {
     let alive = true;
     let timer;
     const tick = async () => {
-      if (!currentId) { setAgentsList([]); setFloatWins([]); return; }
+      if (!currentId) { setAgentsList([]); setFloatWins([]); setAllWins([]); return; }
       // 两个接口相互独立：其中一个失败不应拖累另一个，否则底部栏会整体不显示
-      const [agentRes, windowRes] = await Promise.allSettled([listAgents(currentId), listWindows(currentId)]);
+      const [agentRes, windowRes] = await Promise.allSettled([listAgents(currentId), listAllWindows(currentId)]);
       if (alive) {
         if (agentRes.status === 'fulfilled' && Array.isArray(agentRes.value)) setAgentsList(agentRes.value);
-        if (windowRes.status === 'fulfilled' && Array.isArray(windowRes.value)) setFloatWins(windowRes.value);
+        if (windowRes.status === 'fulfilled' && Array.isArray(windowRes.value)) {
+          const all = windowRes.value;
+          setAllWins(all);
+          setFloatWins(all.filter((w) => w.status !== 'closed' && w.placement === 'float'));
+        }
       }
       if (alive) timer = setTimeout(tick, 2500);
     };
@@ -733,6 +906,168 @@ export default function App() {
     saveFloat(id, geo).catch(() => {});
   }, []);
 
+  /* ---------------- 窗口管理：最小化 / 恢复 / 重新打开 ---------------- */
+  const minimizeFloat = useCallback((id) => {
+    setMinimizedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+  const restoreFloat = useCallback((id) => {
+    setMinimizedIds((prev) => prev.filter((x) => x !== id));
+  }, []);
+  const restoreAllFloats = useCallback(() => setMinimizedIds([]), []);
+  const reopenFloat = useCallback(async (id) => {
+    try {
+      const w = await openWidgetWindow(id);
+      setFloatWins((prev) => mergeFloat(prev, w));
+      setMinimizedIds((prev) => prev.filter((x) => x !== id));
+      setAllWins((prev) => prev.map((x) => (x.id === id ? { ...x, ...w } : x)));
+      toast('已重新打开窗口');
+    } catch (e) {
+      toast(e.message || '打开失败');
+    }
+  }, [toast]);
+  const closedFloatWins = allWins.filter((w) => w.status === 'closed' && w.placement === 'float');
+  const minimizedWins = floatWins.filter((w) => minimizedIds.includes(w.id));
+  const visibleFloatWins = floatWins.filter((w) => !minimizedIds.includes(w.id));
+  // 内联进度卡只展示运行中与最近 10 分钟内结束的任务，避免历史任务占满消息流
+  const inlineJobs = jobs.filter((j) => (
+    j.status === 'running'
+    || (j.finishedAt && Date.now() - new Date(j.finishedAt).getTime() < 10 * 60 * 1000)
+  ));
+
+  /* ---------------- 后台任务取消 + 完成通知 ---------------- */
+  const cancelJob = useCallback(async (id) => {
+    try {
+      await killJob(id);
+      toast('已请求取消任务');
+      const list = await listJobs(currentIdRef.current || currentId);
+      setJobs(Array.isArray(list) ? list : []);
+    } catch (e) {
+      toast(e.message || '取消失败');
+    }
+  }, [currentId, toast]);
+
+  const jobStatusRef = useRef(new Map());
+  useEffect(() => {
+    const prev = jobStatusRef.current;
+    for (const j of jobs) {
+      const before = prev.get(j.id);
+      const finished = ['done', 'error', 'timeout', 'interrupted'].includes(j.status);
+      if (before === 'running' && finished) {
+        const title = `后台任务${j.status === 'done' ? '完成' : '结束'}`;
+        const body = `${String(j.code || '').split('\n')[0].slice(0, 60)}${j.ms != null ? ` · ${formatElapsed(j.ms)}` : ''}`;
+        toast(`${title}：${body}`);
+        try {
+          if ('Notification' in window && Notification.permission === 'granted') {
+            const n = new Notification(title, { body });
+            n.onclick = () => { try { window.focus(); } catch { /* ignore */ } n.close(); };
+          }
+        } catch { /* 通知失败不影响主流程 */ }
+      }
+      prev.set(j.id, j.status);
+    }
+  }, [jobs, toast]);
+
+  /* ---------------- 消息操作 ---------------- */
+  const regenerateMessage = useCallback(async (message, isLast) => {
+    if (streaming) { toast('正在生成中，请稍后再试'); return; }
+    const idx = messages.findIndex((m) => m.id === message.id);
+    let userMsg = null;
+    for (let i = idx - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'user') { userMsg = messages[i]; break; }
+    }
+    if (!userMsg) { toast('找不到对应的用户消息'); return; }
+    try {
+      if (isLast && currentId) await regenerate(currentId);
+    } catch (e) {
+      toast(e.message || '重新生成失败');
+      return;
+    }
+    if (isLast) setMessages((prev) => prev.filter((m) => m.id !== message.id));
+    void send(userMsg.content);
+  }, [messages, streaming, currentId, toast]);
+
+  const editResendMessage = useCallback((message) => {
+    setDraft(String(message.content || ''));
+    toast('已填入输入框，可编辑后发送');
+    document.querySelector('.composer-input')?.focus();
+  }, [toast]);
+
+  const fixWithAI = useCallback((prompt) => {
+    if (streaming) { toast('正在生成中，请稍后再试'); return; }
+    void send(prompt);
+  }, [streaming, toast]);
+
+  const sendToEditor = useCallback((source) => {
+    setEditorSource(String(source || ''));
+    setEditorSplit(true);
+    setShowEditor(true);
+  }, []);
+
+  /* ---------------- 命令面板 ---------------- */
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        setShowPalette((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  /* ---------------- 虚拟键盘适配 ---------------- */
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    const apply = () => {
+      document.documentElement.style.setProperty('--app-vh', `${Math.round(vv.height)}px`);
+      const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      document.documentElement.style.setProperty('--kb-inset', `${kb}px`);
+      document.body.classList.toggle('kb-open', kb > 120);
+      if (kb > 120) stickToBottom.current = true;
+    };
+    apply();
+    vv.addEventListener('resize', apply);
+    vv.addEventListener('scroll', apply);
+    return () => {
+      vv.removeEventListener('resize', apply);
+      vv.removeEventListener('scroll', apply);
+      document.documentElement.style.removeProperty('--app-vh');
+      document.documentElement.style.removeProperty('--kb-inset');
+      document.body.classList.remove('kb-open');
+    };
+  }, []);
+
+  const paletteCommands = useMemo(() => {
+    const base = [
+      { id: 'new-chat', title: '新建对话', group: '会话', hint: 'N', run: () => { void newChat(); } },
+      { id: 'toggle-theme', title: '切换白日 / 黑夜主题', group: '外观', run: toggleTheme },
+      { id: 'open-artifacts', title: '打开产物面板', group: '面板', run: () => { setSidebarTab('artifacts'); setSidebarOpen(true); } },
+      { id: 'open-windows', title: '打开窗口管理', group: '面板', run: () => { setSidebarTab('windows'); setSidebarOpen(true); } },
+      { id: 'open-editor', title: '打开 LaTeX 编辑器', group: '面板', run: () => { setEditorSplit(false); setShowEditor(true); } },
+      { id: 'split-editor', title: '编辑器分屏（聊天 + 实时预览）', group: '面板', run: () => { setEditorSplit(true); setShowEditor(true); } },
+      { id: 'open-extensions', title: '管理扩展', group: '面板', run: () => setShowExtensions(true) },
+      { id: 'open-settings', title: '打开设置', group: '面板', run: () => setShowSettings(true) },
+      { id: 'open-memory', title: '打开记忆', group: '面板', run: () => setShowMemory(true) },
+      { id: 'sync', title: '从服务端同步状态', group: '操作', run: () => { void syncLive(); } },
+    ];
+    const ext = extCommands.map((c) => ({
+      id: `ext:${c.extId}:${c.id || c.title}`,
+      title: c.title,
+      description: c.description || `扩展 ${c.extName || c.extId}`,
+      group: `扩展 · ${c.extName || c.extId}`,
+      run: () => {
+        if (c.prompt) { if (streaming) { toast('正在生成中，请稍后再试'); return; } void send(c.prompt); return; }
+        void emitExtensionEvent(c.extId, {
+          conversationId: currentId,
+          action: c.action || c.id || c.title,
+          payload: { source: 'command-palette' },
+        }).catch((e) => toast(e.message || '扩展命令执行失败'));
+      },
+    }));
+    return [...base, ...ext];
+  }, [extCommands, toggleTheme, syncLive, currentId, streaming, toast]);
+
   // 供界面内 ore.pageInfo() 读取当前页面信息
   liveInfoRef.current = {
     conversationId: currentId,
@@ -749,7 +1084,32 @@ export default function App() {
   useEffect(() => {
     const onMessage = (e) => {
       const d = e.data;
-      if (!d || d.__ore_widget !== true) return;
+      if (!d) return;
+      // 扩展 iframe 的 ore.* 调用：requestAI / openWindow / pageAction / emit / getInfo
+      if (d.__ore_ext === true) {
+        const fromExt = [...document.querySelectorAll('iframe.ext-slot')]
+          .some((f) => f.contentWindow === e.source);
+        if (!fromExt) return;
+        const done = (result) => e.source?.postMessage({ __ore_ext_result: true, id: d.id, result }, '*');
+        const fail = (err) => e.source?.postMessage({
+          __ore_ext_result: true, id: d.id, error: err?.message || String(err),
+        }, '*');
+        let call;
+        if (d.method === 'requestAI') {
+          call = pageActionRef.current?.('requestAI', { text: d.payload?.text });
+        } else if (d.method === 'emit') {
+          call = pageActionRef.current?.('emitExtEvent', {
+            extId: d.extId || '', action: d.payload?.action, payload: d.payload?.payload,
+          });
+        } else if (d.method === 'pageAction') {
+          call = pageActionRef.current?.(d.payload?.action, d.payload?.payload);
+        } else {
+          call = pageActionRef.current?.(d.method, { ...(d.payload || {}), extId: d.extId || '' });
+        }
+        Promise.resolve(call).then(done).catch(fail);
+        return;
+      }
+      if (d.__ore_widget !== true) return;
       // 脚本错误回传给 AI 修复（内联组件 WidgetCard 也会上报，服务端会去重）
       if (d.type === 'error') {
         uiCallbackRef.current?.({ id: d.widgetId, mode: 'nonblocking' }, '__script_error', {
@@ -762,6 +1122,15 @@ export default function App() {
         if (floatIdsRef.current.includes(d.widgetId)) {
           uiCallbackRef.current?.({ id: d.widgetId, mode: 'nonblocking' }, d.action, d.payload);
         }
+        return;
+      }
+      if (d.type === 'widget_message') {
+        void pageActionRef.current?.('postMessage', {
+          targetWidgetId: d.targetWidgetId,
+          fromWidgetId: d.widgetId,
+          action: d.action,
+          payload: d.payload,
+        });
         return;
       }
       if (d.type === 'page_action') {
@@ -969,7 +1338,7 @@ export default function App() {
         } else if (ev.type === 'ask') {
           patchLastAssistant(setMessages, () => ({ ...ev.message, streaming: false }));
         } else if (ev.type === 'shell_ask') {
-          setShellAsk({ id: ev.id, command: ev.command, mode: ev.mode });
+          setShellAsk({ id: ev.id, command: ev.command, mode: ev.mode, title: ev.title, kind: ev.kind });
         } else if (ev.type === 'ask_answer') {
           setMessages((prev) => prev.map((m) => (
             m.id === ev.id && ev.message ? { ...m, ...ev.message } : m
@@ -1032,6 +1401,14 @@ export default function App() {
       case 'setDraft':
         setDraft(String(payload?.text ?? ''));
         return { ok: true };
+      case 'requestAI': {
+        const text = String(payload?.text ?? '').trim();
+        if (!text) return { ok: false, error: '消息为空' };
+        if (streaming) return { ok: false, error: '正在生成中，请稍后再试' };
+        // 不等待整轮生成结束，扩展页面可以立即继续
+        void send(text);
+        return { ok: true, started: true };
+      }
       case 'sendMessage': {
         const text = String(payload?.text ?? '').trim();
         if (!text) return { ok: false, error: '消息为空' };
@@ -1053,15 +1430,167 @@ export default function App() {
       case 'openSettings':
         setShowSettings(true);
         return { ok: true };
-      case 'openEditor':
+      case 'openEditor': {
+        if (payload?.source) {
+          setEditorSource(String(payload.source));
+          setEditorSplit(true);
+        }
         setShowEditor(true);
         return { ok: true };
+      }
+      // widget 级持久化：沙箱 iframe 无同源 storage，由宿主按 会话+widgetId 隔离保存
+      case 'widgetStore': {
+        const op = String(payload?.op || 'get');
+        const key = String(payload?.key || '');
+        const widgetId = String(payload?.widgetId || '');
+        const prefix = `ore:store:${currentId || 'global'}:${widgetId}:`;
+        try {
+          if (op === 'get') {
+            const raw = localStorage.getItem(prefix + key);
+            return raw == null ? { ok: true, found: false } : { ok: true, found: true, value: JSON.parse(raw) };
+          }
+          if (op === 'set') {
+            localStorage.setItem(prefix + key, JSON.stringify(payload?.value === undefined ? null : payload.value));
+            return { ok: true };
+          }
+          if (op === 'remove') {
+            localStorage.removeItem(prefix + key);
+            return { ok: true };
+          }
+          if (op === 'keys') {
+            const keys = [];
+            for (let i = 0; i < localStorage.length; i += 1) {
+              const k = localStorage.key(i);
+              if (k && k.startsWith(prefix)) keys.push(k.slice(prefix.length));
+            }
+            return { ok: true, keys };
+          }
+          return { ok: false, error: '未知存储操作' };
+        } catch (e) {
+          return { ok: false, error: e.message || String(e) };
+        }
+      }
       case 'openMemory':
         setShowMemory(true);
         return { ok: true };
       case 'openSkill':
         setShowSkill(true);
         return { ok: true };
+      case 'openWindow': {
+        const widgetId = String(payload?.widgetId || payload?.id || '');
+        const w = widgetId
+          ? await openWidgetWindow(widgetId)
+          : await createFloatWindow({
+            conversationId: currentId,
+            title: payload?.title || (payload?.extId ? `扩展 ${payload.extId}` : '扩展窗口'),
+            html: payload?.html || '',
+            js: payload?.js || '',
+            data: payload?.data || {},
+            float: payload?.float || null,
+          });
+        setFloatWins((prev) => mergeFloat(prev, w));
+        return { ok: true, widgetId: w?.id, widget: w };
+      }
+      case 'emitExtEvent': {
+        const extId = String(payload?.extId || '');
+        if (!extId) return { ok: false, error: '缺少扩展 id' };
+        await emitExtensionEvent(extId, {
+          conversationId: currentId,
+          action: String(payload?.action || ''),
+          payload: payload?.payload ?? null,
+        });
+        return { ok: true };
+      }
+      case 'updateWidget': {
+        const id = String(payload?.widgetId || payload?.id || '');
+        if (!id) return { ok: false, error: '缺少 widgetId' };
+        const patch = {};
+        for (const key of ['data', 'html', 'js', 'title', 'status']) {
+          if (payload?.[key] !== undefined) patch[key] = payload[key];
+        }
+        const w = await updateWidget(id, patch);
+        return { ok: true, widget: w };
+      }
+      case 'notify': {
+        const title = String(payload?.title || '通知');
+        const body = String(payload?.body || '');
+        try {
+          if (!('Notification' in window)) {
+            toast(`${title}${body ? `：${body}` : ''}`);
+            return { ok: false, error: '浏览器不支持通知' };
+          }
+          let perm = Notification.permission;
+          if (perm === 'default') perm = await Notification.requestPermission();
+          if (perm !== 'granted') {
+            toast(`${title}${body ? `：${body}` : ''}`);
+            return { ok: false, error: '通知权限未开启' };
+          }
+          const n = new Notification(title, { body });
+          const key = String(payload?.action || payload?.onClick || '');
+          n.onclick = () => {
+            try { window.focus(); } catch { /* ignore */ }
+            n.close();
+            if (key) {
+              for (const f of document.querySelectorAll('iframe.ext-slot, iframe[data-widget-id]')) {
+                try { f.contentWindow?.postMessage({ __ore_notify_click: true, key }, '*'); } catch { /* ignore */ }
+              }
+            }
+          };
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, error: e?.message || String(e) };
+        }
+      }
+      case 'clipboard.write': {
+        await navigator.clipboard.writeText(String(payload?.text ?? ''));
+        return { ok: true };
+      }
+      case 'clipboard.read': {
+        return { ok: true, text: await navigator.clipboard.readText() };
+      }
+      case 'pickFile': {
+        const files = await new Promise((resolve) => {
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.accept = String(payload?.accept || '');
+          input.multiple = Boolean(payload?.multiple);
+          input.style.display = 'none';
+          input.onchange = () => resolve([...input.files]);
+          document.body.appendChild(input);
+          input.click();
+          input.remove();
+        });
+        if (!files.length) return { ok: false, cancelled: true, error: '未选择文件' };
+        const out = [];
+        for (const f of files.slice(0, 6)) {
+          const data = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(f);
+          });
+          const r = await uploadFile({ name: f.name, type: f.type, data });
+          out.push({ ...r, path: r.url || '' });
+        }
+        return { ok: true, files: out, path: out[0]?.path || '', absPath: out[0]?.absPath || '' };
+      }
+      case 'postMessage': {
+        const target = String(payload?.targetWidgetId || '');
+        if (!target) return { ok: false, error: '缺少 targetWidgetId' };
+        const frames = [...document.querySelectorAll('iframe[data-widget-id]')]
+          .filter((f) => f.getAttribute('data-widget-id') === target);
+        for (const f of frames) {
+          try {
+            f.contentWindow?.postMessage({
+              __ore_widget_msg: true,
+              fromWidgetId: String(payload?.fromWidgetId || payload?.extId || ''),
+              action: String(payload?.action || ''),
+              payload: payload?.payload ?? null,
+            }, '*');
+          } catch { /* ignore */ }
+        }
+        return { ok: true, targets: frames.length };
+      }
       case 'closeWindow': {
         const id = String(payload?.id || payload?.widget_id || '');
         if (!id) return { ok: false, error: '缺少 id' };
@@ -1076,7 +1605,7 @@ export default function App() {
       default:
         return { ok: false, error: `未知页面操作：${action}` };
     }
-  }, [send, streaming, syncLive]);
+  }, [send, streaming, syncLive, currentId, toast]);
 
   pageActionRef.current = handlePageAction;
 
@@ -1138,6 +1667,10 @@ export default function App() {
           <OreTag variant={texBadge.variant} outlined className="tex-badge">
             <span title={texTitle}>{texBadge.text}</span>
           </OreTag>
+          <OreButton color="secondary"
+                    onClick={() => { setSidebarTab('windows'); setSidebarOpen(true); }}
+                    title="查看和管理所有悬浮窗">▭ 窗口</OreButton>
+          <OreButton color="secondary" onClick={() => setShowPalette(true)} title="命令面板 (Ctrl/⌘ + K)">⌘K</OreButton>
           <OreButton color="secondary" onClick={() => { void syncLive(); }} title="从服务端重新载入消息、子 agent 与悬浮窗">⟳ 同步</OreButton>
           <OreButton color="secondary" onClick={() => setShowEditor(true)} title="手动编辑 LaTeX 并编译预览">✎ 编辑器</OreButton>
           <OreButton color="secondary" onClick={toggleTheme} ariaLabel="切换白日/黑夜">
@@ -1150,33 +1683,54 @@ export default function App() {
         {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
         <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
           <OreButton variant="hero" onClick={newChat}>＋ 新建对话</OreButton>
-          <div className="sidebar-label">会话 <span className="muted">{conversations.length}</span></div>
-          <div className="conv-list">
-            {conversations.map((c) => (
-              <div key={c.id} className={`conv-item ${c.id === currentId ? 'active' : ''}`}
-                   onClick={() => openConversation(c.id)}>
-                <span className="conv-title">{c.title}</span>
-                <button className="conv-menu" title="重命名" onClick={(e) => { e.stopPropagation(); renameChat(c.id, c.title); }}>✎</button>
-                <button className="conv-menu" title="删除" onClick={(e) => { e.stopPropagation(); removeChat(c.id, c.title); }}>✕</button>
+          <div className="side-tabs">
+            <button className={sidebarTab === 'chats' ? 'active' : ''} onClick={() => setSidebarTab('chats')}>会话</button>
+            <button className={sidebarTab === 'artifacts' ? 'active' : ''} onClick={() => setSidebarTab('artifacts')}>产物</button>
+            <button className={sidebarTab === 'windows' ? 'active' : ''} onClick={() => setSidebarTab('windows')}>
+              窗口{floatWins.length ? ` ${floatWins.length}` : ''}
+            </button>
+          </div>
+          {sidebarTab === 'chats' && (
+            <>
+              <div className="sidebar-label">会话 <span className="muted">{conversations.length}</span></div>
+              <div className="conv-list">
+                {conversations.map((c) => (
+                  <div key={c.id} className={`conv-item ${c.id === currentId ? 'active' : ''}`}
+                       onClick={() => openConversation(c.id)}>
+                    <span className="conv-title">{c.title}</span>
+                    <button className="conv-menu" title="重命名" onClick={(e) => { e.stopPropagation(); renameChat(c.id, c.title); }}>✎</button>
+                    <button className="conv-menu" title="删除" onClick={(e) => { e.stopPropagation(); removeChat(c.id, c.title); }}>✕</button>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <div className="sidebar-label">工具</div>
-          <div className="sidebar-tools">
-            <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowMemory(true); }}>
-              🧠 记忆
-            </OreButton>
-            <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowSkill(true); }} title="查看 AI 写作规范">
-              skill.md
-            </OreButton>
-            <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowExtensions(true); }} title="管理扩展与钩子">
-              🧩 扩展
-            </OreButton>
-            <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowSettings(true); }}>
-              ⚙ 设置
-            </OreButton>
-          </div>
-          <ExtensionSlot slot="sidebar.tools" items={extUi} />
+              <div className="sidebar-label">工具</div>
+              <div className="sidebar-tools">
+                <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowMemory(true); }}>
+                  🧠 记忆
+                </OreButton>
+                <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowSkill(true); }} title="查看 AI 写作规范">
+                  skill.md
+                </OreButton>
+                <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowExtensions(true); }} title="管理扩展与钩子">
+                  🧩 扩展
+                </OreButton>
+                <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowSettings(true); }}>
+                  ⚙ 设置
+                </OreButton>
+              </div>
+              <ExtensionSlot slot="sidebar.tools" items={extUi} />
+            </>
+          )}
+          {sidebarTab === 'artifacts' && (
+            <ArtifactsPanel conversationId={currentId}
+                            onInsert={(id) => { setSidebarOpen(false); void send(`请使用 reuse_artifact 重新展示产物 ${id}`); }}
+                            onSendToEditor={sendToEditor} toast={toast} />
+          )}
+          {sidebarTab === 'windows' && (
+            <WindowPanel open={floatWins} closed={closedFloatWins} minimizedIds={minimizedIds}
+                         onFocus={restoreFloat} onMinimize={minimizeFloat} onClose={closeFloat}
+                         onReopen={reopenFloat} onRestoreAll={restoreAllFloats} />
+          )}
           <OreDivider />
           <div className="sidebar-foot">
             <div>React + Showdown + oreui-web</div>
@@ -1209,9 +1763,21 @@ export default function App() {
                               streaming={Boolean(m.streaming)} toast={toast}
                               onAskAnswer={onAskAnswer}
                               onUiCallback={onUiCallback} theme={theme}
-                              collapseLines={settings.collapseLines} />
+                              collapseLines={settings.collapseLines}
+                              isLast={idx === messages.length - 1}
+                              onRegenerate={regenerateMessage}
+                              onEditResend={editResendMessage}
+                              onFix={fixWithAI}
+                              onSendToEditor={sendToEditor} />
                 );
               })
+            )}
+            {inlineJobs.length > 0 && (
+              <div className="jobs-inline-list">
+                {inlineJobs.slice(0, 6).map((j) => (
+                  <JobInlineCard key={j.id} job={j} onOpen={openJob} onCancel={cancelJob} />
+                ))}
+              </div>
             )}
             </ErrorBoundary>
             <div ref={endRef} />
@@ -1240,8 +1806,13 @@ export default function App() {
               rows={3}
               value={draft}
               disabled={streaming}
-              placeholder="输入消息…  Enter 发送，Shift+Enter 换行"
-              onChange={(e) => setDraft(e.target.value)}
+              placeholder="输入消息…  Enter 发送，Shift+Enter 换行，/ 唤起命令"
+              onChange={(e) => {
+                const v = e.target.value;
+                // 空输入框里输入 / 直接唤起命令面板，手机端少打字
+                if (v === '/' && !draft) { setShowPalette(true); return; }
+                setDraft(v);
+              }}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
             />
             <div className="composer-bar">
@@ -1279,58 +1850,33 @@ export default function App() {
 
           <ExtensionSlot slot="chat.belowComposer" items={extUi} />
 
-          {jobs.length > 0 && !jobsBarHidden && (
-            <div className="jobs-bar">
-              <div className="bar-head">
-                <button className="jobs-toggle" onClick={() => setJobsOpen((v) => !v)}>
-                  <span className="jobs-count">{jobs.length} 个后台任务</span>
-                  {jobs.some((j) => j.status === 'running') && (
-                    <span className="jobs-running">{jobs.filter((j) => j.status === 'running').length} 个运行中</span>
+          {jobDetail && (
+            <div className="job-detail-mask" onClick={() => setJobDetail(null)}>
+              <div className="job-detail" onClick={(e) => e.stopPropagation()}>
+                <div className="job-detail-head">
+                  <span className="job-id">{jobDetail.id}</span>
+                  <span className={`job-status job-${jobDetail.status}`}>{jobStatusLabel(jobDetail.status)}</span>
+                  {jobDetail.exitCode != null && <span>退出码 {jobDetail.exitCode}</span>}
+                  {jobDetail.ms != null && <span>{jobDetail.ms} ms</span>}
+                  {jobDetail.status === 'running' && (
+                    <button className="job-close" onClick={() => cancelJob(jobDetail.id)}>取消任务</button>
                   )}
-                  <span className="jobs-caret">{jobsOpen ? '▾' : '▸'}</span>
-                </button>
-                <button className="bar-close" onClick={() => setJobsBarHidden(true)} title="关闭任务栏">×</button>
-              </div>
-              {jobsOpen && (
-                <div className="jobs-panel">
-                  <div className="jobs-list">
-                    {jobs.map((j) => (
-                      <button key={j.id} className={`job-row${jobDetail?.id === j.id ? ' active' : ''}`}
-                              onClick={() => openJob(j.id)}>
-                        <span className={`job-dot job-${j.status}`} />
-                        <span className="job-id">{j.id}</span>
-                        <span className={`job-status job-${j.status}`}>{jobStatusLabel(j.status)}</span>
-                        <span className="job-time">{j.ms != null ? `${(j.ms / 1000).toFixed(1)}s` : '—'}</span>
-                        <span className="job-code">{String(j.code || '').split('\n')[0].slice(0, 70)}</span>
-                      </button>
-                    ))}
-                  </div>
-                  {jobDetail && (
-                    <div className="job-detail">
-                      <div className="job-detail-head">
-                        <span className="job-id">{jobDetail.id}</span>
-                        <span className={`job-status job-${jobDetail.status}`}>{jobStatusLabel(jobDetail.status)}</span>
-                        {jobDetail.exitCode != null && <span>退出码 {jobDetail.exitCode}</span>}
-                        {jobDetail.ms != null && <span>{jobDetail.ms} ms</span>}
-                        <button className="job-close" onClick={() => setJobDetail(null)}>关闭</button>
-                      </div>
-                      <pre className="job-pre">{jobDetail.code || ''}</pre>
-                      {jobDetail.out ? (
-                        <>
-                          <div className="job-label">stdout</div>
-                          <pre className="job-pre">{jobDetail.out}</pre>
-                        </>
-                      ) : null}
-                      {jobDetail.err ? (
-                        <>
-                          <div className="job-label">stderr</div>
-                          <pre className="job-pre">{jobDetail.err}</pre>
-                        </>
-                      ) : null}
-                    </div>
-                  )}
+                  <button className="job-close" onClick={() => setJobDetail(null)}>关闭</button>
                 </div>
-              )}
+                <pre className="job-pre">{jobDetail.code || ''}</pre>
+                {jobDetail.out ? (
+                  <>
+                    <div className="job-label">stdout</div>
+                    <pre className="job-pre">{jobDetail.out}</pre>
+                  </>
+                ) : null}
+                {jobDetail.err ? (
+                  <>
+                    <div className="job-label">stderr</div>
+                    <pre className="job-pre">{jobDetail.err}</pre>
+                  </>
+                ) : null}
+              </div>
             </div>
           )}
           {agentsList.length > 0 && !agentsBarHidden && (
@@ -1340,16 +1886,23 @@ export default function App() {
                        detailId={agentDetailId}
                        onSelect={(id) => setAgentDetailId((cur) => (cur === id ? null : id))} />
           )}
+          <footer className="statusbar-slot">
+            <ExtensionSlot slot="statusbar" items={extUi} />
+          </footer>
         </main>
       </div>
 
       {floatWins.length > 0 && (
         <div className="float-layer">
           {floatWins.map((w) => (
-            <FloatWindow key={w.id} widget={w} theme={theme} onClose={closeFloat} onMoved={moveFloat} />
+            <FloatWindow key={w.id} widget={w} theme={theme} onClose={closeFloat}
+                         onMoved={moveFloat} onMinimize={minimizeFloat}
+                         minimized={minimizedIds.includes(w.id)} />
           ))}
         </div>
       )}
+      <WindowDock windows={minimizedWins} onRestore={restoreFloat} onClose={closeFloat} />
+      <CommandPalette open={showPalette} onClose={() => setShowPalette(false)} commands={paletteCommands} />
 
       <SettingsDrawer open={showSettings} onClose={() => setShowSettings(false)}
                       onSaved={(s) => { setSettings((prev) => ({ ...prev, ...s })); loadHealth(); }} toast={toast} />
@@ -1358,7 +1911,7 @@ export default function App() {
       {shellAsk && (
         <div className="shell-ask-mask">
           <div className="shell-ask">
-            <div className="panel-kicker">SHELL · {({ readonly: '仅读取', workspace: '工作区内修改', full: '完全控制' }[shellAsk.mode] || '命令确认')}</div>
+            <div className="panel-kicker">{shellAsk.title || `SHELL · ${({ readonly: '仅读取', workspace: '工作区内修改', full: '完全控制' }[shellAsk.mode] || '命令确认')}`}</div>
             <h3>AI 请求执行命令</h3>
             <pre className="shell-ask-cmd">{shellAsk.command}</pre>
             <div className="shell-ask-actions">
@@ -1369,7 +1922,9 @@ export default function App() {
         </div>
       )}
       <SkillModal open={showSkill} onClose={() => setShowSkill(false)} toast={toast} />
-      <LatexEditor open={showEditor} onClose={() => setShowEditor(false)} toast={toast} />
+      <LatexEditor open={showEditor} onClose={() => setShowEditor(false)} toast={toast}
+                   split={editorSplit} initialSource={editorSource}
+                   onToggleSplit={() => setEditorSplit((v) => !v)} />
       <MemoryModal open={showMemory} onClose={() => setShowMemory(false)} toast={toast} />
       <div className={`toast ${toastText ? '' : 'hidden'}`}>{toastText}</div>
       {!health && <div className="boot"><OreSpinner /> 正在连接服务…</div>}

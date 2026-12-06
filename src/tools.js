@@ -83,13 +83,14 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'node_run',
-      description: '编写并运行一段 Node.js 代码。代码只能在 workspace/ 目录内读文件、写文件（Node 权限模型强制限制），适合做计算、批处理、生成文件等。设置 background=true 可在后台运行并立即返回 job_id，之后用 inspect_artifact 查看进度。',
+      description: '编写并运行一段 Node.js 代码。代码只能在 workspace/ 目录内读文件、写文件（Node 权限模型强制限制），适合做计算、批处理、生成文件等。设置 background=true 可在后台运行并立即返回 job_id，之后用 inspect_artifact 查看进度。默认禁止 child_process；需要调用 python/ffmpeg 等外部程序时设置 allow_child_process=true，会先弹窗请求用户确认。',
       parameters: {
         type: 'object',
         properties: {
           code: { type: 'string', description: '完整可运行的 Node.js 代码。ESM 与 CommonJS 均可。cwd 为 workspace/。' },
           timeout_ms: { type: 'number', description: '超时毫秒数。前台默认 60000；后台默认 600000，最大 3600000' },
           background: { type: 'boolean', description: '是否在后台运行。适合长任务：立即返回 job_id，不阻塞本轮' },
+          allow_child_process: { type: 'boolean', description: '允许代码使用 child_process 启动外部程序（python/ffmpeg 等）；需要用户弹窗确认' },
         },
         required: ['code'],
       },
@@ -365,7 +366,7 @@ export const TOOL_DEFS = [
               'SVG 可用 ore.svg("figures/a.svg",{height:180}) 内嵌 workspace 文件。' +
               '当前会话信息用 ore.pageInfo()（返回 Promise，包含 title/generating/agents/windows 等）。' +
               '页面钩子：ore.onPage(event, fn) 订阅 conversation:change/generate/message/theme:change/agents:update/windows:update/page:init，返回取消函数；' +
-              '页面修改：ore.pageAction(action, payload) 返回 Promise，支持 scrollBottom/setDraft/sendMessage/setTheme/openSettings/openEditor/openMemory/closeWindow/refresh/getInfo。' +
+              '页面修改：ore.pageAction(action, payload) 返回 Promise，支持 scrollBottom/setDraft/sendMessage/setTheme/openSettings/openEditor/openMemory/openWindow/closeWindow/refresh/getInfo。' +
               '只想使用这些 API，不要臆造其它组件名。ore.config({keepOpen:true}) 可让操作后不自动折叠。' +
               'data 可能缺少字段：数组必须用 Array.isArray(x) ? x : [] 或 ore.array(x) 兜底，禁止直接对可能不存在的字段调用 .map，否则脚本会报错。' +
               '脚本出错会自动回传给模型，修复时用同一个 widget_id。',
@@ -378,6 +379,22 @@ export const TOOL_DEFS = [
           js_file: { type: 'string', description: '可选：从 workspace/ 读取 JS 文件' },
         },
         required: ['title', 'mode'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'show_artifact',
+      description: '在聊天里展示一张「产物卡片」（公式图 / TikZ / SVG / 任务），卡片带预览，用户可点击放大、下载、复制源码或发送到编辑器。' +
+        'id 可先用 list_artifacts 获取，例如 math_xxx / svg_xxx。适合在生成图形后主动向用户展示结果。',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '产物 id，如 math_xxx / svg_xxx' },
+          float: { type: 'boolean', description: '是否以悬浮窗形式展示（默认内联卡片）' },
+        },
+        required: ['id'],
       },
     },
   },
@@ -912,6 +929,89 @@ function collectArtifacts(conversationId) {
   return [...map.values()];
 }
 
+/** 根据 LaTeX 源码判断产物细分类型，便于前端筛选与扩展 */
+function mathArtifactKind(tex) {
+  const t = String(tex || '');
+  if (/\\begin\s*\{tikzpicture\}/.test(t)) {
+    return /\\begin\s*\{axis\}/.test(t) ? 'plot' : 'tikz';
+  }
+  if (/\\begin\s*\{neuralnetwork\}/.test(t)) return 'tikz';
+  return 'formula';
+}
+
+/** 供「产物面板」使用的结构化列表：统一成可扩展的 JSON 结构，含预览与源码 */
+export function listArtifactsForUI(conversationId) {
+  const conv = conversationId ? store.getConversation(conversationId) : null;
+  const out = [];
+  const seen = new Set();
+  for (const m of conv?.messages || []) {
+    for (const a of m.math || []) {
+      if (!a?.id || seen.has(a.id)) continue;
+      seen.add(a.id);
+      out.push({
+        id: a.id,
+        kind: mathArtifactKind(a.tex),
+        type: 'latex',
+        title: a.title || 'LaTeX 图形',
+        at: a.createdAt || m.createdAt,
+        status: a.svg ? 'ready' : 'source',
+        preview: a.svg ? { mime: 'image/svg+xml', svg: a.svg } : null,
+        source: { tex: a.tex || '' },
+        meta: { size: String(a.svg || '').length },
+      });
+    }
+    for (const s of m.svgs || []) {
+      if (!s?.id || seen.has(s.id)) continue;
+      seen.add(s.id);
+      out.push({
+        id: s.id,
+        kind: 'svg',
+        type: 'svg',
+        title: s.title || 'SVG 图形',
+        at: s.createdAt || m.createdAt,
+        status: 'ready',
+        preview: { mime: 'image/svg+xml', svg: s.svg || '' },
+        source: { svg: s.svg || '' },
+        meta: { size: String(s.svg || '').length },
+      });
+    }
+  }
+  for (const w of widgets.listWidgets(conversationId)) {
+    if (w.status === 'closed' || seen.has(w.id)) continue;
+    seen.add(w.id);
+    out.push({
+      id: w.id,
+      kind: 'ui',
+      type: 'widget',
+      title: w.title || '交互界面',
+      at: w.updatedAt || w.createdAt,
+      status: w.placement === 'float' ? `float/${w.status || 'active'}` : (w.status || 'active'),
+      preview: null,
+      source: null,
+      meta: {
+        placement: w.placement, mode: w.mode, template: w.template,
+        version: w.version, float: w.float || null,
+      },
+    });
+  }
+  for (const j of jobs.listJobs(conversationId, 100)) {
+    if (seen.has(j.id)) continue;
+    seen.add(j.id);
+    out.push({
+      id: j.id,
+      kind: 'job',
+      type: 'job',
+      title: String(j.code || '').split('\n')[0].slice(0, 60) || '后台任务',
+      at: j.startedAt,
+      status: j.status,
+      preview: null,
+      source: { code: j.code || '' },
+      meta: { ms: j.ms, exitCode: j.exitCode },
+    });
+  }
+  return out.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+}
+
 function findArtifact(conversationId, id) {
   if (!id) return null;
   if (String(id).startsWith('job_')) {
@@ -944,6 +1044,100 @@ function readonlyWriteBlock(toolName) {
     return `当前是「仅读取」权限：${toolName} 会修改 workspace，已阻止。请在聊天框下方切换为「工作区内修改」或「完全控制」。`;
   }
   return '';
+}
+
+/** 产物卡片：把已有产物以自定义 widget 形式展示，带预览/下载/复制/发送到编辑器 */
+async function execShowArtifact(args, ctx) {
+  const id = String(args?.id || '').trim();
+  if (!id) return '请提供产物 id（如 math_xxx / svg_xxx）';
+  const list = listArtifactsForUI(ctx?.conversationId);
+  const a = list.find((x) => x.id === id);
+  if (!a) return `未找到产物：${id}。可先调用 list_artifacts 查看当前会话的产物 id。`;
+  const KIND = { formula: '公式', tikz: 'TikZ', plot: '函数图', svg: 'SVG', ui: '交互界面', job: '后台任务' };
+  const kindLabel = KIND[a.kind] || a.kind;
+  const title = String(a.title || kindLabel).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+  const payload = {
+    id: a.id,
+    kind: a.kind,
+    kindLabel,
+    title: a.title || '',
+    svg: a.preview?.svg || '',
+    tex: a.source?.tex || '',
+    svgSource: a.source?.svg || '',
+    code: a.source?.code || '',
+  };
+  const html = `<div class="ac-card">
+  <div class="ac-head">
+    <span class="ac-kind">${kindLabel}</span>
+    <span class="ac-title">${title}</span>
+    <span class="ac-id">#${a.id}</span>
+  </div>
+  <div class="ac-preview" id="ac-preview"></div>
+  <div class="ac-actions">
+    <button class="ac-btn" id="ac-dl">下载</button>
+    <button class="ac-btn" id="ac-copy">复制源码</button>
+    ${a.source?.tex ? '<button class="ac-btn ac-primary" id="ac-edit">发送到编辑器</button>' : ''}
+  </div>
+</div>`;
+  const js = `(function () {
+  var a = (window.__ORE__ && window.__ORE__.data && window.__ORE__.data.artifact) || {};
+  var box = document.getElementById('ac-preview');
+  if (a.svg) {
+    var img = document.createElement('img');
+    img.className = 'ac-img';
+    img.alt = a.title || '产物';
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(a.svg);
+    img.onclick = function () {
+      var ov = document.createElement('div');
+      ov.className = 'ac-full';
+      var big = img.cloneNode();
+      big.onclick = function (e) { e.stopPropagation(); };
+      ov.appendChild(big);
+      ov.onclick = function () { ov.remove(); };
+      document.body.appendChild(ov);
+    };
+    box.appendChild(img);
+  } else {
+    box.innerHTML = '<div class="ac-ph">' + (a.kind === 'job' ? '后台任务产物（无图形预览）' : '该产物没有图形预览') + '</div>';
+  }
+  var dl = document.getElementById('ac-dl');
+  if (dl) dl.onclick = function () {
+    if (a.svg) ore.download(a.id + '.svg', a.svg, 'image/svg+xml;charset=utf-8');
+    else if (a.tex) ore.download(a.id + '.tex', a.tex, 'text/plain;charset=utf-8');
+    else if (a.code) ore.download(a.id + '.txt', a.code, 'text/plain;charset=utf-8');
+    else ore.toast('没有可下载的内容', 'warn');
+  };
+  var cp = document.getElementById('ac-copy');
+  if (cp) cp.onclick = function () {
+    var text = a.tex || a.svgSource || a.svg || a.code || '';
+    if (!text) { ore.toast('没有可复制的源码', 'warn'); return; }
+    ore.clipboard.write(text).then(function () { ore.toast('已复制源码', 'ok'); }, function () { ore.toast('复制失败', 'error'); });
+  };
+  var ed = document.getElementById('ac-edit');
+  if (ed) ed.onclick = function () {
+    ore.pageAction('openEditor', { source: a.tex }).then(function () { ore.toast('已发送到编辑器', 'ok'); });
+  };
+  ore.reportHeight();
+})();`;
+  const placement = args?.float ? 'float' : 'inline';
+  const w = widgets.createWidget({
+    conversationId: ctx?.conversationId,
+    title: `产物 · ${a.title || kindLabel}`,
+    mode: 'nonblocking',
+    template: 'custom',
+    html,
+    js,
+    data: { artifact: payload },
+    placement,
+  });
+  const pub = widgets.publicWidget(w);
+  if (placement === 'float') {
+    ctx?.send?.({ type: 'window', widget: pub });
+  } else {
+    ctx?.uiWidgets?.push(pub);
+    ctx?.send?.({ type: 'ui', widget: pub });
+  }
+  return `已展示产物卡片 ${a.id}（${kindLabel}「${a.title || ''}」）。用户可直接在卡片里放大查看、下载、复制源码或发送到编辑器。`;
 }
 
 export async function executeTool(name, args, ctx = {}) {
@@ -1139,15 +1333,29 @@ export async function executeTool(name, args, ctx = {}) {
       const blocked = readonlyWriteBlock('node_run');
       if (blocked) return blocked;
       if (!String(args?.code || '').trim()) return '代码不能为空';
+      const allowChildProcess = args?.allow_child_process === true;
+      if (allowChildProcess) {
+        if (typeof ctx?.requestShell !== 'function') {
+          return 'allow_child_process 需要用户在页面确认，但当前环境无法弹窗；请去掉该参数，或让用户在主对话中确认。';
+        }
+        const s = getSettings();
+        const approved = await ctx.requestShell(
+          '允许这段 Node.js 代码启动子进程（python / ffmpeg 等外部程序）？',
+          s.SHELL_PERMISSION || 'workspace',
+          { title: 'NODE · 子进程权限', kind: 'node_child_process' },
+        );
+        if (!approved) return '用户拒绝了子进程权限，未执行。';
+      }
       if (args?.background) {
         const job = jobs.startBackgroundNode({
           conversationId: ctx?.conversationId,
           code: args.code,
           timeoutMs: args?.timeout_ms,
+          allowChildProcess,
         });
         return `已在后台启动（job_id=${job.id}）。用 inspect_artifact({id:"${job.id}"}) 查看进度；用户也能在聊天框下方看到后台任务。`;
       }
-      return await workspace.runNode(args.code, { timeoutMs: args?.timeout_ms });
+      return await workspace.runNode(args.code, { timeoutMs: args?.timeout_ms, allowChildProcess });
     }
     if (name === 'fs_read') {
       return workspace.readFileText(args?.path || '.', { offset: args?.offset, limit: args?.limit });
@@ -1162,6 +1370,9 @@ export async function executeTool(name, args, ctx = {}) {
     }
     if (name === 'render_ui') {
       return await execRenderUi(args, ctx);
+    }
+    if (name === 'show_artifact') {
+      return await execShowArtifact(args, ctx);
     }
     if (name === 'list_ui') {
       return execListUi(ctx, args);
