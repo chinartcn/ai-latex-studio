@@ -22,6 +22,8 @@ Gitee 镜像（国内推荐）：
 bash -c "$(curl -fsSL https://gitee.com/gitrtcn/ai-latex-studio/raw/main/install.sh)"
 ```
 
+> Gitee 仓库由自动镜像同步，**可能不是实时同步**（通常有几分钟到更久的延迟）。如果镜像上的脚本/代码不是最新，或下载 404，请改用上面的 GitHub 直连；也可以稍后重试，或直接用 GitHub 方式安装。
+
 脚本会检查并自动安装 git / Node，克隆源码到 `~/ai-latex-studio`，随后直接运行 `./setup.sh`。克隆失败会自动尝试 Gitee 镜像与 GitHub 加速镜像。
 
 ### 手动安装
