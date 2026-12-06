@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  answerAsk, closeWidget, createConversation, deleteConversation, getConversation, getHealth, getJob, getLive,
-  getSettings, listAgents, listConversations, listJobs, listWindows, patchConversation, postUiCallback, putSettings,
+  answerAsk, closeWidget, createConversation, decideShell, deleteConversation, getConversation, getHealth, getJob, getLive,
+  getSettings, listAgents, listConversations, listJobs, listWindows, listPublicExtensions, patchConversation, postUiCallback, putSettings,
   resumeChat, saveFloat, stopChat, streamChat, uploadFile,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
@@ -125,6 +125,7 @@ function mergeFloat(prev, widget, closed = false) {
 
 import { OreButton, OreDivider, OreSpinner, OreSwitch, OreTag } from './components/Ore.jsx';
 import { SettingsDrawer, SkillModal } from './components/SettingsDrawer.jsx';
+import { ExtensionsModal, ExtensionSlot } from './components/ExtensionsModal.jsx';
 import { LatexEditor } from './components/LatexEditor.jsx';
 import { MemoryModal } from './components/MemoryModal.jsx';
 
@@ -313,6 +314,7 @@ export default function App() {
   const [showSkill, setShowSkill] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
+  const [showExtensions, setShowExtensions] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [jobs, setJobs] = useState([]);
   const [jobsOpen, setJobsOpen] = useState(false);
@@ -321,6 +323,8 @@ export default function App() {
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [agentDetailId, setAgentDetailId] = useState(null);
   const [floatWins, setFloatWins] = useState([]);
+  const [shellAsk, setShellAsk] = useState(null);
+  const [extUi, setExtUi] = useState([]);
   const liveInfoRef = useRef({});
   const floatIdsRef = useRef([]);
   const uiCallbackRef = useRef(null);
@@ -422,6 +426,14 @@ export default function App() {
     return list;
   }, []);
 
+  // 已启用扩展注入的 UI 槽位；AI 创建扩展后几秒内自动出现
+  const loadExtUi = useCallback(async () => {
+    try {
+      const list = await listPublicExtensions();
+      setExtUi((Array.isArray(list) ? list : []).flatMap((e) => e.ui || []));
+    } catch { /* 扩展不影响主流程 */ }
+  }, []);
+
   /* 刷新后重新接上正在生成的流：先渲染 resume 快照，再消费后续事件 */
   const attachStream = useCallback(async (id) => {
     if (!id || currentIdRef.current !== id) return;
@@ -508,6 +520,8 @@ export default function App() {
           setFloatWins((prev) => mergeFloat(prev, ev.widget, Boolean(ev.closed)));
         } else if (ev.type === 'ask') {
           updateLast(() => ({ ...ev.message, streaming: false }));
+        } else if (ev.type === 'shell_ask') {
+          setShellAsk({ id: ev.id, command: ev.command });
         } else if (ev.type === 'ask_answer') {
           setMessages((prev) => prev.map((m) => (
             m.id === ev.id && ev.message ? { ...m, ...ev.message } : m
@@ -600,7 +614,7 @@ export default function App() {
     if (booted.current) return; // 防止 StrictMode 开发模式下重复建会话
     booted.current = true;
     (async () => {
-      await Promise.all([loadHealth(), getSettings().then(setSettings).catch(() => {})]);
+      await Promise.all([loadHealth(), getSettings().then(setSettings).catch(() => {}), loadExtUi()]);
       let list = await loadConversations();
       if (!list.length) {
         await createConversation();
@@ -619,6 +633,12 @@ export default function App() {
     endRef.current?.scrollIntoView({ behavior: streaming ? 'auto' : 'smooth', block: 'end' });
   }, [messages, streaming]);
 
+  // 轮询已启用扩展的 UI 槽位，便于 AI 创建扩展后界面自动出现
+  useEffect(() => {
+    const timer = setInterval(() => { void loadExtUi(); }, 5000);
+    return () => clearInterval(timer);
+  }, [loadExtUi]);
+
   // 轮询当前会话的后台任务，聊天框下方显示数量与详情
   useEffect(() => {
     let alive = true;
@@ -627,7 +647,7 @@ export default function App() {
       if (!currentId) { setJobs([]); return; }
       try {
         const list = await listJobs(currentId);
-        if (alive) setJobs(list);
+        if (alive) setJobs(Array.isArray(list) ? list : []);
       } catch { /* 忽略轮询错误 */ }
       if (alive) timer = setTimeout(tick, 2500);
     };
@@ -650,13 +670,12 @@ export default function App() {
     let timer;
     const tick = async () => {
       if (!currentId) { setAgentsList([]); setFloatWins([]); return; }
-      try {
-        const [agentItems, windowItems] = await Promise.all([listAgents(currentId), listWindows(currentId)]);
-        if (alive) {
-          setAgentsList(Array.isArray(agentItems) ? agentItems : []);
-          setFloatWins(Array.isArray(windowItems) ? windowItems : []);
-        }
-      } catch { /* 忽略轮询错误 */ }
+      // 两个接口相互独立：其中一个失败不应拖累另一个，否则底部栏会整体不显示
+      const [agentRes, windowRes] = await Promise.allSettled([listAgents(currentId), listWindows(currentId)]);
+      if (alive) {
+        if (agentRes.status === 'fulfilled' && Array.isArray(agentRes.value)) setAgentsList(agentRes.value);
+        if (windowRes.status === 'fulfilled' && Array.isArray(windowRes.value)) setFloatWins(windowRes.value);
+      }
       if (alive) timer = setTimeout(tick, 2500);
     };
     tick();
@@ -940,6 +959,8 @@ export default function App() {
           setFloatWins((prev) => mergeFloat(prev, ev.widget, Boolean(ev.closed)));
         } else if (ev.type === 'ask') {
           patchLastAssistant(setMessages, () => ({ ...ev.message, streaming: false }));
+        } else if (ev.type === 'shell_ask') {
+          setShellAsk({ id: ev.id, command: ev.command });
         } else if (ev.type === 'ask_answer') {
           setMessages((prev) => prev.map((m) => (
             m.id === ev.id && ev.message ? { ...m, ...ev.message } : m
@@ -1057,6 +1078,27 @@ export default function App() {
     } catch (e) { toast(e.message); }
   };
 
+  // 聊天栏下方的 Shell 开关：关闭时 AI 不可调用 shell 工具
+  const onShellToggle = async (v) => {
+    try {
+      const next = await putSettings({ SHELL_ENABLED: v });
+      setSettings(next);
+    } catch (e) { toast(e.message); }
+  };
+
+  const onShellDecision = useCallback(async (approved) => {
+    const ask = shellAsk;
+    setShellAsk(null);
+    if (!ask?.id) return;
+    try {
+      await decideShell(ask.id, approved);
+    } catch (e) {
+      toast(e.message || '提交失败');
+    }
+  }, [shellAsk, toast]);
+
+  const shellPermLabel = { readonly: '仅读取', workspace: '工作区', full: '完全控制' }[settings.shellPermission] || '仅读取';
+
   const texBadge = health?.tex?.ready
     ? { text: `✓ TeX ${health.tex.tex}`, variant: 'informative' }
     : { text: '⚠ TeX 未安装', variant: 'warning' };
@@ -1074,6 +1116,7 @@ export default function App() {
           </div>
         </div>
         <div className="topbar-actions">
+          <ExtensionSlot slot="topbar.actions" items={extUi} />
           <OreTag variant={texBadge.variant} outlined className="tex-badge">
             <span title={texTitle}>{texBadge.text}</span>
           </OreTag>
@@ -1108,10 +1151,14 @@ export default function App() {
             <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowSkill(true); }} title="查看 AI 写作规范">
               skill.md
             </OreButton>
+            <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowExtensions(true); }} title="管理扩展与钩子">
+              🧩 扩展
+            </OreButton>
             <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowSettings(true); }}>
               ⚙ 设置
             </OreButton>
           </div>
+          <ExtensionSlot slot="sidebar.tools" items={extUi} />
           <OreDivider />
           <div className="sidebar-foot">
             <div>React + Showdown + oreui-web</div>
@@ -1187,6 +1234,10 @@ export default function App() {
                 <OreSwitch checked={Boolean(settings.stream)} onChange={onStreamToggle} disabled={streaming} />
                 <span>流式输出</span>
               </div>
+              <div className="switch-wrap" title="开启后 AI 可在权限范围内调用 shell 工具">
+                <OreSwitch checked={Boolean(settings.shellEnabled)} onChange={onShellToggle} disabled={streaming} />
+                <span>Shell · {shellPermLabel}</span>
+              </div>
               <span className="composer-tip">公式与图形在回复结束后自动排版</span>
               {streaming ? (
                 <OreButton color="secondary" onClick={stopStream}>■ 停止生成</OreButton>
@@ -1197,6 +1248,8 @@ export default function App() {
               )}
             </div>
           </div>
+
+          <ExtensionSlot slot="chat.belowComposer" items={extUi} />
 
           {jobs.length > 0 && (
             <div className="jobs-bar">
@@ -1266,6 +1319,21 @@ export default function App() {
 
       <SettingsDrawer open={showSettings} onClose={() => setShowSettings(false)}
                       onSaved={(s) => { setSettings(s); loadHealth(); }} toast={toast} />
+      <ExtensionsModal open={showExtensions} onClose={() => setShowExtensions(false)}
+                       toast={toast} onChanged={loadExtUi} />
+      {shellAsk && (
+        <div className="shell-ask-mask">
+          <div className="shell-ask">
+            <div className="panel-kicker">SHELL · 完全控制模式</div>
+            <h3>AI 请求执行命令</h3>
+            <pre className="shell-ask-cmd">{shellAsk.command}</pre>
+            <div className="shell-ask-actions">
+              <OreButton color="secondary" onClick={() => onShellDecision(false)}>拒绝</OreButton>
+              <OreButton variant="hero" onClick={() => onShellDecision(true)}>允许执行</OreButton>
+            </div>
+          </div>
+        </div>
+      )}
       <SkillModal open={showSkill} onClose={() => setShowSkill(false)} toast={toast} />
       <LatexEditor open={showEditor} onClose={() => setShowEditor(false)} toast={toast} />
       <MemoryModal open={showMemory} onClose={() => setShowMemory(false)} toast={toast} />

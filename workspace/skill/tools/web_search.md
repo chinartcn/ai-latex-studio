@@ -44,13 +44,21 @@
 
 ## 服务与配置
 
-- 默认使用两个免费托管服务，按顺序尝试：`searchfree` → `uapis`，任一失败自动切换。
-- 可用环境变量调整：
-  - `SEARCH_PROVIDERS=searchfree,uapis`：provider 顺序；
+- 内置来源：`searchfree`、`uapis`（免 Key）、`bocha`（博查，需 API Key）、`duckduckgo`（DuckDuckGo API 实例）。默认 `searchfree → uapis`，任一失败自动切换。
+- 在「设置」面板中可：
+  - 勾选启用的内置来源；
+  - 选择 `order`（按顺序优先）或 `random`（每次随机打乱来源顺序）；
+  - 填写 Bocha API Key、DuckDuckGo 实例地址；
+  - 添加多个自定义来源（Bocha / DuckDuckGo，可各自的地址与 Key）。
+- 配置写入 `data/settings.json`，也可用环境变量：
+  - `SEARCH_SOURCES=searchfree,uapis`：启用的内置来源；
+  - `SEARCH_MODE=order|random`：选择模式；
+  - `BOCHA_API_KEY=...`：博查 Key；
+  - `DUCKDUCKGO_API_URL=...`：DuckDuckGo 实例地址；
   - `SEARCH_TIMEOUT_MS=20000`：单次超时；
   - `UAPIS_KEY=...`：uapis 以后要求鉴权时使用。
-- 想接自己的搜索服务：在 `src/search.js` 里用 `registerProvider('myapi', fn)` 注册，并把名称加进 `SEARCH_PROVIDERS`。
-- 相同查询 5 分钟内命中内存缓存。
+- 想接自己的搜索服务：在 `src/search.js` 里用 `registerProvider('myapi', fn)` 注册，并把名称加进 `SEARCH_SOURCES`。
+- 相同查询 5 分钟内命中内存缓存（切换来源配置后自动失效）。
 
 ## 提示
 

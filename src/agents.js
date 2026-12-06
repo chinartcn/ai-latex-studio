@@ -143,7 +143,8 @@ function buildSystemPrompt(agent) {
 }
 
 function buildAgentTools(allTools) {
-  const blocked = new Set(['spawn_agent', 'ask_user', 'render_ui', 'list_ui']);
+  // 子 agent 不弹窗、不阻塞，因此不提供 shell；需要执行命令时交给主 agent
+  const blocked = new Set(['spawn_agent', 'ask_user', 'render_ui', 'list_ui', 'shell', 'ext_write', 'ext_manage']);
   return (Array.isArray(allTools) ? allTools : []).filter((t) => !blocked.has(t?.function?.name));
 }
 

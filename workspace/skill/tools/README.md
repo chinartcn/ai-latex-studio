@@ -1,6 +1,6 @@
 # 工具导览
 
-本项目内置 25 个工具，按用途分为五类。每个工具都有独立文档，写明用途、参数、返回与示例。
+本项目内置 29 个工具，按用途分为六类。每个工具都有独立文档，写明用途、参数、返回与示例。
 
 ## 数学与排版
 
@@ -34,6 +34,15 @@
 | `fs_write` | 写入 workspace/ 内的文本文件 | [fs_write.md](fs_write.md) |
 | `fs_list` | 列出 workspace/ 目录 | [fs_list.md](fs_list.md) |
 | `node_run` | 运行 Node.js 代码（可后台） | [node_run.md](node_run.md) |
+| `shell` | 在权限范围内执行 shell 命令（需聊天栏下方开启） | [shell.md](shell.md) |
+
+## 扩展系统
+
+| 工具 | 一句话说明 | 文档 |
+| --- | --- | --- |
+| `ext_list` | 列出已安装扩展、钩子与 UI 槽位 | [ext_list.md](ext_list.md) |
+| `ext_write` | 创建或更新扩展（manifest + 文件） | [ext_write.md](ext_write.md) |
+| `ext_manage` | 启停 / 删除 / 导出 / 安装扩展 | [ext_manage.md](ext_manage.md) |
 
 ## 联网
 

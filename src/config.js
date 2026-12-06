@@ -16,6 +16,7 @@ export const PATHS = {
   uploads: path.join(ROOT, 'data', 'uploads'),
   memories: path.join(ROOT, 'data', 'memories.json'),
   widgets: path.join(ROOT, 'data', 'widgets'),
+  extensions: path.join(ROOT, 'data', 'extensions'),
   jobs: path.join(ROOT, 'data', 'jobs'),
   workspace: path.join(ROOT, 'workspace'),
   cache: path.join(ROOT, 'cache'),
@@ -63,6 +64,13 @@ const DEFAULTS = {
   MAX_TOOL_ROUNDS: '60',
   SUBAGENT_MAX_ROUNDS: '40',
   INPUT_COLLAPSE_LINES: '6',
+  SHELL_ENABLED: 'false',
+  SHELL_PERMISSION: 'readonly',
+  SEARCH_SOURCES: 'searchfree,uapis',
+  SEARCH_MODE: 'order',
+  BOCHA_API_KEY: '',
+  DUCKDUCKGO_API_URL: 'https://duckduckgo-api.vercel.app',
+  SEARCH_CUSTOM_SOURCES: '[]',
 };
 
 export function env(key, fallback) {
@@ -84,6 +92,8 @@ let overrides = loadOverrides();
 const SETTING_KEYS = [
   'OPENAI_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENAI_TEMPERATURE',
   'INJECT_SKILL', 'EXTRA_SYSTEM_PROMPT', 'STREAM', 'INPUT_COLLAPSE_LINES',
+  'SHELL_ENABLED', 'SHELL_PERMISSION',
+  'SEARCH_SOURCES', 'SEARCH_MODE', 'BOCHA_API_KEY', 'DUCKDUCKGO_API_URL', 'SEARCH_CUSTOM_SOURCES',
 ];
 
 export function getSettings() {
@@ -103,12 +113,27 @@ export function getSettings() {
   s.MAX_TOOL_ROUNDS = Math.max(1, Math.min(200, Number(env('MAX_TOOL_ROUNDS')) || 60));
   s.SUBAGENT_MAX_ROUNDS = Math.max(1, Math.min(200, Number(env('SUBAGENT_MAX_ROUNDS')) || 40));
   s.INPUT_COLLAPSE_LINES = Math.max(0, Math.min(50, Number(env('INPUT_COLLAPSE_LINES')) || 0));
+  s.SHELL_ENABLED = String(s.SHELL_ENABLED ?? 'false') === 'true';
+  s.SHELL_PERMISSION = ['readonly', 'workspace', 'full'].includes(String(s.SHELL_PERMISSION))
+    ? String(s.SHELL_PERMISSION) : 'readonly';
   s.OPENAI_TEMPERATURE = Number(s.OPENAI_TEMPERATURE);
   return s;
 }
 
+/** 解析自定义搜索来源（损坏时返回空数组） */
+export function parseCustomSources(raw) {
+  try {
+    const arr = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
 export function publicSettings() {
   const s = getSettings();
+  const sources = String(s.SEARCH_SOURCES ?? '')
+    .split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
   return {
     baseURL: s.OPENAI_BASE_URL,
     model: s.OPENAI_MODEL,
@@ -119,12 +144,51 @@ export function publicSettings() {
     hasApiKey: Boolean(s.OPENAI_API_KEY && s.OPENAI_API_KEY !== 'sk-your-key-here'),
     renderThrottleMs: s.RENDER_THROTTLE_MS,
     collapseLines: s.INPUT_COLLAPSE_LINES,
+    shellEnabled: Boolean(s.SHELL_ENABLED),
+    shellPermission: s.SHELL_PERMISSION,
+    searchSources: sources,
+    searchMode: s.SEARCH_MODE === 'random' ? 'random' : 'order',
+    hasBochaKey: Boolean(s.BOCHA_API_KEY && s.BOCHA_API_KEY !== 'sk-your-key-here'),
+    duckduckgoApiUrl: s.DUCKDUCKGO_API_URL || DEFAULTS.DUCKDUCKGO_API_URL,
+    searchCustomSources: parseCustomSources(s.SEARCH_CUSTOM_SOURCES).map((src) => ({
+      id: String(src?.id || ''),
+      name: String(src?.name || ''),
+      type: String(src?.type || 'bocha'),
+      url: String(src?.url || ''),
+      enabled: src?.enabled !== false,
+      hasApiKey: Boolean(src?.apiKey),
+    })).filter((src) => src.id),
   };
 }
 
 export function updateSettings(patch) {
   for (const [k, v] of Object.entries(patch)) {
     if (!SETTING_KEYS.includes(k)) continue;
+    if (k === 'SEARCH_SOURCES' && v === '') {
+      // 显式清空 = 不使用任何内置来源（仍可使用自定义来源）
+      overrides[k] = '';
+      continue;
+    }
+    if (k === 'SEARCH_CUSTOM_SOURCES' && v !== undefined && v !== null && v !== '') {
+      // 前端不会回传已保存的 apiKey：按 id 合并，空值沿用旧 Key
+      const incoming = parseCustomSources(v);
+      const existing = parseCustomSources(
+        Object.prototype.hasOwnProperty.call(overrides, k) ? overrides[k] : env(k),
+      );
+      const prevById = new Map(existing.map((src) => [String(src?.id || ''), src]));
+      overrides[k] = JSON.stringify(incoming.map((src) => {
+        const prev = prevById.get(String(src?.id || '')) || {};
+        return {
+          id: String(src?.id || ''),
+          name: String(src?.name || ''),
+          type: String(src?.type || 'bocha'),
+          url: String(src?.url || ''),
+          enabled: src?.enabled !== false,
+          apiKey: src?.apiKey ? String(src.apiKey) : String(prev?.apiKey || ''),
+        };
+      }).filter((src) => src.id));
+      continue;
+    }
     if (v === undefined || v === null || v === '') {
       delete overrides[k];
     } else {

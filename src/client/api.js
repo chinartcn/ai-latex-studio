@@ -42,7 +42,17 @@ export const postUiCallback = (widgetId, action, payload) =>
   api('/api/ui/callback', { method: 'POST', body: JSON.stringify({ widgetId, action, payload }) });
 export const answerAsk = (askId, answer) =>
   api(`/api/ask/${encodeURIComponent(askId)}/answer`, { method: 'POST', body: JSON.stringify({ answer }) });
+export const decideShell = (shellId, approved) =>
+  api(`/api/shell/${encodeURIComponent(shellId)}/decision`, { method: 'POST', body: JSON.stringify({ approved }) });
 export const getWidget = (id) => api(`/api/widgets/${id}`);
+export const listExtensions = () => api('/api/extensions');
+export const listPublicExtensions = () => api('/api/extensions/public');
+export const putExtension = (id, enabled) =>
+  api(`/api/extensions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ enabled }) });
+export const deleteExtension = (id) =>
+  api(`/api/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const installExtension = (data) =>
+  api('/api/extensions/install', { method: 'POST', body: JSON.stringify({ data }) });
 export const listJobs = (conversationId) =>
   api(`/api/jobs?conversationId=${encodeURIComponent(conversationId || '')}`);
 export const getJob = (id) => api(`/api/jobs/${encodeURIComponent(id)}`);

@@ -8,6 +8,8 @@ data/memories.json
 data/conversations/
 data/uploads/
 data/widgets/
+data/extensions/
+data/jobs/
 workspace/*
 !workspace/skill/
 !workspace/skill/**

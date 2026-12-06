@@ -277,6 +277,10 @@ $$
 | `fs_list` | 列出 `workspace/` 目录 | `path?`；`recursive?` | 文件列表 |
 | `web_search` | 联网搜索最新信息 | `query`；`max_results?`；`site?`；`filetype?`；`time_range?`；`topic?`；`include_answer?` | 标题/链接/时间/摘要 |
 | `web_fetch` | 抓取公网网页并提取正文 | `url`；`max_chars?` | 标题 + 正文纯文本 |
+| `shell` | 在权限范围内执行 shell 命令（需用户在聊天栏下方开启） | `command`；`timeout_ms?`；`cwd?` | stdout/stderr 与退出码 |
+| `ext_list` | 列出已安装扩展及其钩子/UI | 无 | 扩展列表 |
+| `ext_write` | 创建或更新扩展（manifest + 文件） | `id`；`name?` `description?` `version?` `enabled?` `manifest?` `files?` | 扩展状态 |
+| `ext_manage` | 启停/删除/导出/安装扩展 | `action`；`id?`；`zip_path?` | 操作结果 |
 | `math_eval` | 用 mathjs 做普通数值计算 | `expression`；`variables?` | 数值结果 |
 | `math_symbolic` | 用 nerdamer 做符号运算并渲染 | `operation`；`expression`；`variable?` `order?` `lower?` `upper?` `at?` `substitutions?` `render?` | 结果 + LaTeX 图（`math_id`）；`render:false` 只返回文本 |
 | `math` | 执行 .math 脚本（Math DSL） | `code?`；`file?`；`render?` | 逐条结果；`render:true` 时渲染最后一个符号结果 |
@@ -404,7 +408,18 @@ function render({ ore, data, widget }) {
   - `ask_`：返回原问题和回答
 - 长任务优先用 `background: true`，否则会占用工具轮次直至超时。
 
-### 8.7 预置资料 `workspace/skill/`
+### 8.7 Shell 与扩展系统
+
+- `shell({ command, timeout_ms?, cwd? })`：必须先由用户在**聊天栏下方打开 Shell 开关**，否则直接返回未开启提示。权限模式在设置里选择：
+  - 仅读取：只允许白名单读命令（ls/cat/grep/git status 等），不允许写文件或改变系统；
+  - 工作区内修改：命令在 `workspace/` 内执行，允许常规构建/写入，但拒绝绝对路径、`..`、sudo；
+  - 完全控制：不限制命令，但**每条命令都会在页面弹窗请求用户确认**，用户拒绝则不执行。
+  失败时按返回原因调整，不要反复尝试同一条被拒绝的命令。
+- 扩展系统：`data/extensions/<id>/` 下有 `manifest.json` 与入口 ESM 模块。`ext_write` 可直接创建/更新扩展文件；`ext_manage` 启停、删除、导出 zip 到 `workspace/extensions/`，或从 workspace 内的 zip 安装。
+- 扩展入口导出 `activate(ctx)`，可用 `ctx.hooks.on(name, fn)` 订阅观察性钩子（`chat:start`、`chat:done`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`chat:error`、`conversation:create`），用 `ctx.hooks.emit(name, payload)` 触发自定义钩子，用 `ctx.store` 持久化少量数据。
+- 扩展 UI：`manifest.ui` 声明 `{slot, title, page, height}`，`slot` 可选 `topbar.actions` / `sidebar.tools` / `chat.belowComposer`，`page` 指向扩展内 HTML，页面以 iframe 沙箱运行。用户也可在侧栏「🧩 扩展」中管理。
+
+### 8.8 预置资料 `workspace/skill/`
 
 `workspace/skill/` 下预置了更详细的参考资料，**按需查阅，不要整篇加载**：
 
@@ -414,7 +429,7 @@ function render({ ore, data, widget }) {
 
 用法：`fs_list({ path: "skill", recursive: true })` 查看文件，`fs_read({ path: "skill/tools/render_ui.md" })` 读取具体内容。不确定参数或遇到复杂 LaTeX 时先查对应文档，不要凭记忆臆造字段。
 
-### 8.8 子 agent
+### 8.9 子 agent
 
 需要并行调研、长时间计算或独立子任务时，用 `spawn_agent({ task, name?, max_rounds? })` 创建子 agent。它**立即返回**，不阻塞本轮。
 
@@ -424,7 +439,7 @@ function render({ ore, data, widget }) {
 - 子 agent 完成后会把结果发回 `main`，主 agent 在后续工具轮次或下一次对话中收到。
 - 同时最多 8 个子 agent；不要为简单任务创建子 agent。
 
-### 8.9 页面悬浮窗与状态恢复
+### 8.10 页面悬浮窗与状态恢复
 
 - `render_ui({ ..., placement: "float" })` 会创建页面级悬浮窗：可拖动、跨消息常驻，刷新页面后由服务端自动恢复。可用 `float: {x,y,w,h}` 指定初始位置。
 - `close_ui({ widget_id })` 关闭悬浮窗或内联组件；`list_ui()` 可查看本会话所有组件及其放置方式。

@@ -5,22 +5,70 @@ import { OreButton, OreDivider, OreSwitch } from './Ore.jsx';
 const EMPTY = {
   baseURL: '', model: '', temperature: 0.3, extraSystemPrompt: '',
   injectSkill: true, stream: true, hasApiKey: false, collapseLines: 6,
+  shellEnabled: false, shellPermission: 'readonly',
+  searchSources: ['searchfree', 'uapis'], searchMode: 'order', hasBochaKey: false,
+  duckduckgoApiUrl: '', searchCustomSources: [],
 };
+
+const BUILTIN_SOURCES = [
+  { id: 'searchfree', label: 'searchfree（免 Key）' },
+  { id: 'uapis', label: 'uapis（免 Key）' },
+  { id: 'bocha', label: '博查 Bocha（需 Key）' },
+  { id: 'duckduckgo', label: 'DuckDuckGo API（自建/公共）' },
+];
 
 export function SettingsDrawer({ open, onClose, onSaved, toast }) {
   const [form, setForm] = useState(EMPTY);
   const [apiKey, setApiKey] = useState('');
+  const [bochaApiKey, setBochaApiKey] = useState('');
   const [health, setHealth] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    getSettings().then(setForm).catch((e) => toast(e.message));
+    getSettings().then((s) => setForm({
+      ...EMPTY,
+      ...s,
+      searchSources: Array.isArray(s.searchSources) ? s.searchSources : EMPTY.searchSources,
+      searchCustomSources: Array.isArray(s.searchCustomSources) ? s.searchCustomSources : [],
+    })).catch((e) => toast(e.message));
     setApiKey('');
+    setBochaApiKey('');
     setHealth('');
   }, [open]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const toggleSource = (id) => setForm((f) => {
+    const list = Array.isArray(f.searchSources) ? f.searchSources : [];
+    return {
+      ...f,
+      searchSources: list.includes(id) ? list.filter((x) => x !== id) : [...list, id],
+    };
+  });
+
+  const updateCustom = (idx, patch) => setForm((f) => ({
+    ...f,
+    searchCustomSources: (f.searchCustomSources || []).map((s, i) => (i === idx ? { ...s, ...patch } : s)),
+  }));
+
+  const addCustom = () => setForm((f) => ({
+    ...f,
+    searchCustomSources: [...(f.searchCustomSources || []), {
+      id: `src-${Date.now().toString(36)}`,
+      name: '',
+      type: 'bocha',
+      url: '',
+      enabled: true,
+      hasApiKey: false,
+      _newKey: '',
+    }],
+  }));
+
+  const removeCustom = (idx) => setForm((f) => ({
+    ...f,
+    searchCustomSources: (f.searchCustomSources || []).filter((_, i) => i !== idx),
+  }));
 
   const save = async () => {
     setBusy(true);
@@ -33,11 +81,25 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
         INJECT_SKILL: form.injectSkill,
         STREAM: form.stream,
         INPUT_COLLAPSE_LINES: form.collapseLines,
+        SHELL_PERMISSION: form.shellPermission,
+        SEARCH_SOURCES: (form.searchSources || []).join(','),
+        SEARCH_MODE: form.searchMode === 'random' ? 'random' : 'order',
+        DUCKDUCKGO_API_URL: String(form.duckduckgoApiUrl || '').trim(),
+        SEARCH_CUSTOM_SOURCES: JSON.stringify((form.searchCustomSources || []).map((s) => ({
+          id: s.id,
+          name: s.name,
+          type: s.type || 'bocha',
+          url: s.url || '',
+          enabled: s.enabled !== false,
+          apiKey: s._newKey || '',
+        }))),
       };
       if (apiKey.trim()) patch.OPENAI_API_KEY = apiKey.trim();
+      if (bochaApiKey.trim()) patch.BOCHA_API_KEY = bochaApiKey.trim();
       const next = await putSettings(patch);
       setForm(next);
       setApiKey('');
+      setBochaApiKey('');
       onSaved?.(next);
       toast('设置已保存，立即生效');
       onClose();
@@ -119,6 +181,93 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
           <div className="switch-row">
             <OreSwitch checked={Boolean(form.stream)} onChange={(v) => setForm((f) => ({ ...f, stream: v }))} />
             <span>流式输出（SSE）</span>
+          </div>
+
+          <OreDivider />
+          <label className="field">
+            <span>Shell 权限</span>
+            <select value={form.shellPermission || 'readonly'}
+                    onChange={(e) => setForm((f) => ({ ...f, shellPermission: e.target.value }))}>
+              <option value="readonly">仅读取（只读工作区，不允许更改）</option>
+              <option value="workspace">工作区内修改（允许在工作区执行 shell）</option>
+              <option value="full">完全控制（无限制，执行前弹窗确认）</option>
+            </select>
+            <small>需在聊天栏下方打开 Shell 开关后 AI 才能调用；完全控制模式每条命令都会请求确认。</small>
+          </label>
+
+          <OreDivider />
+          <div className="panel-kicker">SEARCH · 搜索来源</div>
+          <label className="field">
+            <span>选择模式</span>
+            <select value={form.searchMode || 'order'}
+                    onChange={(e) => setForm((f) => ({ ...f, searchMode: e.target.value }))}>
+              <option value="order">按顺序优先（失败自动切换下一个）</option>
+              <option value="random">随机选择（每次打乱来源顺序）</option>
+            </select>
+          </label>
+
+          <div className="search-sources">
+            {BUILTIN_SOURCES.map((src) => (
+              <div className="switch-row" key={src.id}>
+                <OreSwitch checked={(form.searchSources || []).includes(src.id)}
+                           onChange={() => toggleSource(src.id)} />
+                <span>{src.label}</span>
+              </div>
+            ))}
+          </div>
+
+          {(form.searchSources || []).includes('bocha') && (
+            <label className="field">
+              <span>Bocha API Key</span>
+              <input type="password" value={bochaApiKey} onChange={(e) => setBochaApiKey(e.target.value)}
+                     placeholder="留空表示不修改" autoComplete="off" />
+              <small className={form.hasBochaKey ? 'key-ok' : ''}>
+                {form.hasBochaKey ? '已配置（留空保持现有 Key）' : '尚未配置，博查来源会失败并回退到其它来源'}
+              </small>
+            </label>
+          )}
+
+          {(form.searchSources || []).includes('duckduckgo') && (
+            <label className="field">
+              <span>DuckDuckGo API 地址</span>
+              <input value={form.duckduckgoApiUrl || ''} onChange={set('duckduckgoApiUrl')}
+                     placeholder="https://duckduckgo-api.vercel.app" />
+              <small>可填公共实例或自建地址（<code>/search?q=...&amp;max_results=...</code>），留空使用默认。</small>
+            </label>
+          )}
+
+          <div className="custom-sources">
+            <div className="custom-sources-head">
+              <span>自定义来源</span>
+              <OreButton color="secondary" onClick={addCustom}>＋ 添加</OreButton>
+            </div>
+            {(form.searchCustomSources || []).length === 0 && (
+              <div className="custom-empty">可添加多个来源，例如多个 Bocha Key 或多个 DuckDuckGo 实例。</div>
+            )}
+            {(form.searchCustomSources || []).map((src, idx) => (
+              <div className="custom-source" key={src.id}>
+                <div className="custom-source-row">
+                  <input value={src.name || ''} placeholder="名称（可选）"
+                         onChange={(e) => updateCustom(idx, { name: e.target.value })} />
+                  <select value={src.type || 'bocha'}
+                          onChange={(e) => updateCustom(idx, { type: e.target.value })}>
+                    <option value="bocha">Bocha</option>
+                    <option value="duckduckgo">DuckDuckGo</option>
+                  </select>
+                  <OreSwitch checked={src.enabled !== false}
+                             onChange={(v) => updateCustom(idx, { enabled: v })} />
+                  <button className="custom-remove" onClick={() => removeCustom(idx)} title="移除来源">✕</button>
+                </div>
+                <input value={src.url || ''} placeholder={
+                  src.type === 'duckduckgo'
+                    ? '实例地址，如 https://ddg.example.com'
+                    : '接口地址，留空用 https://api.bocha.cn/v1/web-search'
+                } onChange={(e) => updateCustom(idx, { url: e.target.value })} />
+                <input type="password" value={src._newKey || ''}
+                       placeholder={src.hasApiKey ? '已配置，留空保持' : 'API Key（DuckDuckGo 可留空）'}
+                       onChange={(e) => updateCustom(idx, { _newKey: e.target.value })} autoComplete="off" />
+              </div>
+            ))}
           </div>
 
           <div className="drawer-actions">

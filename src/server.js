@@ -11,6 +11,7 @@ import * as widgets from './widgets.js';
 import { renderMessage, renderLatex, detectToolchain, parseBlocks } from './render.js';
 import * as jobs from './jobs.js';
 import * as agents from './agents.js';
+import * as extensions from './extensions.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -21,6 +22,7 @@ fs.mkdirSync(PATHS.uploads, { recursive: true });
 workspace.ensureWorkspace();
 widgets.ensureWidgetsDir();
 jobs.markInterruptedJobs();
+await extensions.initExtensions();
 
 /** 从助手消息里提取 ```svg 块，分配稳定的 svg_id，便于之后按 id 查看/复用 */
 function svgMeta(content) {
@@ -53,6 +55,24 @@ function waitForUi(widgetId, { timeoutMs = 600000, signal } = {}) {
 
 /* 正在等待用户回答的 ask_user：askId -> { resolve } */
 const pendingAsks = new Map();
+
+/* 完全控制模式下等待用户确认的 shell：shellId -> { resolve } */
+const pendingShells = new Map();
+
+function waitForShell(shellId, { timeoutMs = 120000, signal } = {}) {
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', onAbort);
+      pendingShells.delete(shellId);
+      resolve(value);
+    };
+    const onAbort = () => finish({ approved: false });
+    const timer = setTimeout(() => finish({ approved: false, timeout: true }), timeoutMs);
+    pendingShells.set(shellId, { resolve: finish });
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+  });
+}
 
 /* 正在生成的对话：conversationId -> state
    生成与 HTTP 连接解耦，刷新页面后可通过 /api/conversations/:id/stream 重新接上。 */
@@ -293,11 +313,86 @@ app.post('/api/ask/:id/answer', (req, res) => {
   res.json({ ok: true });
 });
 
+/* 完全控制模式：页面弹窗确认后放行 shell */
+app.post('/api/shell/:id/decision', (req, res) => {
+  const shellId = String(req.params.id || '');
+  const pending = pendingShells.get(shellId);
+  if (!pending) return res.status(410).json({ error: '该确认已结束' });
+  const approved = req.body?.approved === true;
+  pending.resolve({ approved });
+  res.json({ ok: true, approved });
+});
+
+/* ----------------------------- 扩展系统 ----------------------------- */
+app.get('/api/extensions', (req, res) => res.json(extensions.listExtensions()));
+
+app.get('/api/extensions/public', (req, res) => {
+  res.json(extensions.listExtensions({ enabledOnly: true }));
+});
+
+app.post('/api/extensions', asyncRoute(async (req, res) => {
+  const { id, manifest, files, enabled } = req.body || {};
+  const r = await extensions.createExtension({ id, manifest, files, enabled: enabled === true });
+  if (r.error) return res.status(400).json({ error: r.error });
+  res.status(201).json(r);
+}));
+
+app.post('/api/extensions/install', asyncRoute(async (req, res) => {
+  const data = String(req.body?.data || '');
+  if (!data) return res.status(400).json({ error: '缺少 zip 数据' });
+  try {
+    res.json(await extensions.installExtensionZip(Buffer.from(data, 'base64')));
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+}));
+
+app.patch('/api/extensions/:id', asyncRoute(async (req, res) => {
+  const r = await extensions.setExtensionEnabled(req.params.id, req.body?.enabled === true);
+  if (r.error) return res.status(400).json({ error: r.error });
+  res.json(r);
+}));
+
+app.delete('/api/extensions/:id', asyncRoute(async (req, res) => {
+  const r = await extensions.deleteExtension(req.params.id);
+  if (r.error) return res.status(400).json({ error: r.error });
+  res.json(r);
+}));
+
+app.get('/api/extensions/:id/export', asyncRoute(async (req, res) => {
+  try {
+    const buf = await extensions.exportExtensionZip(req.params.id);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${req.params.id}.zip"`);
+    res.send(buf);
+  } catch (e) {
+    res.status(404).json({ error: e.message });
+  }
+}));
+
+/* 扩展页面静态资源：仅启用中的扩展可访问 */
+const EXT_MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif', '.woff': 'font/woff', '.woff2': 'font/woff2',
+};
+app.get('/extensions/:id/files/*', (req, res) => {
+  const ext = extensions.getExtension(req.params.id);
+  if (!ext?.enabled) return res.status(404).send('扩展未启用');
+  const file = extensions.resolveExtFile(req.params.id, req.params[0] || '');
+  if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return res.status(404).send('文件不存在');
+  res.setHeader('Content-Type', EXT_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream');
+  res.sendFile(file);
+});
+
 /* ----------------------------- 会话 ----------------------------- */
 app.get('/api/conversations', (req, res) => res.json(store.listConversations()));
 
 app.post('/api/conversations', (req, res) => {
   const c = store.createConversation(req.body?.title);
+  void extensions.emitHook('conversation:create', { conversationId: c.id, conversation: c });
   res.status(201).json(c);
 });
 
@@ -463,6 +558,8 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   let reasoning = '';
   const send = (obj) => chatBroadcast(state, obj);
   send({ type: 'start', user: userMsg });
+  void extensions.emitHook('chat:start', { conversationId: c.id, content: userMsg.content, message: userMsg });
+  void extensions.emitHook('message:user', { conversationId: c.id, message: userMsg });
 
   // 长时间等待工具（尤其是阻塞式 UI）时保持连接，避免代理按空闲超时断开
   const heartbeat = setInterval(() => chatHeartbeat(state), 15000);
@@ -475,13 +572,21 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
     uiWidgets,
     mathItems,
     waitForUi: (widgetId, opts) => waitForUi(widgetId, { ...opts, signal: abort.signal }),
+    requestShell: async (command) => {
+      const id = `shell_${store.uid()}`;
+      send({ type: 'shell_ask', id, command });
+      const r = await waitForShell(id, { signal: abort.signal });
+      return r.approved === true;
+    },
   };
   const uiMeta = () => (uiWidgets.length ? { ui: uiWidgets } : {});
   const mathMeta = () => (mathItems.length ? { math: mathItems } : {});
   const toolMeta = () => (toolRuns.length ? { tools: toolRuns } : {});
 
   try {
-    const tools = s.ENABLE_TOOLS ? TOOL_DEFS : undefined;
+    const tools = s.ENABLE_TOOLS
+      ? TOOL_DEFS.filter((t) => t?.function?.name !== 'shell' || s.SHELL_ENABLED)
+      : undefined;
     let convo = messages;
     const maxRounds = s.MAX_TOOL_ROUNDS || 60;
     for (let round = 0; round < maxRounds; round += 1) {
@@ -587,6 +692,9 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
 
         let content;
         try {
+          void extensions.emitHook('tool:before', {
+            conversationId: c.id, name, args, id: call.id,
+          });
           content = await executeTool(name, args, toolCtx);
         } catch (e) {
           content = `工具 ${name} 执行失败：${e?.message || e}`;
@@ -594,6 +702,10 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         runRecord.status = /^工具 \S* 执行失败/.test(content) ? 'error' : 'done';
         runRecord.result = content;
         runRecord.ms = Date.now() - began;
+        void extensions.emitHook('tool:after', {
+          conversationId: c.id, name, args, result: content,
+          status: runRecord.status, ms: runRecord.ms, id: call.id,
+        });
         send({ type: 'tool_update', tool: runRecord });
         toolMessages.push({ role: 'tool', tool_call_id: call.id, content });
       }
@@ -613,6 +725,8 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       });
       state.saved = true;
       send({ type: 'done', message: assistant });
+      void extensions.emitHook('chat:done', { conversationId: c.id, message: assistant });
+      void extensions.emitHook('message:assistant', { conversationId: c.id, message: assistant });
     }
   } catch (e) {
     const hasPartial = full || reasoning || uiWidgets.length || mathItems.length || toolRuns.length;
@@ -627,7 +741,10 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       });
     }
     if (state.cancelled || abort.signal.aborted) send({ type: 'aborted' });
-    else send({ type: 'error', error: e?.message || String(e) });
+    else {
+      send({ type: 'error', error: e?.message || String(e) });
+      void extensions.emitHook('chat:error', { conversationId: c.id, error: e?.message || String(e) });
+    }
   } finally {
     clearInterval(heartbeat);
     if (activeChats.get(c.id) === state) activeChats.delete(c.id);

@@ -12,6 +12,9 @@ import { evaluateProgram, formatNumber } from './math.js';
 import { symbolicCompute } from './symbolic.js';
 import { runMathScript } from './mathdsl.js';
 import { webSearch, webFetch } from './search.js';
+import { runShell } from './shell.js';
+import * as extensions from './extensions.js';
+import { PATHS, getSettings } from './config.js';
 
 export const TOOL_DEFS = [
   {
@@ -440,6 +443,86 @@ export const TOOL_DEFS = [
           max_chars: { type: 'number', description: '正文最大字符数，500-20000，默认 6000' },
         },
         required: ['url'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'shell',
+      description: '在 workspace/ 下执行 shell 命令。需要用户在聊天框下方开启 Shell 开关；权限模式决定可执行范围：' +
+        '只读（仅白名单读命令）、工作区内修改（命令在 workspace 运行）、完全控制（任意命令，每次需用户弹窗确认）。' +
+        '不要在只读模式尝试写入；失败时按返回提示调整，不要反复尝试同一命令。',
+      parameters: {
+        type: 'object',
+        properties: {
+          command: { type: 'string', description: '要执行的命令，例如 ls -la 或 git status' },
+          timeout_ms: { type: 'number', description: '超时毫秒数，默认 30000，最大 120000' },
+          cwd: { type: 'string', description: '可选：workspace/ 内的相对工作目录' },
+        },
+        required: ['command'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'ext_list',
+      description: '列出已安装的扩展（插件）及其启用状态、钩子和 UI 注入位置。编写或管理扩展前先调用。',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'ext_write',
+      description: '创建或更新一个扩展：写入 manifest.json 和入口/页面文件。入口是 ESM 模块，需导出 activate(ctx)；' +
+        'ctx.hooks.on(name, fn) 订阅观察性钩子，ctx.hooks.emit(name, payload) 触发自定义钩子，ctx.store 持久化少量数据。' +
+        'manifest.ui 可声明注入槽位（topbar.actions / sidebar.tools / chat.belowComposer），page 指向扩展内 HTML 文件，' +
+        '扩展页面以 iframe 沙箱运行。创建后如 enabled=true 会立即加载。',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: '扩展 id，仅字母数字点下划线短横线，例如 word-count' },
+          name: { type: 'string', description: '显示名称' },
+          description: { type: 'string', description: '扩展用途说明' },
+          version: { type: 'string', description: '版本号，默认 1.0.0' },
+          enabled: { type: 'boolean', description: '写入后是否立即启用，默认 false' },
+          manifest: {
+            type: 'object',
+            description: '可选的完整 manifest 片段（ui 数组等），会与上面的字段合并；ui 项格式 {slot, title, page, height}',
+          },
+          files: {
+            type: 'array',
+            description: '扩展文件列表，path 为扩展目录内相对路径（如 index.js、ui/panel.html）',
+            items: {
+              type: 'object',
+              properties: {
+                path: { type: 'string' },
+                content: { type: 'string' },
+              },
+              required: ['path', 'content'],
+            },
+          },
+        },
+        required: ['id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'ext_manage',
+      description: '管理扩展：enable/disable 启停，delete 删除，export 导出 zip 到 workspace/extensions/，' +
+        'install 从 workspace 内的 zip 安装（zip 需含 manifest.json）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['enable', 'disable', 'delete', 'export', 'install'] },
+          id: { type: 'string', description: '扩展 id（install 时可省略，以 zip 内 manifest 为准）' },
+          zip_path: { type: 'string', description: 'install 时必填：workspace 内 zip 相对路径' },
+        },
+        required: ['action'],
       },
     },
   },
@@ -1081,6 +1164,93 @@ export async function executeTool(name, args, ctx = {}) {
     }
     if (name === 'web_fetch') {
       return await webFetch(args || {});
+    }
+    if (name === 'shell') {
+      const s = getSettings();
+      if (!s.SHELL_ENABLED) {
+        return 'Shell 未开启：请在聊天框下方打开 Shell 开关，并在设置中选择权限模式后再试。';
+      }
+      const mode = s.SHELL_PERMISSION;
+      if (mode === 'full') {
+        if (typeof ctx?.requestShell !== 'function') {
+          return '完全控制模式需要用户在页面确认，但当前环境无法弹窗；请切换到其他权限模式。';
+        }
+        const approved = await ctx.requestShell(String(args?.command || ''), mode);
+        if (!approved) return '用户拒绝了该命令，未执行。';
+      }
+      return await runShell(args?.command, {
+        mode,
+        timeoutMs: args?.timeout_ms,
+        cwd: args?.cwd,
+      });
+    }
+    if (name === 'ext_list') {
+      const list = extensions.listExtensions();
+      if (!list.length) return '当前没有安装扩展。';
+      return list.map((e) => {
+        const ui = e.ui.length ? ` UI:${e.ui.map((u) => `${u.slot}${u.page ? `(${u.page})` : ''}`).join(',')}` : '';
+        const stateText = e.enabled ? (e.loaded ? '已启用' : '已启用但未加载') : '未启用';
+        return `- ${e.id} v${e.version}「${e.name}」${stateText}${e.error ? ` 错误:${e.error}` : ''}${ui}`
+          + (e.description ? ` — ${e.description}` : '');
+      }).join('\n');
+    }
+    if (name === 'ext_write') {
+      const id = String(args?.id || '').trim();
+      if (!id) return '缺少 id';
+      let manifest = args?.manifest;
+      if (typeof manifest === 'string') {
+        try { manifest = JSON.parse(manifest); } catch { return 'manifest 不是合法 JSON'; }
+      }
+      manifest = { ...(manifest && typeof manifest === 'object' ? manifest : {}) };
+      if (args?.name) manifest.name = args.name;
+      if (args?.description) manifest.description = args.description;
+      if (args?.version) manifest.version = args.version;
+      const files = Array.isArray(args?.files) ? args.files : [];
+      if (!files.length && !args?.manifest) return '至少提供一个文件（例如 index.js）';
+      const res = await extensions.createExtension({ id, manifest, files, enabled: Boolean(args?.enabled) });
+      if (res.error) return `创建扩展失败：${res.error}`;
+      const e = res.extension;
+      const stateText = e.enabled ? (e.loaded ? '已启用并加载' : `已启用但加载失败：${e.error}`) : '未启用';
+      return `扩展 ${e.id} v${e.version}「${e.name}」已保存，当前${stateText}。\n文件：${files.map((f) => f.path).join(', ') || '(仅 manifest)'}`;
+    }
+    if (name === 'ext_manage') {
+      const action = String(args?.action || '');
+      if (action === 'install') {
+        const rel = String(args?.zip_path || '').trim();
+        if (!rel) return 'install 需要 zip_path';
+        let file;
+        try { file = workspace.safePath(rel); } catch (e) { return e.message; }
+        if (!fs.existsSync(file)) return `文件不存在：${rel}`;
+        try {
+          const res = await extensions.installExtensionZip(fs.readFileSync(file));
+          return `已安装扩展 ${res.id}「${res.extension?.name || ''}」并启用。`;
+        } catch (e) {
+          return `安装失败：${e.message}`;
+        }
+      }
+      const id = String(args?.id || '').trim();
+      if (!id) return '缺少 id';
+      if (action === 'enable' || action === 'disable') {
+        const res = await extensions.setExtensionEnabled(id, action === 'enable');
+        if (res.error) return res.error;
+        return `扩展 ${id} 已${action === 'enable' ? '启用' : '停用'}。`;
+      }
+      if (action === 'delete') {
+        const res = await extensions.deleteExtension(id);
+        return res.error || `扩展 ${id} 已删除。`;
+      }
+      if (action === 'export') {
+        try {
+          const buf = await extensions.exportExtensionZip(id);
+          const dir = path.join(PATHS.workspace, 'extensions');
+          fs.mkdirSync(dir, { recursive: true });
+          fs.writeFileSync(path.join(dir, `${id}.zip`), buf);
+          return `已导出到 workspace/extensions/${id}.zip`;
+        } catch (e) {
+          return `导出失败：${e.message}`;
+        }
+      }
+      return `未知 action：${action}`;
     }
     return `未知工具：${name}`;
   } catch (e) {

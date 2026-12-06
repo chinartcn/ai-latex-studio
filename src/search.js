@@ -1,17 +1,18 @@
 /**
  * 联网搜索与网页抓取。
  *
- * 默认使用两个免 Key 的托管搜索服务，按 SEARCH_PROVIDERS 的顺序依次尝试：
- *   searchfree (https://searchfree.site)  →  uapis (https://uapis.cn)
+ * 内置来源：searchfree、uapis（免 Key）、bocha（需 Key）、duckduckgo（API 实例）。
+ * 可通过 SEARCH_SOURCES 选择启用哪些内置来源，SEARCH_MODE=random 随机排序，
+ * SEARCH_CUSTOM_SOURCES 追加多个自定义来源。
  *
  * 想接入别的搜索服务时，在本文件末尾调用 registerProvider('myapi', async (params, { signal }) => ({
  *   results: [{ title, url, snippet, content, publishedAt }],
  *   answer: '可选摘要',
- * }))，然后设置 SEARCH_PROVIDERS=myapi,searchfree 即可，无需改工具层。
+ * }))，然后在 SEARCH_SOURCES 中加入 myapi，无需改工具层。
  */
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { env } from './config.js';
+import { env, getSettings, parseCustomSources } from './config.js';
 
 const SEARCH_TIMEOUT_MS = Math.max(3000, Math.min(60000, Number(env('SEARCH_TIMEOUT_MS')) || 20000));
 const FETCH_TIMEOUT_MS = Math.max(3000, Math.min(60000, Number(env('FETCH_TIMEOUT_MS')) || 25000));
@@ -35,8 +36,9 @@ export function listProviders() {
 }
 
 function providerOrder() {
-  const raw = env('SEARCH_PROVIDERS', 'searchfree,uapis');
-  return raw.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+  const s = getSettings();
+  // SEARCH_SOURCES 为空表示显式不使用内置来源（仍可使用自定义来源）
+  return String(s.SEARCH_SOURCES ?? '').split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
 }
 
 const trim = (s, n = MAX_SNIPPET) => {
@@ -114,8 +116,105 @@ async function uapisProvider(params, { signal }) {
   };
 }
 
+/* 博查 Web Search：https://docs.bocha.cn/api/web-search */
+async function bochaProvider(params, { signal, apiKey, endpoint } = {}) {
+  const s = getSettings();
+  const key = apiKey || s.BOCHA_API_KEY || env('BOCHA_API_KEY');
+  if (!key) throw new Error('未配置 BOCHA_API_KEY');
+  const url = endpoint || 'https://api.bocha.cn/v1/web-search';
+  const freshness = { day: 'oneDay', week: 'oneWeek', month: 'oneMonth', year: 'oneYear' }[params.timeRange] || 'noLimit';
+  const body = {
+    query: params.query,
+    count: params.maxResults,
+    freshness,
+    summary: true,
+  };
+  if (params.site) body.include = params.site;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const value = data?.data?.webPages?.value || data?.webPages?.value || [];
+  return {
+    results: normalizeResults(value.map((v) => ({
+      title: v?.name,
+      url: v?.url,
+      snippet: v?.summary || v?.snippet,
+      publishedAt: v?.datePublished,
+    })), 'bocha').slice(0, params.maxResults),
+    answer: '',
+  };
+}
+
+/* DuckDuckGo API（自建 / 公共实例）：https://github.com/binjie09/duckduckgo-api */
+async function duckduckgoProvider(params, { signal, endpoint } = {}) {
+  const s = getSettings();
+  const base = String(endpoint || s.DUCKDUCKGO_API_URL || 'https://duckduckgo-api.vercel.app')
+    .replace(/\/+$/, '');
+  const qs = new URLSearchParams({
+    q: params.query,
+    max_results: String(params.maxResults),
+  });
+  if (params.site) qs.set('site', params.site);
+  const res = await fetch(`${base}/search?${qs.toString()}`, {
+    signal,
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const list = Array.isArray(data) ? data : (data?.results || []);
+  return {
+    results: normalizeResults(list.map((r) => ({
+      title: r?.title,
+      url: r?.href || r?.url,
+      snippet: r?.body || r?.snippet,
+    })), 'duckduckgo').slice(0, params.maxResults),
+    answer: '',
+  };
+}
+
 registerProvider('searchfree', searchfreeProvider);
 registerProvider('uapis', uapisProvider);
+registerProvider('bocha', bochaProvider);
+registerProvider('duckduckgo', duckduckgoProvider);
+
+/** 把一条自定义来源配置转换成 provider 实现 */
+function customImpl(src) {
+  const type = String(src?.type || 'bocha');
+  if (type === 'bocha') {
+    return (params, opts) => bochaProvider(params, { ...opts, apiKey: src.apiKey, endpoint: src.url });
+  }
+  if (type === 'duckduckgo') {
+    return (params, opts) => duckduckgoProvider(params, { ...opts, endpoint: src.url });
+  }
+  return null;
+}
+
+/** 按设置解析出本次要尝试的 provider 列表；random 模式打乱顺序 */
+export function resolveSearchProviders() {
+  const s = getSettings();
+  const list = [];
+  for (const name of providerOrder()) {
+    const impl = providers.get(name);
+    if (impl) list.push({ name, impl });
+  }
+  for (const src of parseCustomSources(s.SEARCH_CUSTOM_SOURCES)) {
+    if (!src || src.enabled === false || !src.id) continue;
+    const impl = customImpl(src);
+    if (impl) list.push({ name: `custom:${src.name || src.id}`, impl });
+  }
+  if (s.SEARCH_MODE === 'random') {
+    for (let i = list.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+  }
+  return list;
+}
 
 /* -------------------------------- 搜索入口 -------------------------------- */
 
@@ -134,17 +233,19 @@ export async function webSearch(args = {}) {
     includeAnswer: Boolean(args.include_answer ?? args.includeAnswer),
   };
 
-  const key = JSON.stringify(params);
+  const s = getSettings();
+  const sourceSig = JSON.stringify([s.SEARCH_SOURCES, s.SEARCH_MODE, s.SEARCH_CUSTOM_SOURCES]);
+  const key = JSON.stringify({ ...params, src: sourceSig });
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.text;
 
-  const order = providerOrder().filter((name) => providers.has(name));
-  if (!order.length) throw new Error(`没有可用的搜索 provider（已注册：${listProviders().join(', ') || '无'}）`);
+  const order = resolveSearchProviders();
+  if (!order.length) throw new Error(`没有可用的搜索来源（已注册：${listProviders().join(', ') || '无'}）`);
 
   const errors = [];
-  for (const name of order) {
+  for (const { name, impl } of order) {
     try {
-      const out = await providers.get(name)(params, { signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS) });
+      const out = await impl(params, { signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS) });
       const results = out?.results || [];
       if (!results.length) {
         errors.push(`${name}: 无结果`);
@@ -159,7 +260,7 @@ export async function webSearch(args = {}) {
       errors.push(`${name}: ${msg}`);
     }
   }
-  throw new Error(`所有搜索服务均失败：${errors.join('；')}`);
+  throw new Error(`所有搜索来源均失败：${errors.join('；')}`);
 }
 
 function formatSearch({ query, results, answer, includeAnswer, provider }) {
