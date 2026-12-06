@@ -9,10 +9,20 @@ const exec = promisify(execFile);
 const UPDATE_FILE = path.join(PATHS.root, 'update.json');
 const UI_FILE_RE = /^(src\/client\/|index\.html$|vite\.config\.js$|src\/tailwind\.js$|src\/widget-runtime\.js$|src\/widgets\.js$)/;
 
-let state = { phase: 'idle', message: '', error: '', startedAt: 0, finishedAt: 0 };
+let state = { phase: 'idle', message: '', error: '', startedAt: 0, finishedAt: 0, logs: [] };
 let running = false;
+const MAX_LOGS = 800;
 
-export function getUpdateState() { return { ...state }; }
+export function getUpdateState() { return { ...state, logs: [...(state.logs || [])] }; }
+
+function pushLog(text) {
+  const chunk = String(text == null ? '' : text).replace(/\r/g, '');
+  for (const line of chunk.split('\n')) {
+    if (!line.trim()) continue;
+    state.logs.push(`${new Date().toLocaleTimeString('zh-CN', { hour12: false })} ${line}`);
+  }
+  if (state.logs.length > MAX_LOGS) state.logs.splice(0, state.logs.length - MAX_LOGS);
+}
 
 function git(args, opts = {}) {
   return exec('git', args, {
@@ -93,38 +103,77 @@ function restartSoon() {
   setTimeout(() => process.exit(0), 400);
 }
 
+function runBuild() {
+  return new Promise((resolve, reject) => {
+    pushLog('$ npm run build');
+    const child = spawn('npm', ['run', 'build'], { cwd: PATHS.root, env: process.env });
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err); else resolve();
+    };
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+      finish(new Error('构建超时（600 秒）'));
+    }, 600000);
+    child.stdout.on('data', (buf) => pushLog(buf.toString()));
+    child.stderr.on('data', (buf) => pushLog(buf.toString()));
+    child.on('error', (e) => finish(e));
+    child.on('close', (code) => {
+      if (code === 0) {
+        pushLog('构建完成');
+        finish();
+      } else {
+        finish(new Error(`构建失败（退出码 ${code}）`));
+      }
+    });
+  });
+}
+
 export function startUpdate() {
   if (running) return { ok: false, error: '正在更新中' };
   running = true;
-  setState({ phase: 'pulling', message: '正在拉取最新代码…', error: '', startedAt: Date.now(), finishedAt: 0 });
+  setState({ phase: 'pulling', message: '正在拉取最新代码…', error: '', startedAt: Date.now(), finishedAt: 0, uiChanged: false, logs: [] });
+  pushLog('开始更新');
   (async () => {
     try {
       const before = (await git(['rev-parse', 'HEAD'])).stdout.trim();
-      await git(['pull', '--ff-only'], { timeout: 180000 });
+      pushLog(`当前提交 ${before.slice(0, 10)}`);
+      pushLog('$ git pull --ff-only');
+      const pull = await git(['pull', '--ff-only'], { timeout: 180000 });
+      if (pull.stdout) pushLog(pull.stdout);
+      if (pull.stderr) pushLog(pull.stderr);
       const after = (await git(['rev-parse', 'HEAD'])).stdout.trim();
       if (before === after) {
         running = false;
         setState({ phase: 'done', message: '已是最新版本', finishedAt: Date.now() });
+        pushLog('已是最新版本，无需更新');
         return;
       }
+      pushLog(`更新到提交 ${after.slice(0, 10)}`);
       const files = (await git(['diff', '--name-only', `${before}..${after}`])).stdout
         .trim().split('\n').filter(Boolean);
+      pushLog(`变更文件 ${files.length} 个`);
+      files.slice(0, 80).forEach((f) => pushLog(`  ${f}`));
+      if (files.length > 80) pushLog(`  …另有 ${files.length - 80} 个文件`);
       const meta = readUpdateMeta();
       const needBuild = uiChanged(meta, files);
       if (needBuild) {
         setState({ phase: 'building', message: '检测到界面改动，正在构建前端…', uiChanged: true });
-        await exec('npm', ['run', 'build'], {
-          cwd: PATHS.root,
-          timeout: 600000,
-          maxBuffer: 32 * 1024 * 1024,
-          env: process.env,
-        });
+        pushLog('检测到界面改动，开始构建前端');
+        await runBuild();
+      } else {
+        pushLog('未检测到界面改动，跳过构建');
       }
       setState({ phase: 'restarting', message: needBuild ? '构建完成，正在重启服务…' : '正在重启服务…', uiChanged: needBuild });
+      pushLog('正在重启服务…');
       restartSoon();
     } catch (e) {
       running = false;
-      const msg = String(e?.stderr || e?.message || e).trim().slice(0, 2000);
+      const msg = String(e?.stderr || e?.message || e).trim().slice(0, 4000);
+      pushLog(`更新失败：${msg}`);
       setState({ phase: 'error', message: '更新失败', error: msg, finishedAt: Date.now() });
     }
   })();

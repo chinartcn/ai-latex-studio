@@ -1281,6 +1281,18 @@ body.kb-open .window-dock { display: none; }
   background: var(--ui-panel-2); border-radius: 8px; color: var(--ui-error);
   font-size: 11.5px; white-space: pre-wrap; word-break: break-word;
 }
+.update-log-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 14px 0 6px; font-size: 11px; color: var(--ui-muted); letter-spacing: .4px;
+}
+.update-log-count { font-size: 10.5px; }
+.update-logs {
+  margin: 0; max-height: 240px; overflow: auto; padding: 10px 12px;
+  background: var(--ui-code-bg); color: var(--ui-code-ink); border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+  line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+}
+.update-card { max-height: 88vh; overflow: auto; }
 
 /* 设置里的更新与关于 */
 .update-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

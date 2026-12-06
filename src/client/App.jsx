@@ -672,6 +672,12 @@ function JobInlineCard({ job, onOpen, onCancel }) {
 
 function UpdateOverlay({ job }) {
   const pct = Math.max(0, Math.min(100, Number(job.progress) || 0));
+  const logs = Array.isArray(job.logs) ? job.logs : [];
+  const logRef = useRef(null);
+  useEffect(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [logs.length]);
   return (
     <div className="update-overlay" role="alertdialog" aria-label="系统更新">
       <div className="update-card">
@@ -683,6 +689,13 @@ function UpdateOverlay({ job }) {
         {job.error
           ? <pre className="update-error">{job.error}</pre>
           : <div className="update-hint">更新期间服务会短暂重启，请勿关闭页面。</div>}
+        <div className="update-log-head">
+          <span>详细日志</span>
+          <span className="update-log-count">{logs.length} 行</span>
+        </div>
+        <pre className="update-logs" ref={logRef}>
+          {logs.length ? logs.join('\n') : '等待日志…'}
+        </pre>
       </div>
     </div>
   );
@@ -840,12 +853,12 @@ export default function App() {
 
   // 检查更新后：拉取、按需构建、重启服务，并轮询进度直到新进程就绪
   const startUpdate = useCallback(async () => {
-    setUpdateJob({ active: true, phase: 'pulling', message: '正在拉取最新代码…', progress: 15 });
+    setUpdateJob({ active: true, phase: 'pulling', message: '正在拉取最新代码…', progress: 15, logs: [] });
     try {
       const r = await applyUpdate();
       if (r && r.ok === false) throw new Error(r.error || '无法开始更新');
     } catch (e) {
-      setUpdateJob({ active: true, error: e.message || '更新失败', progress: 100 });
+      setUpdateJob((prev) => ({ ...(prev || {}), active: true, error: e.message || '更新失败', progress: 100 }));
       return;
     }
     const started = Date.now();
@@ -859,7 +872,7 @@ export default function App() {
         const st = await getUpdateStatus();
         if (st.phase === 'error') {
           clearInterval(poll);
-          setUpdateJob({ active: true, error: st.error || st.message || '更新失败', progress: 100 });
+          setUpdateJob((prev) => ({ ...(prev || {}), active: true, error: st.error || st.message || '更新失败', progress: 100, logs: Array.isArray(st.logs) ? st.logs : (prev?.logs || []) }));
           return;
         }
         const progress = st.phase === 'building' ? 60
@@ -869,6 +882,7 @@ export default function App() {
           ...(prev || {}), active: true, phase: st.phase,
           message: st.message || prev?.message || '正在更新…', progress,
           uiChanged: st.uiChanged,
+          logs: Array.isArray(st.logs) ? st.logs : (prev?.logs || []),
         }));
         if (st.phase === 'done') {
           clearInterval(poll);
