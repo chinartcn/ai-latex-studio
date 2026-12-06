@@ -180,6 +180,33 @@ if ! npm install --no-audit --no-fund; then
 fi
 ok "npm 依赖就绪"
 
+# ---------- 2.4 画布后端（@napi-rs/canvas / node-canvas）----------
+canvas_probe() {
+  node --input-type=module -e "import('./src/canvas.js').then(m=>m.canvasBackendInfo()).then(i=>{console.log(i.name);process.exit(0)}).catch(e=>{console.error(e.message);process.exit(1)})"
+}
+if CANVAS_BACKEND="$(canvas_probe 2>/dev/null)"; then
+  ok "画布后端：$CANVAS_BACKEND"
+else
+  warn "未找到可用的画布原生模块（@napi-rs/canvas / node-canvas）"
+  if [ "$IS_TERMUX" = 1 ] && has pkg; then
+    info "Termux：安装画布后备（@irithell-js/canvas-termux）…"
+    if npm install --no-save --no-package-lock --no-audit --no-fund @irithell-js/canvas-termux \
+      || npm install --no-save --no-package-lock --no-audit --no-fund canvas; then
+      if CANVAS_BACKEND="$(canvas_probe 2>/dev/null)"; then
+        ok "画布后端：$CANVAS_BACKEND"
+      else
+        warn "画布后备已安装但加载失败；画布工具暂不可用，其他功能不受影响"
+        echo "      可手动重试：pkg install build-essential python pkg-config libcairo pango libjpeg-turbo giflib xorgproto && npm i canvas"
+      fi
+    else
+      warn "画布后备安装失败；画布 / 位图工具暂不可用，其他功能不受影响"
+      echo "      可手动重试：pkg install build-essential python pkg-config libcairo pango libjpeg-turbo giflib xorgproto && npm i canvas"
+    fi
+  else
+    echo "      可手动安装 node-canvas：npm i canvas"
+  fi
+fi
+
 # node-tectonic 的引擎二进制在平台包 node-tectonic-<os>-<arch> 里，
 # 它是 optionalDependency，可能被 --omit=optional 或镜像缺失静默跳过。
 PREFIX_VAL="${PREFIX:-}"

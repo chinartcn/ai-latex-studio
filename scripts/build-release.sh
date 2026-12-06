@@ -127,6 +127,10 @@ node src/server.mjs
 - **不包含源代码 / .git / 前端构建工具**，只用于直接运行。
 - **不支持在线更新**：\`update.json\` 已写死 \`disabled: true\`，
   设置里的「检查更新」会提示；请定期下载新版本 zip。
+- **画布工具**：依赖 \`@napi-rs/canvas\`。若目标平台没有对应原生绑定
+  （例如 32 位 ARM / Termux），可改用 node-canvas：
+  \`npm i canvas\`，Termux 也可 \`npm i @irithell-js/canvas-termux\`；
+  未安装时服务仍可启动，仅画布 / 位图工具不可用。
 - 这是兜底安装方式。推荐使用可更新的安装脚本：
   \`\`\`bash
   bash -c "\$(curl -fsSL https://raw.githubusercontent.com/chinartcn/ai-latex-studio/main/install.sh)"

@@ -182,7 +182,10 @@ printf '%s\n' "$FILES" | head -n 40 | sed 's/^/       /'
 if [ "$COUNT" -gt 40 ]; then echo "       …另有 $((COUNT - 40)) 个文件"; fi
 
 if printf '%s\n' "$FILES" | grep -Eq '^(package\.json|package-lock\.json)$'; then
-  warn "依赖清单有变化，建议运行 npm install。"
+  info "依赖清单有变化，执行 npm install …"
+  if ! npm install --no-audit --no-fund; then
+    warn "npm install 失败，请检查网络 / npm 镜像后手动重试"
+  fi
 fi
 
 # 与 src/update.js 保持一致：优先 update.json 的 ui，缺省按变更文件推断

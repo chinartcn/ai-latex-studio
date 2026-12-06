@@ -63,6 +63,12 @@ async function getBackend() {
   throw backendFailure;
 }
 
+/** 当前可用的画布后端（供安装脚本 / 设置页探测） */
+export async function canvasBackendInfo() {
+  const b = await getBackend();
+  return { name: b.name, kind: b.kind };
+}
+
 const DIR = path.join(PATHS.data, 'canvases');
 const MAX_SIZE = 2048;
 const MIN_SIZE = 32;
