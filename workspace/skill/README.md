@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | [LaTeX/](LaTeX/README.md) | LaTeX 语法、数学公式、TikZ/PGFPlots、宏包与排错技巧 | 需要写复杂公式、绘图、表格或完整文档时 |
 | [tools/](tools/README.md) | 每个内置工具的详细说明（参数、返回、示例、注意事项） | 不确定某个工具怎么用、参数含义或返回格式时 |
+| [canvas-examples.md](canvas-examples.md) | 27 个画布绘制示例 + 14 个画板 JS 函数调用示例 | 需要画苹果、香蕉、几何体、图表、图标等画布内容时 |
 
 ## 使用方式
 
@@ -29,3 +30,4 @@
 - 把图形展示成产物卡片 → `tools/show_artifact.md`
 - 长任务放后台 → `tools/node_run.md`
 - 产物 id 怎么查、怎么复用 → `tools/list_artifacts.md`
+- 画苹果 / 水果 / 几何体 / 图表 / 图标 → `canvas-examples.md`
