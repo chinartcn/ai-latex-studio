@@ -47,6 +47,49 @@ npm run dev         # 终端 B：Vite :5173，/api 自动代理到 3000
 | 持久化 | 会话 JSON + SVG 编译缓存 `cache/`，同一段 LaTeX 只编译一次 |
 | 自定义导言 | 编辑 `tex/preamble.tex` 追加宏包、`\tikzset`、CJK 支持等，改动自动使缓存失效 |
 | 规范注入 | `skill.md` 自动作为 system prompt，模型无需额外提示就会用正确的包裹格式 |
+| 工具调用 | 模型可连续调用文件、数学、搜索、Shell、Widget、Agent 等工具；默认最多 120 轮，达到上限会询问用户是否继续 |
+| Workspace | `workspace/` 为可读写工作区；`fs_read/fs_write/fs_list`、`node_run`、`.math` 脚本都基于它 |
+| 交互界面 | `render_ui` 生成内联组件或悬浮窗；支持 Lit（`OreElement`）、ore 运行时 API、Tailwind 子集编译、JSZip |
+| 产物卡片 | `show_artifact` 展示单个产物，`show_artifacts` 汇总多个产物（支持 workspace 路径）；「查看文件」打开应用内文本 / Markdown / SVG / 图片查看面板 |
+| 子 Agent | `spawn_agent` 后台执行独立任务，`agent_send / agent_inbox / agent_list` 通信，子 agent 轮次上限默认 80 |
+| 扩展系统 | `extensions/` 可安装扩展页面与工具，通过事件钩子（`chat:start`、`tool:before` 等）介入流程 |
+| 检查更新 | 设置内可检查并一键更新：`git pull` → 按需构建 → 自动重启，界面实时显示拉取 / 构建 / 重启的详细日志 |
+
+---
+
+## 工具、Widget 与 Agent
+
+服务端把模型可用的能力封装为一组工具（定义见 `src/tools.js`，说明见 `workspace/skill/tools/*.md`）：
+
+| 类别 | 典型工具 |
+| --- | --- |
+| 对话与提问 | `ask_user`（阻塞式提问，回答后继续本轮） |
+| 文件与工作区 | `fs_read` `fs_write` `fs_list`、`node_run`（后台任务 `job_`） |
+| 数学 | `math_eval` `math_symbolic` `math`（.math DSL）、`latex_render` `math_plot` |
+| 搜索 | `web_search` `web_fetch` |
+| 图形与产物 | `render_ui`、`show_artifact`、`show_artifacts`、`save_svg`、`list_artifacts` / `inspect_artifact` / `reuse_artifact` |
+| 子 Agent | `spawn_agent`、`agent_send`、`agent_inbox`、`agent_list` |
+| 系统 | `shell`（默认关闭）、扩展相关工具 |
+
+### Widget 运行时（`ore.*`）
+
+`render_ui`、`show_artifact`、悬浮窗与扩展页面里的界面运行在沙箱 iframe 中，通过全局 `ore` 调用宿主能力，例如：
+
+```js
+ore.mount(ore.card({ title: '示例', body: '<div id="t">--</div>' }));
+ore.state({ n: 0 }).bind('#t', (v) => `n=${v.n}`);
+await ore.readFile('notes/todo.md');          // 读取 workspace 文本（也支持 json/blob/arraybuffer/base64/dataurl）
+await ore.readJSON('data/config.json');
+await ore.windows.open({ title: '面板', html: '<div>hi</div>' });
+ore.pageAction('openFile', { path: 'notes/report.md' }); // 打开文件查看面板
+```
+
+完整 API 见 `workspace/skill/tools/ore-api.md`，Lit 组件写法见 `workspace/skill/tools/lit.md`（务必继承 `ore.lit.OreElement`，否则 Shadow DOM 会让 Tailwind 失效）。
+
+### 悬浮窗
+
+- 支持拖拽移动、右下角缩放、最小化到 dock、关闭与重新打开。
+- 尺寸与位置持久化到 localStorage / 服务端；打开与窗口缩放时会自动限制在屏幕内，保证关闭按钮不被裁掉。
 
 ---
 
@@ -59,33 +102,52 @@ ai-latex-studio/
 ├── index.html               # Vite 入口
 ├── .env.example             # 配置模板（setup.sh 自动生成 .env）
 ├── skill.md                 # ★ AI 写作与渲染契约（同时作为 system prompt）
-├── setup.sh                 # ★ 一键配置
-├── start.sh                 # 启动（缺 dist 时自动 build）
+├── update.json              # 更新元信息（版本 / 是否需要构建 UI）
+├── setup.sh / start.sh      # 一键配置 / 启动
 ├── README.md
 ├── src/
 │   ├── client/              # React 前端
 │   │   ├── main.jsx         # 注册 oreui-web、KaTeX CSS、主题初始化
-│   │   ├── App.jsx          # 会话 / 流式对话 / 主题 / 面板编排
+│   │   ├── App.jsx          # 会话 / 流式对话 / 面板 / 悬浮窗 / 更新编排
 │   │   ├── api.js           # REST + SSE 客户端
 │   │   ├── markdown.js      # Showdown + KaTeX + HTML 消毒
 │   │   ├── styles.css       # Ore UI 双主题皮肤
 │   │   └── components/
-│   │       ├── Ore.jsx             # oreui-web Web Components 的 React 封装
-│   │       ├── Message.jsx         # 块渲染、公式、图卡（复制/重编译/下载 SVG）
-│   │       └── SettingsDrawer.jsx  # 设置抽屉 + skill.md 查看器
+│   │       ├── Ore.jsx              # oreui-web Web Components 的 React 封装
+│   │       ├── Message.jsx          # 块渲染、公式、图卡、工具调用卡片
+│   │       ├── ArtifactsPanel.jsx   # 产物面板（预览 / 下载 / 查看文件）
+│   │       ├── FileViewer.jsx       # 应用内文件查看面板（Markdown / SVG / 图片 / 文本）
+│   │       ├── CommandPalette.jsx   # 命令面板
+│   │       ├── LatexEditor.jsx      # LaTeX 编辑器（可分屏预览）
+│   │       ├── MemoryModal.jsx      # 记忆管理
+│   │       ├── ExtensionsModal.jsx  # 扩展管理
+│   │       └── SettingsDrawer.jsx   # 设置 / skill 查看 / 检查更新 / 关于
 │   ├── config.js            # .env + data/settings.json 配置层
 │   ├── store.js             # JSON 文件持久化（原子写）
 │   ├── ai.js                # OpenAI 格式调用 + SSE 流式解析
 │   ├── render.js            # 块解析 / TeX 编译 / SVG 缓存 / 安全限制
+│   ├── tools.js             # 工具定义与执行（文件 / 数学 / Widget / Agent 等）
+│   ├── agents.js            # 子 agent 调度与通信
+│   ├── jobs.js              # 后台任务（node_run）
+│   ├── workspace.js         # workspace/ 安全路径与读写
+│   ├── widgets.js           # Widget 文档构建 / 持久化 / 悬浮窗
+│   ├── widget-runtime.js    # 注入 widget 的 ore.* 运行时
+│   ├── math.js / symbolic.js / mathdsl.js  # 数值 / 符号 / .math DSL
+│   ├── search.js            # web_search / web_fetch
+│   ├── shell.js             # shell 工具与权限确认
+│   ├── extensions.js        # 扩展加载、钩子与工具注入
+│   ├── memory.js            # 长期记忆
+│   ├── history.js           # 工具调用历史自动压缩
+│   ├── tailwind.js          # Tailwind 子集编译（/api/tailwind）
+│   ├── update.js            # 检查更新：pull / build / 重启 + 日志
 │   └── server.js            # Express 路由 + 静态 dist + SPA fallback
+├── workspace/               # 可读写工作区：skill/tools 文档、ui 组件、用户文件
 ├── dist/                    # npm run build 产物（.gitignore 忽略）
-├── tex/
-│   ├── neuralnetwork.sty    # 官方宏包（GPL-2.0）
-│   ├── preamble.tex         # 自定义导言扩展点
-│   ├── UPSTREAM-README.txt
-│   └── LICENSE-NEURALNETWORK.txt
+├── tex/                     # neuralnetwork.sty、preamble.tex 与第三方许可
+├── scripts/                 # 构建辅助脚本（如 build-lit）
+├── vendor/                  # 前端 vendor 资源与 Tectonic bundle 缓存
 ├── data/                    # 运行时生成：db.json、settings.json
-└── cache/                   # 运行时生成：SVG 编译缓存；cache/tex/ 为 Tectonic 宏包缓存
+└── cache/                   # 运行时生成：SVG 编译缓存；cache/tex/ 为宏包缓存
 ```
 
 ---
@@ -128,6 +190,14 @@ ai-latex-studio/
 | `TEX_TIMEOUT_MS` | `120000` | 单次编译超时（内置 Tectonic 冷启动较慢） |
 | `TEX_MAX_SOURCE` | `20000` | 单段源码字符上限 |
 | `INJECT_SKILL` | `true` | 是否注入 skill.md |
+| `ENABLE_TOOLS` | `true` | 是否启用工具调用 |
+| `MAX_TOOL_ROUNDS` | `120` | 单轮对话最多工具轮次（达到上限会询问用户是否继续） |
+| `SUBAGENT_MAX_ROUNDS` | `80` | 子 agent 默认工具轮次上限 |
+| `TOOL_HISTORY_COMPACT` | `true` | 每 15 轮压缩较早的工具调用明细（保留最近 10 轮） |
+| `INPUT_COLLAPSE_LINES` | `6` | 长输入折叠行数 |
+| `SHELL_ENABLED` | `false` | 是否启用 shell 工具 |
+| `SHELL_PERMISSION` | `readonly` | shell 权限：`readonly` / `workspace` / `full` |
+| `SEARCH_SOURCES` | `searchfree,uapis` | web_search 搜索源顺序 |
 
 网页「设置」面板的修改写入 `data/settings.json`，**优先级高于 `.env`**，改完立即生效，无需重启。API Key 不会回显到前端。流式开关同样持久化。
 
@@ -216,15 +286,43 @@ AI 回复
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/health` | 服务状态、前端构建情况、TeX 工具链、skill 加载情况；`?refresh=1` 重新探测 |
+| GET | `/api/about` | 版本、作者与仓库链接 |
 | GET / PUT | `/api/settings` | 读取 / 更新运行时配置 |
 | GET | `/api/skill` | 返回 skill.md 原文 |
 | GET / POST | `/api/conversations` | 会话列表 / 新建 |
 | GET / PATCH / DELETE | `/api/conversations/:id` | 单会话 / 重命名 / 删除 |
+| GET | `/api/conversations/:id/live` | 会话运行时快照（消息、任务、组件等） |
+| GET / POST | `/api/conversations/:id/stream` | 订阅 / 接入流式对话 |
+| POST | `/api/conversations/:id/stop` | 停止当前生成 |
 | POST | `/api/conversations/:id/clear` | 清空消息 |
 | POST | `/api/conversations/:id/regenerate` | 删除最后一条 AI 回复 |
+| POST | `/api/conversations/:id/compact` | 立即压缩工具调用历史 |
 | POST | `/api/conversations/:id/chat` | **对话**，`{content, stream}`；流式返回 SSE `start/delta/done/error` |
+| GET | `/api/conversations/:id/artifacts` | 会话产物列表（产物面板） |
+| GET | `/api/conversations/:id/agents` | 子 agent 状态 |
+| GET | `/api/conversations/:id/windows` | 悬浮窗列表（`?all=1` 含已关闭） |
+| GET | `/api/conversations/:id/trash` | 窗口回收站 |
 | POST | `/api/render` | 单段 LaTeX → `{kind:'svg', svg}` / `unavailable` / `error` |
 | POST | `/api/render-message` | 整条消息 → 渲染块数组 |
+| POST | `/api/upload` | 上传文件到 `data/uploads` |
+| GET | `/api/workspace/raw` | 读取 `workspace/` 文件（带 CORS，widget 可直接 fetch） |
+| GET | `/api/workspace/svg` | 读取 `workspace/` 下的 SVG |
+| GET / POST | `/api/memories` | 长期记忆列表 / 新增 |
+| DELETE | `/api/memories/:id` | 删除记忆 |
+| GET / POST | `/api/jobs` | 后台任务列表 / 创建 |
+| GET / POST | `/api/jobs/:id` · `/kill` | 任务详情 / 终止 |
+| GET / POST | `/api/widgets` | 组件详情 / 创建悬浮窗 |
+| POST | `/api/widgets/:id/open` · `/close` · `/float` · `/update` | 打开 / 关闭 / 保存几何 / 更新组件 |
+| POST | `/api/widgets/trash` · `/restore` · `/purge` | 窗口回收站操作 |
+| POST | `/api/ui/callback` | 交互组件回调 |
+| POST | `/api/ask/:id/answer` | 回答阻塞式提问 |
+| POST | `/api/shell/:id/decision` | 确认 / 拒绝 shell 命令 |
+| GET / POST / PATCH / DELETE | `/api/extensions(/:id)` | 扩展列表与增删改 |
+| POST | `/api/extensions/:id/event` | 触发扩展事件 |
+| GET | `/api/extensions/:id/store` | 读取扩展存储 |
+| POST | `/api/tailwind` | 编译 Widget 用到的 Tailwind 子集 |
+| GET | `/api/update/check` · `/status` | 检查更新 / 读取更新进度与日志 |
+| POST | `/api/update/apply` | 执行更新（pull → build → 重启） |
 
 ---
 
@@ -280,6 +378,12 @@ macOS Apple Silicon 用 `node-tectonic-darwin-arm64`，Windows x64 用 `node-tec
 
 **Q：换模型后输出格式乱了？**
 确认「设置」里「自动注入 skill.md」已开启；也可在「附加 System Prompt」补一句「所有图形必须放在语言标签为 LaTeX 的围栏代码块中」。
+
+**Q：检查更新卡住 / 失败？**
+更新面板会显示拉取、构建、重启的详细日志。常见原因：工作区有未提交改动导致 `git pull --ff-only` 失败，或依赖缺失导致 `npm run build` 失败；按日志处理后重试即可。
+
+**Q：工具调用到上限了怎么办？**
+默认 120 轮，达到上限会弹出「是否继续执行」；选择继续会再追加一轮配额。可通过 `MAX_TOOL_ROUNDS` 调整。子 agent 默认 80 轮，达到上限会在结果中提示主 agent 询问用户。
 
 ---
 
