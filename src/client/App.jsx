@@ -246,16 +246,32 @@ function AgentsBar({ agents, open, onToggle, detailId, onSelect, onClose }) {
 }
 
 /* 页面悬浮窗：可拖动，位置持久化，刷新后由服务端恢复 */
+/* 把悬浮窗几何限制在可视区域内：尺寸不超过屏幕，位置保证整窗可见（关闭按钮不会被裁掉） */
+function clampFloatGeometry(g = {}) {
+  const vw = Math.max(1, window.innerWidth || 1024);
+  const vh = Math.max(1, window.innerHeight || 768);
+  const minW = 240;
+  const minH = 160;
+  const w = Math.round(Math.min(Math.max(minW, Number(g.w) || 380), vw));
+  const h = Math.round(Math.min(Math.max(minH, Number(g.h) || 340), vh));
+  const x = Math.round(Math.max(0, Math.min(vw - w, Number(g.x) || 0)));
+  const y = Math.round(Math.max(0, Math.min(vh - h, Number(g.y) || 0)));
+  return { x, y, w, h };
+}
+
 function FloatWindow({ widget, theme, onClose, onMoved, onMinimize, minimized = false, geometry = null }) {
   const saved = (() => {
     try { return JSON.parse(localStorage.getItem(`ailatex-float:${widget.id}`) || 'null'); } catch { return null; }
   })();
   const start = widget.float || saved || {};
-  const [pos, setPos] = useState(() => ({
+  const startGeom = clampFloatGeometry({
     x: start.x ?? (80 + (String(widget.id).charCodeAt(0) % 6) * 36),
     y: start.y ?? 96,
-  }));
-  const [size, setSize] = useState(() => ({ w: start.w || 380, h: start.h || 340 }));
+    w: start.w || 380,
+    h: start.h || 340,
+  });
+  const [pos, setPos] = useState(() => ({ x: startGeom.x, y: startGeom.y }));
+  const [size, setSize] = useState(() => ({ w: startGeom.w, h: startGeom.h }));
   const posRef = useRef(pos);
   const sizeRef = useRef(size);
   const dragRef = useRef(null);
@@ -267,33 +283,40 @@ function FloatWindow({ widget, theme, onClose, onMoved, onMinimize, minimized = 
   // 外部（ore.windows.resize）下发的几何变化：应用到当前位置与尺寸并持久化
   useEffect(() => {
     if (!geometry) return;
-    const minW = 240;
-    const minH = 160;
-    const nextSize = {
-      w: geometry.w != null
-        ? Math.round(Math.max(minW, Math.min(Math.max(minW, window.innerWidth), geometry.w)))
-        : sizeRef.current.w,
-      h: geometry.h != null
-        ? Math.round(Math.max(minH, Math.min(Math.max(minH, window.innerHeight), geometry.h)))
-        : sizeRef.current.h,
-    };
-    const nextPos = {
-      x: geometry.x != null
-        ? Math.round(Math.max(0, Math.min(window.innerWidth - 120, geometry.x)))
-        : posRef.current.x,
-      y: geometry.y != null
-        ? Math.round(Math.max(0, Math.min(window.innerHeight - 44, geometry.y)))
-        : posRef.current.y,
-    };
-    nextPos.x = Math.max(0, Math.min(Math.max(0, window.innerWidth - nextSize.w), nextPos.x));
-    posRef.current = nextPos;
-    sizeRef.current = nextSize;
-    setPos(nextPos);
-    setSize(nextSize);
+    const next = clampFloatGeometry({
+      x: geometry.x != null ? geometry.x : posRef.current.x,
+      y: geometry.y != null ? geometry.y : posRef.current.y,
+      w: geometry.w != null ? geometry.w : sizeRef.current.w,
+      h: geometry.h != null ? geometry.h : sizeRef.current.h,
+    });
+    posRef.current = { x: next.x, y: next.y };
+    sizeRef.current = { w: next.w, h: next.h };
+    setPos({ x: next.x, y: next.y });
+    setSize({ w: next.w, h: next.h });
     try {
-      localStorage.setItem(`ailatex-float:${widget.id}`, JSON.stringify({ ...nextPos, ...nextSize }));
+      localStorage.setItem(`ailatex-float:${widget.id}`, JSON.stringify(next));
     } catch { /* ignore */ }
   }, [geometry, widget.id]);
+
+  // 屏幕尺寸变化（旋转 / 缩小浏览器窗口）时重新限制悬浮窗，避免关闭按钮被挤出屏幕
+  useEffect(() => {
+    const onViewportResize = () => {
+      const next = clampFloatGeometry({ ...posRef.current, ...sizeRef.current });
+      if (next.x !== posRef.current.x || next.y !== posRef.current.y) {
+        posRef.current = { x: next.x, y: next.y };
+        setPos({ x: next.x, y: next.y });
+      }
+      if (next.w !== sizeRef.current.w || next.h !== sizeRef.current.h) {
+        sizeRef.current = { w: next.w, h: next.h };
+        setSize({ w: next.w, h: next.h });
+      }
+      try {
+        localStorage.setItem(`ailatex-float:${widget.id}`, JSON.stringify(next));
+      } catch { /* ignore */ }
+    };
+    window.addEventListener('resize', onViewportResize);
+    return () => window.removeEventListener('resize', onViewportResize);
+  }, [widget.id]);
 
   const syncTheme = () => {
     frameRef.current?.contentWindow?.postMessage({ __ore_theme: theme }, '*');

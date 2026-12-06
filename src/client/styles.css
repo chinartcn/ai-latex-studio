@@ -757,7 +757,8 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 .float-layer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
 .float-window {
   position: fixed; display: flex; flex-direction: column; pointer-events: auto;
-  min-width: 220px; min-height: 140px; border: 1px solid var(--ui-border, #3c3c46); border-radius: 10px;
+  min-width: 220px; min-height: 140px; max-width: 100vw; max-height: 100vh; box-sizing: border-box;
+  border: 1px solid var(--ui-border, #3c3c46); border-radius: 10px;
   background: var(--ui-panel, #26262c); box-shadow: 0 16px 48px rgba(0, 0, 0, .45); overflow: hidden;
 }
 .float-head {
