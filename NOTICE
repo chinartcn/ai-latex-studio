@@ -104,11 +104,16 @@ AI LaTeX Studio 的原创代码（src/、脚本、文档等）以 MIT License �
 ---------------------------------
 
 6.1 vendor/lit/lit.global.js
-- 组件：Lit 3.3.3
-- 许可：BSD-3-Clause
+- 组件：Lit 3.3.3（BSD-3-Clause）
 - 版权：Copyright (c) 2017 Google LLC. All rights reserved.
-- 说明：该文件是 Lit 的浏览器 IIFE 打包副本，作为独立静态文件分发，未修改；
-  完整 BSD-3-Clause 文本见 vendor/lit/LICENSE。
+- 说明：该文件**不是** npm 包自带的 IIFE 副本，而是本项目用
+  `scripts/build-lit.mjs`（`npm run build:lit`）**自行构建**的浏览器产物：
+  以 Lit 3.3.3 为基础打包为全局 `Lit`，并加入本项目定义的 `OreElement`
+  light-DOM 基类（继承 `LitElement`，源码见构建脚本）以及 `repeat`、
+  `classMap`、`styleMap`、`when` 等指令。
+- 构建脚本随仓库一同分发：`scripts/build-lit.mjs`。
+- 如后续修改该产物，将在此标注日期与内容。
+- 完整 BSD-3-Clause 文本见 vendor/lit/LICENSE。
 
 6.2 其它主要依赖（各自遵循其开源许可，完整版本与许可见 package-lock.json 及
 各依赖包内 LICENSE 文件）：
