@@ -255,7 +255,7 @@ export const TOOL_DEFS = [
         properties: {
           task: { type: 'string', description: '交给子 agent 的完整任务描述，写清目标、约束和期望输出' },
           name: { type: 'string', description: '可选名称，便于后续 agent_send / agent_list 识别' },
-          max_rounds: { type: 'number', description: '可选：该子 agent 自己的工具轮次上限，默认 40，最大 200' },
+          max_rounds: { type: 'number', description: '可选：该子 agent 自己的工具轮次上限，默认 80，最大 400；达到上限会提示主 agent 是否继续' },
         },
         required: ['task'],
       },

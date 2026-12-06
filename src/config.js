@@ -61,8 +61,8 @@ const DEFAULTS = {
   INJECT_SKILL: 'true',
   ENABLE_TOOLS: 'true',
   AI_IDLE_TIMEOUT_MS: '180000',
-  MAX_TOOL_ROUNDS: '60',
-  SUBAGENT_MAX_ROUNDS: '40',
+  MAX_TOOL_ROUNDS: '120',
+  SUBAGENT_MAX_ROUNDS: '80',
   INPUT_COLLAPSE_LINES: '6',
   TOOL_HISTORY_COMPACT: 'true',
   SHELL_ENABLED: 'false',
@@ -116,8 +116,8 @@ export function getSettings() {
   s.RENDER_THROTTLE_MS = Number(env('RENDER_THROTTLE_MS')) || 350;
   s.ENABLE_TOOLS = env('ENABLE_TOOLS') !== 'false';
   s.AI_IDLE_TIMEOUT_MS = Math.max(30000, Number(env('AI_IDLE_TIMEOUT_MS')) || 180000);
-  s.MAX_TOOL_ROUNDS = Math.max(1, Math.min(200, Number(env('MAX_TOOL_ROUNDS')) || 60));
-  s.SUBAGENT_MAX_ROUNDS = Math.max(1, Math.min(200, Number(env('SUBAGENT_MAX_ROUNDS')) || 40));
+  s.MAX_TOOL_ROUNDS = Math.max(1, Math.min(500, Number(env('MAX_TOOL_ROUNDS')) || 120));
+  s.SUBAGENT_MAX_ROUNDS = Math.max(1, Math.min(400, Number(env('SUBAGENT_MAX_ROUNDS')) || 80));
   s.INPUT_COLLAPSE_LINES = Math.max(0, Math.min(50, Number(env('INPUT_COLLAPSE_LINES')) || 0));
   s.TOOL_HISTORY_COMPACT = String(s.TOOL_HISTORY_COMPACT ?? 'true') !== 'false';
   s.SHELL_ENABLED = String(s.SHELL_ENABLED ?? 'false') === 'true';

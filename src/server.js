@@ -969,8 +969,9 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       ? TOOL_DEFS.filter((t) => t?.function?.name !== 'shell' || s.SHELL_ENABLED)
       : undefined;
     let convo = messages;
-    const maxRounds = s.MAX_TOOL_ROUNDS || 60;
-    for (let round = 0; round < maxRounds; round += 1) {
+    let roundLimit = s.MAX_TOOL_ROUNDS || 120;
+    const roundChunk = Math.max(10, Number(s.MAX_TOOL_ROUNDS) || 120);
+    for (let round = 0; round < roundLimit; round += 1) {
       if (abort.signal.aborted) break;
       // 子 agent 在运行中发来的消息，在下一轮模型调用前注入
       const incoming = agents.takeMessages(c.id, 'main');
@@ -1161,6 +1162,50 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         { role: 'assistant', content: turn || null, tool_calls: calls },
         ...toolMessages,
       ];
+
+      // 达到工具调用轮次上限：不直接中断，先询问用户是否继续
+      if (round + 1 >= roundLimit && toolMessages.length) {
+        const askId = `ask_${store.uid()}`;
+        const question = `已达到工具调用轮次上限（${roundLimit} 轮），任务可能还没完成。是否继续执行？`;
+        const content = [full, question].filter(Boolean).join('\n\n');
+        const notice = store.appendMessage(c.id, 'assistant', content, {
+          reasoning: reasoning || undefined,
+          ask: {
+            id: askId, question,
+            options: normalizeAskOptions(['继续执行', '结束']),
+            answered: false, limitRounds: roundLimit,
+          },
+          ...uiMeta(), ...mathMeta(), ...toolMeta(),
+        });
+        send({ type: 'ask', message: notice });
+        state.saved = true;
+        uiWidgets.length = 0;
+        mathItems.length = 0;
+        toolRuns.length = 0;
+        const res = await waitForAsk(askId, { timeoutMs: 10 * 60 * 1000, signal: abort.signal });
+        if (res.aborted) return;
+        if (res.timeout) {
+          store.updateMessage(c.id, notice.id, { ask: { ...notice.ask, timedOut: true } });
+          send({ type: 'ask_timeout', id: notice.id });
+          return;
+        }
+        const answer = String(res.answer || '').slice(0, 4000);
+        const updated = store.updateMessage(c.id, notice.id, {
+          ask: { ...notice.ask, answered: true, answer },
+        });
+        send({ type: 'ask_answer', id: notice.id, message: updated });
+        const yes = /继续|继续执行|是|yes|ok|go/i.test(answer)
+          && !/不|否|结束|停止|no/i.test(answer);
+        if (!yes) return;
+        roundLimit += roundChunk;
+        convo = [...convo, { role: 'user', content: '用户选择继续，请接着完成剩余任务。' }];
+        full = '';
+        reasoning = '';
+        state.full = '';
+        state.reasoning = '';
+        state.saved = false;
+        send({ type: 'continue' });
+      }
     }
     if (!state.cancelled) {
       const assistant = store.appendMessage(c.id, 'assistant', full, {

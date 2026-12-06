@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | `task` | string | 是 | 完整任务描述，写清目标、约束、期望输出 |
 | `name` | string | 否 | 名称，便于 `agent_send` / `agent_list` 识别 |
-| `max_rounds` | number | 否 | 该子 agent 自己的工具轮次上限，默认 40，最大 200 |
+| `max_rounds` | number | 否 | 该子 agent 自己的工具轮次上限，默认 80，最大 400；达到上限会在结果里提示主 agent 是否继续 |
 
 ## 返回
 

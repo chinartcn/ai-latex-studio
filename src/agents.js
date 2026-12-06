@@ -156,6 +156,7 @@ async function runAgent(agent, allTools, runTool) {
     { role: 'user', content: agent.task },
   ];
   let lastText = '';
+  let hitLimit = false;
   try {
     for (let round = 0; round < agent.maxRounds; round += 1) {
       if (agent.controller.signal.aborted) break;
@@ -206,6 +207,8 @@ async function runAgent(agent, allTools, runTool) {
         { role: 'assistant', content: turn || null, tool_calls: calls },
         ...toolMessages,
       );
+      // 到了最后一轮仍有工具调用：标记为「达到上限」，不要静默结束
+      if (round + 1 >= agent.maxRounds) hitLimit = true;
     }
 
     if (agent.controller.signal.aborted) {
@@ -214,6 +217,10 @@ async function runAgent(agent, allTools, runTool) {
     } else {
       agent.status = 'done';
       agent.result = lastText || agent.output || '任务已完成。';
+      if (hitLimit) {
+        agent.result += `\n\n[已达到工具调用轮次上限 ${agent.maxRounds} 轮，任务可能未完成。'
+          + '如需继续，请主 agent 询问用户后再发消息让该子 agent 续做或重新 spawn_agent。]`;
+      }
     }
   } catch (e) {
     agent.status = agent.controller.signal.aborted ? 'stopped' : 'error';
@@ -250,7 +257,7 @@ export function spawnAgent({ conversationId, task, name, allTools, runTool, maxR
     createdAt: nowIso(),
     updatedAt: nowIso(),
     controller: new AbortController(),
-    maxRounds: Math.max(1, Math.min(200, Number(maxRounds) || Number(s.SUBAGENT_MAX_ROUNDS) || 40)),
+    maxRounds: Math.max(1, Math.min(400, Number(maxRounds) || Number(s.SUBAGENT_MAX_ROUNDS) || 80)),
   };
   agents.set(id, agent);
   agent.running = runAgent(agent, allTools, runTool);
