@@ -465,6 +465,7 @@ function render({ ore, data, widget }) {
 - `render_ui({ ..., placement: "float" })` 会创建页面级悬浮窗：可拖动、最小化到 dock、跨消息常驻，刷新页面后由服务端恢复；关闭后也可从侧栏「窗口」重新打开。可用 `float: {x,y,w,h}` 指定初始位置。
 - `close_ui({ widget_id })` 关闭悬浮窗或内联组件；`list_ui()` 可查看本会话所有组件及其放置方式。
 - 悬浮窗内可用 `ore.pageInfo()` 读取当前会话信息（标题、是否生成中、子 agent 列表、悬浮窗列表等），返回 Promise。
+- 窗口管理：`ore.windows.open(opts)` / `ore.windows.close(id?)` / `ore.windows.resize(id?, {w,h,x,y})` / `ore.windows.list({all?})`；`resize` 不传 id 时作用于当前窗口，返回 Promise。
 - 页面钩子：`ore.onPage(event, fn)` 订阅 `conversation:change` / `generate` / `message` / `theme:change` / `agents:update` / `windows:update` / `page:init`，返回取消函数。
 - 页面修改：`ore.pageAction(action, payload)` 返回 Promise，支持 `scrollBottom` / `setDraft` / `sendMessage` / `setTheme` / `openSettings` / `openEditor`（可带 `{source}` 进分屏）/ `openMemory` / `openSkill` / `openWindow` / `openLink` / `closeWindow` / `notify` / `updateWidget` / `clipboard.write` / `clipboard.read` / `pickFile` / `requestAI` / `refresh` / `getInfo`。
 - widget 间通信：`ore.postMessage(targetWidgetId, {action,payload})`、`ore.onMessage(fn)`、`ore.onPush(fn)`；侧栏按钮可直接控制悬浮窗，不必经过 AI。

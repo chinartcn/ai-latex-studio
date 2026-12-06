@@ -377,6 +377,36 @@
     },
 
     openWindow: function (opts) { return ore.pageAction('openWindow', opts || {}); },
+
+    // 窗口管理：open / close / resize / list（resize 传 id，不传则操作当前窗口）
+    windows: {
+      open: function (opts) { return ore.pageAction('openWindow', opts || {}); },
+      close: function (id) {
+        return ore.pageAction('closeWindow', { id: String(id || widget.id || '') });
+      },
+      resize: function (id, size) {
+        if (id && typeof id === 'object') { size = id; id = widget.id; }
+        var p = { id: String(id || widget.id || '') };
+        var o = size && typeof size === 'object' ? size : {};
+        var map = { x: ['x', 'left'], y: ['y', 'top'], w: ['w', 'width'], h: ['h', 'height'] };
+        for (var key in map) {
+          for (var i = 0; i < map[key].length; i += 1) {
+            var v = Number(o[map[key][i]]);
+            if (o[map[key][i]] != null && isFinite(v)) { p[key] = v; break; }
+          }
+        }
+        if (!('x' in p) && !('y' in p) && !('w' in p) && !('h' in p)) {
+          return Promise.resolve({ ok: false, error: 'resize 需要 {w,h,x,y} 中至少一项' });
+        }
+        return ore.pageAction('resizeWindow', p);
+      },
+      list: function (opts) {
+        return ore.pageAction('listWindows', { all: Boolean(opts && opts.all) }).then(function (r) {
+          return (r && r.windows) || [];
+        });
+      },
+    },
+
     // 打开新标签页（由宿主执行，避免沙箱 iframe 的弹窗限制）
     openLink: function (url) {
       var href = String(url || '');
@@ -656,6 +686,7 @@
     theme: true, themeVar: true, confirm: true, toast: true, form: true, store: true,
     icon: true, download: true, clipboard: true, drag: true, console: true,
     requestAI: true, openWindow: true, openLink: true, updateWidget: true, notify: true, pickFile: true,
+    windows: true,
     pageInfo: true, pageAction: true, mount: true, append: true, svg: true, katex: true,
     lit: Boolean(window.Lit),
     oreui: Boolean(window.OreUI),
@@ -931,7 +962,7 @@
     get: function (target, prop) {
       if (prop in target) return target[prop];
       if (typeof prop === 'string') {
-        console.warn('[ore] 未知 API：ore.' + prop + '（可用：state/patch/onDestroy/onVisible/theme/themeVar/confirm/toast/form/store/icon/download/drag/console；text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/list/row/col/space/formValue/pageInfo/onPage/pageAction/mount/on/emit/status/config）');
+        console.warn('[ore] 未知 API：ore.' + prop + '（可用：state/patch/onDestroy/onVisible/theme/themeVar/confirm/toast/form/store/icon/download/drag/console；text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/list/row/col/space/formValue/pageInfo/onPage/pageAction/mount/on/emit/status/config；windows/openWindow/requestAI/updateWidget/postMessage/onMessage/onPush）');
       }
       return function () { return ''; };
     },
@@ -947,7 +978,7 @@
     'pageAction', 'mount', 'append', 'on', 'emit', 'config', 'muted', 'divider',
     'reportHeight', 'array', 'hook', 'page', 'state', 'patch', 'onDestroy', 'onVisible',
     'theme', 'themeVar', 'confirm', 'form', 'icon', 'download', 'drag', 'supports', 'debug',
-    'postMessage', 'onMessage', 'onPush', 'openWindow', 'requestAI', 'updateWidget',
+    'postMessage', 'onMessage', 'onPush', 'openWindow', 'requestAI', 'updateWidget', 'windows',
   ].forEach(function (key) {
     if (key in window) return;
     try { window[key] = oreApi[key]; } catch (e) { /* ignore */ }

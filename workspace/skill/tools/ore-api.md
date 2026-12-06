@@ -18,6 +18,7 @@
 | 定时器清理 | `ore.onDestroy(fn)` / `ore.onVisible(fn)` |
 | 和 AI 交互 | `ore.emit(action, payload)` / `ore.on(action, fn)` |
 | 控制页面 | `ore.pageAction('setDraft', {...})` / `ore.requestAI(text)` |
+| 窗口管理 | `ore.windows.open/close/resize/list` |
 | 读页面状态 | `ore.pageInfo()` / `ore.onPage(event, fn)` |
 | 主题 | `ore.theme()` / `ore.themeVar('--ore-text')` |
 | 持久化 | `ore.store.set/get/remove/keys` |
@@ -235,6 +236,24 @@ ore.on('save', function (payload) {
 | `pickFile` | `{accept, multiple?}` | 选择并上传文件 → `{ok, files:[{path,absPath,name,size}], path, absPath}` |
 | `requestAI` | `{text}` | 交给 AI |
 | `widgetStore` | `{op:'get'\|'set'\|'remove'\|'keys', key, value}` | `ore.store` 的底层实现，通常不用直接调 |
+
+### `ore.windows`（窗口管理）
+
+| API | 返回 | 说明 |
+| --- | --- | --- |
+| `ore.windows.open(opts)` | `Promise<{ok, widgetId, widget}>` | 新建悬浮窗，参数同 `ore.openWindow` / `openWindow` 页面操作 |
+| `ore.windows.close(id?)` | `Promise<{ok}>` | 关闭指定悬浮窗；不传 id 关闭当前窗口 |
+| `ore.windows.resize(id?, {w,h,x,y})` | `Promise<{ok, id, float}>` | 设置窗口尺寸/位置；不传 id 作用当前窗口，未指定项保持不变；尺寸下限 240×160 |
+| `ore.windows.list({all?})` | `Promise<Window[]>` | 返回本会话悬浮窗数组 `{id,title,status,placement,float,minimized}`；`all:true` 含已关闭窗口 |
+
+```js
+// 打开一个窗口并在 1 秒后放大它
+var r = await ore.windows.open({ title: '面板', html: '<div>hello</div>', js: '' });
+var ws = await ore.windows.list();
+await ore.windows.resize(r.widgetId, { w: 520, h: 400, x: 40, y: 60 });
+```
+
+> `resize` 只调整窗口外框，不改变 iframe 内部布局；内部内容高度变化仍用 `ore.reportHeight()`。
 
 ### widget 之间通信
 

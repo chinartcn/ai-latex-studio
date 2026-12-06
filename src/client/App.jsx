@@ -244,7 +244,7 @@ function AgentsBar({ agents, open, onToggle, detailId, onSelect, onClose }) {
 }
 
 /* 页面悬浮窗：可拖动，位置持久化，刷新后由服务端恢复 */
-function FloatWindow({ widget, theme, onClose, onMoved, onMinimize, minimized = false }) {
+function FloatWindow({ widget, theme, onClose, onMoved, onMinimize, minimized = false, geometry = null }) {
   const saved = (() => {
     try { return JSON.parse(localStorage.getItem(`ailatex-float:${widget.id}`) || 'null'); } catch { return null; }
   })();
@@ -261,6 +261,37 @@ function FloatWindow({ widget, theme, onClose, onMoved, onMinimize, minimized = 
   const resizeRef = useRef(null);
   const resizeCleanupRef = useRef(null);
   const frameRef = useRef(null);
+
+  // 外部（ore.windows.resize）下发的几何变化：应用到当前位置与尺寸并持久化
+  useEffect(() => {
+    if (!geometry) return;
+    const minW = 240;
+    const minH = 160;
+    const nextSize = {
+      w: geometry.w != null
+        ? Math.round(Math.max(minW, Math.min(Math.max(minW, window.innerWidth), geometry.w)))
+        : sizeRef.current.w,
+      h: geometry.h != null
+        ? Math.round(Math.max(minH, Math.min(Math.max(minH, window.innerHeight), geometry.h)))
+        : sizeRef.current.h,
+    };
+    const nextPos = {
+      x: geometry.x != null
+        ? Math.round(Math.max(0, Math.min(window.innerWidth - 120, geometry.x)))
+        : posRef.current.x,
+      y: geometry.y != null
+        ? Math.round(Math.max(0, Math.min(window.innerHeight - 44, geometry.y)))
+        : posRef.current.y,
+    };
+    nextPos.x = Math.max(0, Math.min(Math.max(0, window.innerWidth - nextSize.w), nextPos.x));
+    posRef.current = nextPos;
+    sizeRef.current = nextSize;
+    setPos(nextPos);
+    setSize(nextSize);
+    try {
+      localStorage.setItem(`ailatex-float:${widget.id}`, JSON.stringify({ ...nextPos, ...nextSize }));
+    } catch { /* ignore */ }
+  }, [geometry, widget.id]);
 
   const syncTheme = () => {
     frameRef.current?.contentWindow?.postMessage({ __ore_theme: theme }, '*');
@@ -568,6 +599,8 @@ export default function App() {
   const [floatWins, setFloatWins] = useState([]);
   const [allWins, setAllWins] = useState([]);
   const [minimizedIds, setMinimizedIds] = useState([]);
+  // 由 ore.windows.resize 触发的几何覆盖（仅显式缩放时更新，避免轮询覆盖拖拽结果）
+  const [floatGeom, setFloatGeom] = useState({});
   const [sidebarTab, setSidebarTab] = useState('chats');
   const [artifactsFullscreen, setArtifactsFullscreen] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
@@ -581,6 +614,10 @@ export default function App() {
   const [extUi, setExtUi] = useState([]);
   const liveInfoRef = useRef({});
   const floatIdsRef = useRef([]);
+  const floatWinsRef = useRef([]);
+  const allWinsRef = useRef([]);
+  const minimizedIdsRef = useRef([]);
+  const floatGeomRef = useRef({});
   const uiCallbackRef = useRef(null);
   const pageActionRef = useRef(null);
   const abortRef = useRef(null);
@@ -1221,6 +1258,10 @@ export default function App() {
     windows: floatWins.map((w) => ({ id: w.id, title: w.title })),
   };
   floatIdsRef.current = floatWins.map((w) => w.id);
+  floatWinsRef.current = floatWins;
+  allWinsRef.current = allWins;
+  minimizedIdsRef.current = minimizedIds;
+  floatGeomRef.current = floatGeom;
   uiCallbackRef.current = onUiCallback;
 
   useEffect(() => {
@@ -1762,6 +1803,55 @@ export default function App() {
         }
         return { ok: true, targets: frames.length };
       }
+      case 'listWindows': {
+        const all = Boolean(payload?.all);
+        const src = all ? allWinsRef.current : floatWinsRef.current;
+        const mins = minimizedIdsRef.current;
+        return {
+          ok: true,
+          windows: src.map((w) => ({
+            id: w.id,
+            title: w.title,
+            status: w.status,
+            placement: w.placement || 'float',
+            float: w.float || null,
+            minimized: mins.includes(w.id),
+          })),
+        };
+      }
+      case 'resizeWindow': {
+        const id = String(payload?.id || payload?.widgetId || '');
+        if (!id) return { ok: false, error: '缺少窗口 id' };
+        const target = floatWinsRef.current.find((w) => w.id === id)
+          || allWinsRef.current.find((w) => w.id === id);
+        if (!target) return { ok: false, error: '窗口不存在' };
+        if (target.status === 'closed') return { ok: false, error: '窗口已关闭' };
+        const base = { ...(floatGeomRef.current[id] || target.float || {}) };
+        const pick = (aliases) => {
+          for (const a of aliases) {
+            if (payload?.[a] !== undefined && Number.isFinite(Number(payload[a]))) return Number(payload[a]);
+          }
+          return undefined;
+        };
+        const clamp = (v, min, max) => Math.round(Math.max(min, Math.min(max, v)));
+        const w = pick(['w', 'width']);
+        const h = pick(['h', 'height']);
+        const x = pick(['x', 'left']);
+        const y = pick(['y', 'top']);
+        if (w !== undefined) base.w = clamp(w, 240, Math.max(240, window.innerWidth));
+        if (h !== undefined) base.h = clamp(h, 160, Math.max(160, window.innerHeight));
+        if (x !== undefined) base.x = clamp(x, 0, Math.max(0, window.innerWidth - 120));
+        if (y !== undefined) base.y = clamp(y, 0, Math.max(0, window.innerHeight - 44));
+        if (base.w === undefined) base.w = 380;
+        if (base.h === undefined) base.h = 340;
+        if (base.x !== undefined) base.x = clamp(base.x, 0, Math.max(0, window.innerWidth - base.w));
+        if (base.y !== undefined) base.y = clamp(base.y, 0, Math.max(0, window.innerHeight - 44));
+        setFloatGeom((prev) => ({ ...prev, [id]: base }));
+        setFloatWins((prev) => prev.map((w2) => (w2.id === id ? { ...w2, float: base } : w2)));
+        setAllWins((prev) => prev.map((w2) => (w2.id === id ? { ...w2, float: base } : w2)));
+        saveFloat(id, base).catch(() => {});
+        return { ok: true, id, float: base };
+      }
       case 'closeWindow': {
         const id = String(payload?.id || payload?.widget_id || '');
         if (!id) return { ok: false, error: '缺少 id' };
@@ -2145,6 +2235,7 @@ export default function App() {
         <div className="float-layer">
           {floatWins.map((w) => (
             <FloatWindow key={w.id} widget={w} theme={theme} onClose={closeFloat}
+                         geometry={floatGeom[w.id]}
                          onMoved={moveFloat} onMinimize={minimizeFloat}
                          minimized={minimizedIds.includes(w.id)} />
           ))}
