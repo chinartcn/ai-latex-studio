@@ -8,6 +8,24 @@
 
 ## 快速开始
 
+### 一键安装（推荐）
+
+GitHub 直连：
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/chinartcn/ai-latex-studio/main/install.sh)"
+```
+
+GitHub 镜像（直连失败时使用）：
+
+```bash
+bash -c "$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/chinartcn/ai-latex-studio/main/install.sh)"
+```
+
+脚本会检查并自动安装 git / Node，克隆源码到 `~/ai-latex-studio`，随后直接运行 `./setup.sh`。克隆失败会自动尝试 GitHub 加速镜像。
+
+### 手动安装
+
 ```bash
 unzip ai-latex-studio.zip
 cd ai-latex-studio
@@ -113,6 +131,7 @@ ai-latex-studio/
 ├── skill.md                 # ★ AI 写作与渲染契约（同时作为 system prompt）
 ├── update.json              # 更新元信息（版本 / 是否需要构建 UI）
 ├── setup.sh / start.sh / update.sh  # 一键配置 / 启动 / 命令行更新
+├── install.sh               # 一键下载引导：装 git/Node → clone → 运行 setup.sh
 ├── README.md
 ├── src/
 │   ├── client/              # React 前端
