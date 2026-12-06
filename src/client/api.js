@@ -39,6 +39,7 @@ export const emitExtensionEvent = (extId, payload) =>
 export const saveFloat = (id, float) =>
   api(`/api/widgets/${id}/float`, { method: 'POST', body: JSON.stringify({ float }) });
 export const patchConversation = (id, title) => api(`/api/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) });
+export const compactHistory = (id) => api(`/api/conversations/${id}/compact`, { method: 'POST', body: '{}' });
 export const deleteConversation = (id) => api(`/api/conversations/${id}`, { method: 'DELETE' });
 export const renderMessage = (content, force = false, extra = {}) =>
   api('/api/render-message', { method: 'POST', body: JSON.stringify({ content, force, ...extra }) });

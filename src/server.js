@@ -860,6 +860,13 @@ app.post('/api/conversations/:id/regenerate', (req, res) => {
   res.json({ ok: store.removeLastAssistant(req.params.id) });
 });
 
+/* 手动压缩工具调用历史：忽略自动压缩开关与轮次间隔，立即仅保留最近 10 轮明细 */
+app.post('/api/conversations/:id/compact', asyncRoute(async (req, res) => {
+  if (!store.getConversation(req.params.id)) return res.status(404).json({ error: '会话不存在' });
+  const result = await history.compactToolHistory(req.params.id, { force: true });
+  res.json({ ok: true, ...(result || {}) });
+}));
+
 /* ----------------------------- 对话 ----------------------------- */
 app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   const c = store.getConversation(req.params.id);

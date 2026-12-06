@@ -21,12 +21,19 @@ const clone = (value) => {
  * 扩展可通过 `history:compact` 钩子改写 keepRounds / interval / messages。
  */
 export async function maybeCompactToolHistory(conversationId) {
-  if (getSettings().TOOL_HISTORY_COMPACT === false) return null;
+  return compactToolHistory(conversationId, { force: false });
+}
+
+/**
+ * 压缩入口。force=true 为手动触发：忽略开关与轮次间隔，立即按 keepRounds 清理。
+ */
+export async function compactToolHistory(conversationId, { force = false } = {}) {
+  if (!force && getSettings().TOOL_HISTORY_COMPACT === false) return null;
   const convo = store.getConversation(conversationId);
   if (!convo) return null;
 
   const rounds = convo.messages.filter((m) => m.role === 'assistant').length;
-  if (rounds < DEFAULT_INTERVAL || rounds % DEFAULT_INTERVAL !== 0) return null;
+  if (!force && (rounds < DEFAULT_INTERVAL || rounds % DEFAULT_INTERVAL !== 0)) return null;
 
   const payload = await runTransformHook('history:compact', {
     conversationId,
@@ -67,7 +74,8 @@ export async function maybeCompactToolHistory(conversationId) {
       customized: Boolean(payload.customized),
     });
   }
-  return removed || payload.customized
-    ? { round: rounds, keepRounds, removed, affected, customized: Boolean(payload.customized) }
-    : null;
+  return {
+    round: rounds, keepRounds, removed, affected,
+    customized: Boolean(payload.customized), forced: force,
+  };
 }

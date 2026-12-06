@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  answerAsk, closeWidget, createConversation, createFloatWindow, decideShell, deleteConversation,
+  answerAsk, closeWidget, compactHistory, createConversation, createFloatWindow, decideShell, deleteConversation,
   emitExtensionEvent, getConversation, getHealth, getJob, getLive,
   getSettings, killJob, listAgents, listAllWindows, listConversations, listJobs, listPublicExtensions, listTrash,
   openWidgetWindow, patchConversation, postUiCallback, putSettings, purgeWidgets,
@@ -1287,6 +1287,24 @@ export default function App() {
     }
   }, [currentId, attachStream, toast]);
 
+  // 手动压缩工具调用历史：立即删除最近 10 轮之外的调用明细
+  const compactHistoryNow = useCallback(async () => {
+    const convId = currentIdRef.current || currentId;
+    if (!convId) return;
+    try {
+      const r = await compactHistory(convId);
+      if (r?.removed) {
+        const live = await getLive(convId);
+        if (currentIdRef.current === convId) setMessages((prev) => mergeLiveMessages(prev, live));
+      }
+      toast(r?.removed
+        ? `已压缩 ${r.removed} 次工具调用明细（保留最近 ${r.keepRounds} 轮）`
+        : '没有可压缩的工具调用明细');
+    } catch (e) {
+      toast(e.message || '压缩失败');
+    }
+  }, [currentId, toast]);
+
   const closeFloat = useCallback(async (widget) => {
     setFloatWins((prev) => prev.filter((w) => w.id !== widget.id));
     try { await closeWidget(widget.id); } catch (e) { toast(e.message || '关闭失败'); }
@@ -1485,6 +1503,7 @@ export default function App() {
       { id: 'open-settings', title: '打开设置', group: '面板', run: () => setShowSettings(true) },
       { id: 'open-memory', title: '打开记忆', group: '面板', run: () => setShowMemory(true) },
       { id: 'sync', title: '从服务端同步状态', group: '操作', run: () => { void syncLive(); } },
+      { id: 'compact-history', title: '压缩工具调用历史（保留最近 10 轮）', group: '操作', run: () => { void compactHistoryNow(); } },
     ];
     const ext = extCommands.map((c) => ({
       id: `ext:${c.extId}:${c.id || c.title}`,
@@ -1501,7 +1520,7 @@ export default function App() {
       },
     }));
     return [...base, ...ext];
-  }, [extCommands, toggleTheme, syncLive, currentId, streaming, toast]);
+  }, [extCommands, toggleTheme, syncLive, compactHistoryNow, currentId, streaming, toast]);
 
   // 供界面内 ore.pageInfo() 读取当前页面信息
   liveInfoRef.current = {
@@ -2204,6 +2223,7 @@ export default function App() {
     { id: 'artifacts', label: '▦ 产物', title: '查看本会话产物', run: () => { setSidebarTab('artifacts'); setSidebarOpen(true); setArtifactsFullscreen(false); } },
     { id: 'theme', label: theme === 'dark' ? '☀ 白日' : '☾ 黑夜', title: '切换白日/黑夜', run: toggleTheme },
     { id: 'memory', label: '🧠 记忆', title: '长期记忆', run: () => setShowMemory(true) },
+    { id: 'compact', label: '🗜 压缩历史', title: '手动压缩工具调用历史，仅保留最近 10 轮明细', run: () => { void compactHistoryNow(); } },
     { id: 'skill', label: 'skill.md', title: '查看 AI 写作规范', run: () => setShowSkill(true) },
     { id: 'extensions', label: '🧩 扩展', title: '管理扩展与钩子', run: () => setShowExtensions(true) },
     { id: 'settings', label: '⚙ 设置', title: '打开设置', run: () => setShowSettings(true) },
