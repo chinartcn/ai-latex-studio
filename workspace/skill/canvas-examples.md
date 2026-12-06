@@ -598,10 +598,73 @@ polyline(points, { stroke: '#7c3aed', lineWidth: 3 });
 text('Lissajous', 320, 425, { size: 24, align: 'center', color: '#4c1d95' });
 ```
 
+## 15. 贝塞尔曲线与多点平滑曲线
+
+```json
+{
+  "action": "draw",
+  "canvas_id": "cv_xxx",
+  "ops": [
+    { "op": "bezier", "points": [[60, 300], [140, 120], [300, 380], [420, 180]], "stroke": "#2563eb", "lineWidth": 4 },
+    { "op": "spline", "points": [[60, 380], [130, 320], [200, 380], [270, 320], [340, 380]], "stroke": "#16a34a", "lineWidth": 4 },
+    { "op": "circle", "x": 60, "y": 300, "r": 5, "fill": "#2563eb" },
+    { "op": "circle", "x": 420, "y": 180, "r": 5, "fill": "#2563eb" }
+  ]
+}
+```
+
+## 16. 定义苹果图形并复用
+
+```json
+{ "action": "def", "canvas_id": "cv_xxx", "name": "apple", "params": "x, y, s = 1",
+  "body": "circle(x, y, 42*s, { fill: '#e11d48', stroke: '#9f1239', lineWidth: 4 }); line(x, y-36*s, x+8*s, y-62*s, { stroke: '#7c4a1e', lineWidth: 6 });" }
+```
+
+```json
+{
+  "action": "draw",
+  "canvas_id": "cv_xxx",
+  "ops": [
+    { "op": "call", "name": "apple", "args": [160, 220, 1] },
+    { "op": "call", "name": "apple", "args": [340, 220, 0.65] }
+  ]
+}
+```
+
+## 17. .canvas 文件与 import
+
+`workspace/canvas/garden/flower.canvas`：
+
+```js
+def flower(x, y, color) {
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    circle(x + Math.cos(a) * 26, y + Math.sin(a) * 26, 16, { fill: color, alpha: 0.8 });
+  }
+  circle(x, y, 18, { fill: '#facc15' });
+}
+```
+
+`workspace/canvas/garden.canvas`：
+
+```js
+import "garden/flower.canvas";
+for (let i = 0; i < 4; i++) {
+  flower(120 + i * 140, 220, i % 2 ? '#f59e0b' : '#ec4899');
+}
+```
+
+```json
+{ "action": "run", "canvas_id": "cv_xxx", "path": "canvas/garden.canvas" }
+```
+
 ---
 
 # 三、推荐搭配
 
+- 简单折线用 `polyline`；需要平滑经过所有点时用 `spline` / `curve`；两段控制点曲线用 `bezier`。
+- 重复出现的图形用 `action=def` 定义一次，之后用 `{op:"call"}` 或脚本直接调用。
+- 多文件、带控制流的复杂画布写成 `.canvas`，用 `import` 拆分公共图形。
 - 复杂图形优先用 `path`，比多个基本形状更好控制轮廓。
 - 需要重复图案、循环、随机效果时用 `script` + 图形函数。
 - 数学函数曲线用 `plot`；二维隐式方程用 `implicit`。

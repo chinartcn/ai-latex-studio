@@ -289,12 +289,12 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'canvas',
-      description: '用 @napi-rs/canvas 创建和绘制位图画布。先 action=create 创建空白画布，之后用 action=draw 传 canvas_id 和 ops 多次追加绘制，或用 action=script 直接执行 JS 操作画布；action=render 显示当前画布，action=save 保存为图片文件；默认字体为内置 Minecraft。',
+      description: '用 @napi-rs/canvas 创建和绘制位图画布。先 action=create 创建空白画布，之后用 action=draw 传 canvas_id 和 ops 多次追加绘制，或用 action=script 执行 JS/DSL，或 action=run 运行 workspace 里的 .canvas 文件；action=def 可定义可复用图形（如苹果），之后用 {op:"call",name:"apple"} 或脚本里 apple(x,y) 调用。action=render 显示当前画布，action=save 保存为图片文件；默认字体为内置 Minecraft。',
       parameters: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['create', 'draw', 'script', 'vars', 'read', 'render', 'save', 'info', 'list', 'delete'], description: 'create 新建并显示画板；draw 追加绘制；script 执行 JS 绘图；vars 设置/查看画布变量；read 读取并显示当前画布（不写入 workspace）；render 显示当前画布；save 保存为图片；info 查看信息；list 列出画布；delete 删除' },
-          canvas_id: { type: 'string', description: 'create 返回的画布 id（cv_xxx），draw/script/read/render/save/info/delete 时必填' },
+          action: { type: 'string', enum: ['create', 'draw', 'script', 'run', 'def', 'vars', 'read', 'render', 'save', 'info', 'list', 'delete'], description: 'create 新建并显示画板；draw 追加绘制；script 执行 JS/DSL 绘图；run 运行 .canvas 文件；def 定义可复用图形；vars 设置/查看画布变量；read 读取并显示当前画布（不写入 workspace）；render 显示当前画布；save 保存为图片；info 查看信息；list 列出画布；delete 删除' },
+          canvas_id: { type: 'string', description: 'create 返回的画布 id（cv_xxx），draw/script/run/def/read/render/save/info/delete 时必填' },
           width: { type: 'number', description: 'create：宽度，默认 800，32-2048' },
           height: { type: 'number', description: 'create：高度，默认 480，32-2048' },
           background: { type: 'string', description: 'create：背景色，默认 #ffffff；填 transparent 表示透明' },
@@ -304,15 +304,18 @@ export const TOOL_DEFS = [
               type: 'object',
               required: ['op'],
               properties: {
-                op: { type: 'string', enum: ['rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'arc', 'star', 'plot', 'implicit', 'text', 'path', 'image', 'background', 'clear', 'script'], description: '操作类型，必填' },
+                op: { type: 'string', enum: ['rect', 'circle', 'ellipse', 'line', 'bezier', 'spline', 'curve', 'polygon', 'polyline', 'arc', 'star', 'plot', 'implicit', 'text', 'path', 'image', 'background', 'clear', 'script', 'call', 'shape'], description: '操作类型，必填' },
               },
             },
-            description: 'draw：操作数组，每个元素必须带 op 字段；也可以是 JSON 字符串。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、ellipse{x,y,w,h}（x,y 为左上角）或 ellipse{cx,cy,rx,ry}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、polygon/polyline{points:[[x,y],...],fill?,stroke?}、arc{x,y,r,start?,end?,pie?,fill?,stroke?}（弧度）、star{x,y,outerR,points?,innerR?,rotation?,fill?,stroke?}、plot{expression,variable?（默认 x）,xmin?,xmax?,ymin?,ymax?,samples?,x?,y?,w?,h?,stroke?/color?,lineWidth?,dash?}（绘制 y=f(x)，自动确定纵轴范围；也可用 curves:[{expression,color?},...] 画多条彩色曲线）、implicit{expression（如 x^2+y^2=1）,variable?,xmin?,xmax?,ymin?,ymax?,samples?,colors?,stroke?}（用 nerdamer 解出 y 分支绘制二维隐式曲线）、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)，图片 path 支持 workspace 相对路径或绝对路径',
+            description: 'draw：操作数组，每个元素必须带 op 字段；也可以是 JSON 字符串。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、ellipse{x,y,w,h}（x,y 为左上角）或 ellipse{cx,cy,rx,ry}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、bezier{points:[[x1,y1],[c1x,c1y],[c2x,c2y],[x2,y2]]} 或 bezier{x1,y1,c1x,c1y,c2x,c2y,x2,y2}（三次贝塞尔曲线）、spline/curve{points:[[x,y],...],closed?,tension?,stroke?}（经过所有点的平滑多点曲线）、polygon/polyline{points:[[x,y],...],fill?,stroke?}、arc{x,y,r,start?,end?,pie?,fill?,stroke?}（弧度）、star{x,y,outerR,points?,innerR?,rotation?,fill?,stroke?}、call/shape{name,args?:[...]}（调用 action=def 定义的图形）、plot{expression,variable?（默认 x）,xmin?,xmax?,ymin?,ymax?,samples?,x?,y?,w?,h?,stroke?/color?,lineWidth?,dash?}（绘制 y=f(x)，自动确定纵轴范围；也可用 curves:[{expression,color?},...] 画多条彩色曲线）、implicit{expression（如 x^2+y^2=1）,variable?,xmin?,xmax?,ymin?,ymax?,samples?,colors?,stroke?}（用 nerdamer 解出 y 分支绘制二维隐式曲线）、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)，图片 path 支持 workspace 相对路径或绝对路径',
           },
-          code: { type: 'string', description: 'script：直接执行的 JS 代码。可用 ctx、canvas、width、height；图形函数可直接调用 rect/circle/ellipse/polygon/polyline/arc/star/plot/implicit/line/text/path/image/clear/background/draw/loadImage，也可用 ore.* 等价写法；plot("sin(x)", {...}) 绘制函数曲线，implicit("x^2+y^2=1", {...}) 绘制隐式曲线；异步可用 await，例如 await image("a.png", 10, 10, 80, 80)' },
+          code: { type: 'string', description: 'script：执行的 JS/DSL 代码。可用 ctx、canvas、width、height；图形函数可直接调用 rect/circle/ellipse/line/bezier/spline/curve/polygon/polyline/arc/star/plot/implicit/text/path/image/clear/background/call/draw/loadImage，也可用 ore.* 等价写法；支持 def name(x,y){...} 定义图形、import "other.canvas" 引入其他画布文件，以及 if/for/while/let 等 JS 控制流与计算；异步可用 await，例如 await image("a.png", 10, 10, 80, 80)' },
+          name: { type: 'string', description: 'def：图形名（如 apple）；call 操作里也用它引用' },
+          params: { type: 'string', description: 'def：参数列表，如 "x, y, scale = 1"；也可传数组 ["x","y","scale = 1"]' },
+          body: { type: 'string', description: 'def：图形绘制代码（JS/DSL），可调用其他图形函数；传 null 删除该定义' },
           vars: { type: 'object', description: 'vars：设置画布变量，如 {"primary":"#e11d48","r":120}；之后 ops 里用 "{{primary}}" 或 "$primary" 引用，脚本里用 vars.primary 或 setVar("primary","#e11d48")；值设为 null 可删除' },
-          path: { type: 'string', description: 'save：保存到 workspace 的相对路径，默认 canvas/<canvas_id>.png；按扩展名支持 .png/.jpg/.webp' },
-          title: { type: 'string', description: '显示标题（render/draw/script/read 时可选）' },
+          path: { type: 'string', description: 'save：保存到 workspace 的相对路径，默认 canvas/<canvas_id>.png；run：要运行的 .canvas 文件路径（workspace 相对路径，如 canvas/shapes.canvas）' },
+          title: { type: 'string', description: '显示标题（render/draw/script/run/read 时可选）' },
           show: { type: 'boolean', description: 'draw/script/read 后是否显示，默认 true；画板会自动刷新' },
         },
         required: ['action'],
@@ -1754,7 +1757,7 @@ async function presentCanvas(doc, ctx, titleOverride) {
   return pub;
 }
 
-const CANVAS_OP_NAMES = ['rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'arc', 'star', 'plot', 'implicit', 'text', 'path', 'image', 'background', 'clear', 'script'];
+const CANVAS_OP_NAMES = ['rect', 'circle', 'ellipse', 'line', 'bezier', 'spline', 'curve', 'polygon', 'polyline', 'arc', 'star', 'plot', 'implicit', 'text', 'path', 'image', 'background', 'clear', 'script', 'call', 'shape'];
 
 /** 宽松解析 ops：支持 JSON 字符串、JS 对象字面量（单引号 / 未加引号的键 / 尾逗号） */
 function parseCanvasOpsText(input) {
@@ -1919,6 +1922,47 @@ async function execCanvas(args, ctx) {
     return `${head}画板已刷新（widget_id=${pub.id}）。`;
   }
 
+  if (action === 'def') {
+    if (!id) throw new Error('def 需要 canvas_id');
+    const doc = canvas.getCanvasDoc(id);
+    if (!doc) throw new Error(`画布不存在：${id}`);
+    const name = String(args?.name || '').trim();
+    if (!name) {
+      const list = Object.keys(doc.defs || {});
+      return list.length
+        ? `canvas_id=${doc.id} 已定义图形：${list.join(' / ')}。用法：{op:"call",name:"名称",args:[...]}，脚本里直接 名称(...) 调用。`
+        : `canvas_id=${doc.id} 还没有定义图形。用 action=def 传 name/params/body 定义，例如 {"name":"apple","params":"x, y, s = 1","body":"circle(x,y,40*s,{fill:\\"#e11d48\\"})"}。`;
+    }
+    const existed = doc.defs?.[name];
+    if (args?.body === undefined) {
+      if (!existed) throw new Error(`图形 ${name} 不存在；定义它需要提供 body`);
+      return `图形 ${name}(${existed.params || ''}) 的定义：\n${existed.body || ''}`;
+    }
+    const result = canvas.defineCanvasShape(id, {
+      name,
+      params: args?.params,
+      body: args?.body,
+    });
+    if (result.removed) return `已删除图形 ${name}（canvas_id=${id}）。`;
+    const names = Object.keys(result.doc.defs || {});
+    return `已定义图形 ${name}(${result.def.params || ''})，当前共 ${names.length} 个：${names.join(' / ')}。` +
+      `可用 {op:"call",name:"${name}",args:[...]} 或在脚本中直接 ${name}(...) 调用。`;
+  }
+
+  if (action === 'run') {
+    if (!id) throw new Error('run 需要 canvas_id');
+    const file = String(args?.path || '').trim();
+    if (!file) throw new Error('run 需要 path（.canvas 文件路径）');
+    const compiled = canvas.compileCanvasFile(file);
+    const doc = canvas.addCanvasOps(id, [{ op: 'script', code: compiled.code, compiled: true }]);
+    if (args?.show === false) {
+      await canvas.renderCanvasPng(id);
+      return `已运行 ${compiled.file}（canvas_id=${doc.id}），共 ${doc.ops.length} 个操作。`;
+    }
+    const pub = await presentCanvas(doc, ctx, args?.title || path.basename(compiled.file));
+    return `已运行 ${compiled.file}（canvas_id=${doc.id}），画板已刷新（widget_id=${pub.id}）。`;
+  }
+
   if (action === 'draw') {
     if (!id) throw new Error('draw 需要 canvas_id');
     const ops = normalizeCanvasOps(args?.ops);
@@ -1976,7 +2020,8 @@ async function execCanvas(args, ctx) {
     const doc = canvas.getCanvasDoc(id);
     if (!doc) throw new Error(`画布不存在：${id}`);
     const info = canvas.publicCanvas(doc);
-    return `画布 ${info.id}：${info.width}x${info.height}，${info.ops} 个操作，背景 ${info.background}，更新于 ${info.updatedAt}；默认保存路径：${info.path}。`;
+    const defs = info.defs.length ? `；图形 ${info.defs.join(' / ')}` : '';
+    return `画布 ${info.id}：${info.width}x${info.height}，${info.ops} 个操作，背景 ${info.background}，更新于 ${info.updatedAt}${defs}；默认保存路径：${info.path}。`;
   }
 
   if (action === 'list') {

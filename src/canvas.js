@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { PATHS } from './config.js';
 import * as workspace from './workspace.js';
 import { createNumericEvaluator, solveForVariable } from './math.js';
+import { compileCanvasDsl } from './canvas-dsl.js';
 
 /* 服务端画布：优先 @napi-rs/canvas，缺少原生绑定时回退 node-canvas
    （Termux 可用 @irithell-js/canvas-termux 或 canvas）。画布以 JSON 操作序列持久化，
@@ -16,7 +17,7 @@ let backendFailure = null;
 
 const BACKEND_CANDIDATES = ['@napi-rs/canvas', '@irithell-js/canvas-termux', 'canvas'];
 
-const CANVAS_OPS = ['rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'arc', 'star', 'plot', 'implicit', 'text', 'path', 'image', 'background', 'clear', 'script'];
+const CANVAS_OPS = ['rect', 'circle', 'ellipse', 'line', 'bezier', 'spline', 'curve', 'polygon', 'polyline', 'arc', 'star', 'plot', 'implicit', 'text', 'path', 'image', 'background', 'clear', 'script', 'call', 'shape'];
 
 const PLOT_COLORS = ['#2563eb', '#ef4444', '#16a34a', '#f59e0b', '#a855f7', '#0ea5e9', '#db2777', '#65a30d'];
 
@@ -79,7 +80,9 @@ const MAX_SIZE = 2048;
 const MIN_SIZE = 32;
 const MAX_OPS_PER_CALL = 200;
 const MAX_OPS_TOTAL = 5000;
-const MAX_SCRIPT_CHARS = 20000;
+const MAX_SCRIPT_CHARS = 200000;
+const MAX_DEF_BODY_CHARS = 20000;
+const MAX_CANVAS_FILE_CHARS = 200000;
 export const DEFAULT_FONT = 'Minecraft';
 const PNG_REL_DIR = 'canvas';
 
@@ -148,6 +151,7 @@ export function createCanvasDoc({ width, height, background } = {}) {
     background: background === undefined ? '#ffffff' : String(background),
     ops: [],
     vars: {},
+    defs: {},
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -160,6 +164,7 @@ export function getCanvasDoc(id) {
   if (!validId(id)) return null;
   const doc = docs.get(String(id));
   if (doc && (!doc.vars || typeof doc.vars !== 'object' || Array.isArray(doc.vars))) doc.vars = {};
+  if (doc && (!doc.defs || typeof doc.defs !== 'object' || Array.isArray(doc.defs))) doc.defs = {};
   return doc || null;
 }
 
@@ -221,6 +226,92 @@ export function setCanvasVars(id, patch) {
   return doc;
 }
 
+/* ---------- 画布 DSL（.canvas）与图形定义 ---------- */
+
+function resolveCanvasImport(spec, fromFile) {
+  const clean = String(spec || '').trim();
+  if (!/\.canvas$/i.test(clean)) throw new Error(`import 只支持 .canvas 文件：${spec}`);
+  const base = fromFile && !String(fromFile).startsWith('<') ? path.dirname(fromFile) : workspace.WS;
+  const candidates = [];
+  if (path.isAbsolute(clean)) {
+    candidates.push(path.normalize(clean));
+  } else {
+    candidates.push(path.resolve(base, clean));
+    try {
+      const rooted = workspace.safePath(clean);
+      if (!candidates.includes(rooted)) candidates.push(rooted);
+    } catch { /* 越界路径由下方统一报错 */ }
+  }
+  const abs = candidates.find((p) => fs.existsSync(p));
+  if (!abs) throw new Error(`找不到 canvas 文件：${spec}`);
+  const rel = path.relative(workspace.WS, abs);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error(`import 只能引用 workspace 内的 .canvas 文件：${spec}`);
+  }
+  return abs;
+}
+
+/** 编译 DSL 源码（展开 import、转换 def） */
+export function compileCanvasSource(source, { filename = '<script>' } = {}) {
+  return compileCanvasDsl(source, {
+    filename,
+    resolveImport: resolveCanvasImport,
+    readFile: (file) => {
+      const text = fs.readFileSync(file, 'utf8');
+      if (text.length > MAX_CANVAS_FILE_CHARS) {
+        throw new Error(`canvas 文件过大：${path.basename(file)}（最多 ${MAX_CANVAS_FILE_CHARS} 字符）`);
+      }
+      return text;
+    },
+  });
+}
+
+/** 读取并编译 workspace 内的 .canvas 文件 */
+export function compileCanvasFile(file) {
+  const abs = resolveCanvasImport(file, '<script>');
+  const source = fs.readFileSync(abs, 'utf8');
+  if (source.length > MAX_CANVAS_FILE_CHARS) {
+    throw new Error(`canvas 文件过大：${path.basename(abs)}（最多 ${MAX_CANVAS_FILE_CHARS} 字符）`);
+  }
+  return {
+    file: path.relative(workspace.WS, abs).replace(/\\/g, '/'),
+    code: compileCanvasSource(source, { filename: abs }),
+  };
+}
+
+function defsSource(doc) {
+  const defs = doc?.defs || {};
+  return Object.entries(defs)
+    .map(([name, def]) => `function ${name}(${def?.params || ''}) {\n${def?.body || ''}\n}`)
+    .join('\n');
+}
+
+/** 定义/更新一个可复用图形（body 为 DSL 代码）；body 为 null 时删除 */
+export function defineCanvasShape(id, { name, params, body } = {}) {
+  const doc = getCanvasDoc(id);
+  if (!doc) throw new Error(`画布不存在：${id}`);
+  const shape = String(name || '').trim();
+  if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(shape)) {
+    throw new Error(`图形名不合法：${name}（只能包含字母、数字、_、$，且不能以数字开头）`);
+  }
+  if (body === null || body === undefined || String(body).trim() === '') {
+    delete doc.defs[shape];
+    saveDoc(doc);
+    return { doc, removed: true };
+  }
+  const raw = String(body);
+  if (raw.length > MAX_DEF_BODY_CHARS) {
+    throw new Error(`图形定义过长（最多 ${MAX_DEF_BODY_CHARS} 字符）`);
+  }
+  const argText = Array.isArray(params)
+    ? params.map((p) => String(p).trim()).filter(Boolean).join(', ')
+    : String(params ?? '').trim().replace(/^\(/, '').replace(/\)$/, '');
+  const compiled = compileCanvasSource(raw, { filename: `<def:${shape}>` });
+  doc.defs[shape] = { params: argText, body: compiled };
+  saveDoc(doc);
+  return { doc, def: doc.defs[shape], removed: false };
+}
+
 /** 递归替换操作里的 {{变量}} / $变量；完整占位符保留原始类型 */
 function resolveVars(value, vars, depth = 0) {
   if (depth > 8) return value;
@@ -267,10 +358,24 @@ export function addCanvasOps(id, ops) {
     if (!CANVAS_OPS.includes(name)) {
       throw new Error(`第 ${i + 1} 个操作不支持：${op.op}。可用值：${CANVAS_OPS.join(' / ')}`);
     }
+    if (name === 'call' || name === 'shape') {
+      const target = String(op.name ?? op.shape ?? op.def ?? '').trim();
+      if (!target) throw new Error(`第 ${i + 1} 个操作（${name}）需要 name，例如 {"op":"call","name":"apple","args":[100,100]}`);
+      if (!doc.defs || !doc.defs[target]) {
+        const available = Object.keys(doc.defs || {});
+        throw new Error(
+          `第 ${i + 1} 个操作调用了未定义图形：${target}。` +
+          (available.length ? `当前可用：${available.join(' / ')}` : '请先用 action=def 定义图形。'),
+        );
+      }
+    }
     // 保留 {{变量}} 占位符，渲染时再解析，这样修改变量可以更新已有图形
     const stored = { ...op, op: name };
-    // 脚本重放时要知道所属画布，setVar 才能持久化
-    if (name === 'script') stored.canvasId = doc.id;
+    // 脚本重放时要知道所属画布，setVar 才能持久化；同时预先编译 DSL
+    if (name === 'script') {
+      stored.canvasId = doc.id;
+      if (!op.compiled) stored.code = compileCanvasSource(stored.code);
+    }
     doc.ops.push(stored);
   }
   saveDoc(doc);
@@ -401,9 +506,9 @@ function drawSeries(ctx, seriesList, { frame, xmin, xmax, ymin, ymax }) {
 }
 
 /** 画布内可用的绘图助手，供 script 操作 / 直接 JS 使用 */
-export function createCanvasHelpers(ctx, n, vars = {}) {
+export function createCanvasHelpers(ctx, n, vars = {}, defs = {}, canvasId = '') {
   const canvas = ctx.canvas;
-  const draw = (op) => applyOp(ctx, op, n, vars);
+  const draw = (op) => applyOp(ctx, op, n, vars, defs, canvasId);
   const api = {
     ctx,
     canvas,
@@ -416,6 +521,14 @@ export function createCanvasHelpers(ctx, n, vars = {}) {
     rect: (x, y, w, h, opts) => draw({ op: 'rect', x, y, w, h, ...(opts || {}) }),
     circle: (x, y, r, opts) => draw({ op: 'circle', x, y, r, ...(opts || {}) }),
     ellipse: (x, y, w, h, opts) => draw({ op: 'ellipse', x, y, w, h, ...(opts || {}) }),
+    line: (x1, y1, x2, y2, opts) => draw({ op: 'line', x: x1, y: y1, x2, y2, ...(opts || {}) }),
+    bezier: (...args) => {
+      if (Array.isArray(args[0])) return draw({ op: 'bezier', points: args[0], ...(args[1] || {}) });
+      const [x1, y1, c1x, c1y, c2x, c2y, x2, y2, opts] = args;
+      return draw({ op: 'bezier', x1, y1, c1x, c1y, c2x, c2y, x2, y2, ...(opts || {}) });
+    },
+    spline: (points, opts) => draw({ op: 'spline', points, ...(opts || {}) }),
+    curve: (points, opts) => draw({ op: 'spline', points, ...(opts || {}) }),
     polygon: (points, opts) => draw({ op: 'polygon', points, ...(opts || {}) }),
     polyline: (points, opts) => draw({ op: 'polyline', points, ...(opts || {}) }),
     arc: (x, y, r, start, end, opts) => (
@@ -426,10 +539,10 @@ export function createCanvasHelpers(ctx, n, vars = {}) {
     star: (x, y, outerR, opts) => draw({ op: 'star', x, y, outerR, ...(opts || {}) }),
     plot: (expression, opts) => draw({ op: 'plot', expression, ...(opts || {}) }),
     implicit: (expression, opts) => draw({ op: 'implicit', expression, ...(opts || {}) }),
-    line: (x1, y1, x2, y2, opts) => draw({ op: 'line', x: x1, y: y1, x2, y2, ...(opts || {}) }),
     text: (text, x, y, opts) => draw({ op: 'text', text, x, y, ...(opts || {}) }),
     path: (d, opts) => draw({ op: 'path', d, ...(opts || {}) }),
     image: (p, x, y, w, h) => draw({ op: 'image', path: p, x, y, w, h }),
+    call: (name, ...args) => draw({ op: 'call', name, args }),
     loadImage: async (p) => {
       const { buffer } = readImageBuffer(p);
       return n.loadImage(buffer);
@@ -439,7 +552,7 @@ export function createCanvasHelpers(ctx, n, vars = {}) {
 }
 
 /** 执行画布 JS（可 await；ctx / canvas / ore 均可直接使用） */
-export async function runCanvasScript(ctx, code, { canvasId, native: nativeModule } = {}) {
+export async function runCanvasScript(ctx, code, { canvasId, native: nativeModule, compiled = false, scope = {} } = {}) {
   const n = nativeModule || await getBackend();
   ensureFonts(n);
   const src = String(code || '').trim();
@@ -447,6 +560,7 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
   if (src.length > MAX_SCRIPT_CHARS) throw new Error(`js 过长（最多 ${MAX_SCRIPT_CHARS} 字符）`);
   const doc = canvasId ? getCanvasDoc(canvasId) : null;
   const vars = doc ? doc.vars : {};
+  const defs = doc ? doc.defs : {};
   const setVar = (name, value) => {
     assertVarName(name);
     if (value !== null && value !== undefined && !['string', 'number', 'boolean'].includes(typeof value)) {
@@ -458,7 +572,7 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
     return null;
   };
   const getVar = (name) => vars[String(name)];
-  const helpers = createCanvasHelpers(ctx, n, vars);
+  const helpers = createCanvasHelpers(ctx, n, vars, defs, canvasId || '');
   helpers.vars = vars;
   helpers.setVar = setVar;
   helpers.getVar = getVar;
@@ -469,6 +583,7 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
   }
   const sandbox = {
     ...vars,
+    ...scope,
     console,
     Math,
     Date,
@@ -492,25 +607,32 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
     rect: helpers.rect,
     circle: helpers.circle,
     ellipse: helpers.ellipse,
+    line: helpers.line,
+    bezier: helpers.bezier,
+    spline: helpers.spline,
+    curve: helpers.curve,
     polygon: helpers.polygon,
     polyline: helpers.polyline,
     arc: helpers.arc,
     star: helpers.star,
     plot: helpers.plot,
     implicit: helpers.implicit,
-    line: helpers.line,
     text: helpers.text,
     path: helpers.path,
     image: helpers.image,
     clear: helpers.clear,
     background: helpers.background,
+    call: helpers.call,
     draw,
     loadImage: helpers.loadImage,
   };
   sandbox.globalThis = sandbox;
   const context = vm.createContext(sandbox);
+  const prelude = defsSource(doc);
+  const body = compiled ? src : compileCanvasSource(src);
+  const full = prelude ? `${prelude}\n${body}` : body;
   const fn = vm.runInContext(
-    `(async function () {\n${src}\n})`,
+    `(async function () {\n${full}\n})`,
     context,
     { timeout: 5000, filename: 'canvas-script.js' },
   );
@@ -673,7 +795,7 @@ function traceSvgPath(ctx, d) {
   }
 }
 
-async function applyOp(ctx, op, n, vars = {}) {
+async function applyOp(ctx, op, n, vars = {}, defs = {}, canvasId = '') {
   // 渲染时解析变量；脚本代码保持原样
   if (op && op.op !== 'script') op = resolveVars(op, vars);
   const alpha = op.alpha === undefined ? 1 : Math.max(0, Math.min(1, Number(op.alpha) || 0));
@@ -836,6 +958,54 @@ async function applyOp(ctx, op, n, vars = {}) {
       ctx.stroke();
       break;
     }
+    case 'bezier': {
+      const pts = Array.isArray(op.points ?? op.pts)
+        ? readPoints(op, 'bezier')
+        : [
+          { x: Number(op.x1 ?? x) || 0, y: Number(op.y1 ?? y) || 0 },
+          { x: Number(op.c1x) || 0, y: Number(op.c1y) || 0 },
+          { x: Number(op.c2x) || 0, y: Number(op.c2y) || 0 },
+          { x: Number(op.x2) || 0, y: Number(op.y2) || 0 },
+        ];
+      if (pts.length !== 4) throw new Error('bezier 操作需要 4 个点：起点、控制点1、控制点2、终点');
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      ctx.bezierCurveTo(pts[1].x, pts[1].y, pts[2].x, pts[2].y, pts[3].x, pts[3].y);
+      fillOrStroke(ctx, op);
+      break;
+    }
+    case 'spline':
+    case 'curve': {
+      const pts = readPoints(op, op.op);
+      const closed = Boolean(op.closed);
+      const tension = op.tension === undefined ? 1 : Number(op.tension) || 0;
+      const at = (i) => {
+        const n2 = pts.length;
+        if (closed) return pts[((i % n2) + n2) % n2];
+        return pts[Math.max(0, Math.min(n2 - 1, i))];
+      };
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      const segments = closed ? pts.length : pts.length - 1;
+      for (let i = 0; i < segments; i++) {
+        const p0 = at(i - 1);
+        const p1 = at(i);
+        const p2 = at(i + 1);
+        const p3 = at(i + 2);
+        if (pts.length === 2 && !closed) {
+          ctx.lineTo(p2.x, p2.y);
+          continue;
+        }
+        const c1x = p1.x + ((p2.x - p0.x) / 6) * tension;
+        const c1y = p1.y + ((p2.y - p0.y) / 6) * tension;
+        const c2x = p2.x - ((p3.x - p1.x) / 6) * tension;
+        const c2y = p2.y - ((p3.y - p1.y) / 6) * tension;
+        ctx.bezierCurveTo(c1x, c1y, c2x, c2y, p2.x, p2.y);
+      }
+      if (closed) ctx.closePath();
+      fillOrStroke(ctx, op);
+      break;
+    }
     case 'path': {
       if (!op.d) throw new Error('path 操作需要 d');
       if (n.Path2D) {
@@ -872,8 +1042,30 @@ async function applyOp(ctx, op, n, vars = {}) {
       ctx.drawImage(img, x, y, w, h);
       break;
     }
+    case 'call':
+    case 'shape': {
+      const shapeName = String(op.name ?? op.shape ?? op.def ?? '').trim();
+      if (!shapeName) throw new Error(`${op.op} 操作需要 name，例如 {"op":"call","name":"apple","args":[100,100,1]}`);
+      const def = defs[shapeName];
+      if (!def) {
+        const available = Object.keys(defs);
+        throw new Error(
+          `未定义图形：${shapeName}。先用 action=def 定义，或在脚本里使用 def ${shapeName}(...) { ... }。` +
+          (available.length ? `当前可用：${available.join(' / ')}` : '当前画布还没有定义图形。'),
+        );
+      }
+      const args = Array.isArray(op.args) ? op.args : [];
+      const src = `function __canvasDef(${def.params || ''}) {\n${def.body || ''}\n}\n__canvasDef(...__args);`;
+      await runCanvasScript(ctx, src, {
+        canvasId,
+        native: n,
+        compiled: true,
+        scope: { __args: args },
+      });
+      break;
+    }
     case 'script':
-      await runCanvasScript(ctx, String(op.code || ''), { canvasId: op.canvasId, native: n });
+      await runCanvasScript(ctx, String(op.code || ''), { canvasId: op.canvasId || canvasId, native: n, compiled: true });
       break;
     default:
       throw new Error(
@@ -895,7 +1087,7 @@ export async function renderCanvasPng(id, { format = 'png' } = {}) {
     ctx.fillStyle = String(doc.background);
     ctx.fillRect(0, 0, doc.width, doc.height);
   }
-  for (const op of doc.ops) await applyOp(ctx, op, n, doc.vars);
+  for (const op of doc.ops) await applyOp(ctx, op, n, doc.vars, doc.defs, doc.id);
   const fmt = ['png', 'jpeg', 'webp', 'avif'].includes(String(format).toLowerCase())
     ? String(format).toLowerCase()
     : 'png';
@@ -957,6 +1149,7 @@ export function publicCanvas(doc) {
     background: doc.background,
     ops: doc.ops.length,
     vars: { ...(doc.vars || {}) },
+    defs: Object.keys(doc.defs || {}),
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
     imageUrl: `/api/canvas/${doc.id}/image`,

@@ -15,6 +15,8 @@
 - 新增 `canvas` 工具：基于 `@napi-rs/canvas` 创建持久化位图画布，先 `create` 建空画布，再用 `draw` 多次追加矩形、圆形、直线、文字、路径与图片，`render` 输出 PNG 并以同一张卡片更新在对话中；默认使用内置 Minecraft 字体。
 - `canvas` 工具 `create` 后立即在对话中显示画板，后续 `draw` / `script` 与外部 `ore.canvas` 修改都会实时刷新同一块画板；新增 `read` 直接从内存渲染并读取画布，不必先保存到本地，显示过程也不再写入 workspace（仅 `save` 落盘）。
 - `canvas` 工具支持 `script` 直接执行 JS 操作 `ctx` / `canvas`（提供 `ore.rect/circle/line/text/image` 等助手，作为 `script` 操作持久化并重放），并新增 `save` 按 png/jpg/webp 保存到任意 `workspace/` 路径。
+- `canvas` 工具新增基础图形 `bezier`（三次贝塞尔）、`spline` / `curve`（经过多点的平滑曲线）；同时新增画布变量：`action=vars` 定义后可在 `ops` 中用 `{{名称}}` / `$名称` 引用，脚本中可用 `vars` / `setVar` / `getVar`。
+- `canvas` 工具支持图形复用与 `.canvas` 绘图 DSL：`action=def` 可定义并持久化命名图形，之后用 `{op:"call",name,args}` 或脚本直接调用；`action=run` 可运行 workspace 内的 `.canvas` 文件，DSL 在 JS 基础上支持 `def`、`import "other.canvas"`、`if` / `for` / `while` 与计算。
 - `@napi-rs/canvas` 改为可选依赖并延迟加载，缺少平台原生模块时自动回退 `canvas`（node-canvas）/ `@irithell-js/canvas-termux`，支持 32 位 Termux；两者都不可用时服务仍可正常启动。内置 Minecraft 字体新增 TTF 版本供 node-canvas 注册。
 - 新增 `read_image` 工具：从 workspace 相对路径或本机绝对路径读取 PNG/JPEG/WebP/GIF/BMP/SVG，可等比缩放，外部图片自动复制到 `workspace/images/` 并显示在对话中。
 - Ore API 1.9.0：新增 `ore.canvas`（`create/draw/get/list/remove/imageUrl`）与 `/api/canvas/*` 接口，widget 与扩展可直接调用服务端画布。
