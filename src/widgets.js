@@ -244,6 +244,15 @@ p { margin: 0 0 8px; }
 .ore-label { font-weight: 600; margin-bottom: 5px; }
 .ore-list { margin: 4px 0 10px; padding-left: 20px; }
 .ore-list li { margin: 2px 0; }
+.ore-table-wrap { margin: 6px 0 12px; overflow-x: auto; }
+.ore-table-caption { color: var(--ore-muted); font-size: 12px; margin: 0 0 6px; }
+.ore-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ore-table th, .ore-table td { padding: 7px 10px; border-bottom: 1px solid var(--ore-border); text-align: left; vertical-align: top; }
+.ore-table th { font-size: 12px; font-weight: 600; color: var(--ore-muted); background: var(--ore-panel-2); }
+.ore-table tbody tr:last-child td { border-bottom: none; }
+.ore-table.is-striped tbody tr:nth-child(odd) { background: var(--ore-panel-2); }
+.ore-table.is-compact th, .ore-table.is-compact td { padding: 4px 7px; }
+.ore-table-empty { color: var(--ore-muted); text-align: center; }
 .ore-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ore-col { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 120px; }
 .ore-error-card { border-color: #ff7b72; }

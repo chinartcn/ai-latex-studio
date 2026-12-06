@@ -208,6 +208,46 @@
       }).join('') + '</ul>';
     },
 
+    // 表格：ore.table({columns, rows, caption?, striped?, compact?, empty?})
+    // 也支持 ore.table(['列A','列B'], [['a',1], ['b',2]])
+    table: function (options, rowsMaybe) {
+      var o = Array.isArray(options) ? { columns: options, rows: rowsMaybe || [] } : (options || {});
+      var cols = Array.isArray(o.columns) ? o.columns : [];
+      var rows = Array.isArray(o.rows) ? o.rows : [];
+      var normCol = function (c, i) {
+        return typeof c === 'string' ? { label: c, key: i } : (c || {});
+      };
+      var cellStyle = function (col) {
+        var s = [];
+        if (col.align) s.push('text-align:' + esc(col.align));
+        if (col.width != null) s.push('width:' + esc(typeof col.width === 'number' ? col.width + 'px' : col.width));
+        return s.length ? ' style="' + s.join(';') + '"' : '';
+      };
+      var head = cols.length ? '<thead><tr>' + cols.map(function (c) {
+        var col = normCol(c);
+        return '<th' + cellStyle(col) + '>' + esc(col.label == null ? '' : col.label) + '</th>';
+      }).join('') + '</tr></thead>' : '';
+      var body = rows.map(function (row, ri) {
+        var tds = cols.map(function (c, ci) {
+          var col = normCol(c, ci);
+          var val;
+          if (Array.isArray(row)) val = row[ci];
+          else if (row && typeof row === 'object') val = row[col.key != null ? col.key : (col.label != null ? col.label : ci)];
+          var content = typeof col.render === 'function' ? col.render(val, row, ri) : val;
+          var cell = col.html ? String(content == null ? '' : content) : esc(content);
+          return '<td' + cellStyle(col) + '>' + (cell === '' ? '&nbsp;' : cell) + '</td>';
+        }).join('');
+        return '<tr>' + tds + '</tr>';
+      }).join('');
+      var bodyHtml = (!rows.length && o.empty)
+        ? '<tbody><tr><td class="ore-table-empty" colspan="' + Math.max(1, cols.length) + '">' + esc(o.empty) + '</td></tr></tbody>'
+        : '<tbody>' + body + '</tbody>';
+      var cls = 'ore-table' + (o.striped ? ' is-striped' : '') + (o.compact ? ' is-compact' : '');
+      return '<div class="ore-table-wrap">' +
+        (o.caption ? '<div class="ore-table-caption">' + esc(o.caption) + '</div>' : '') +
+        '<table class="' + cls + '">' + head + bodyHtml + '</table></div>';
+    },
+
     mount: function (html) {
       // 兼容 Lit 的 TemplateResult：直接交给 Lit 渲染到 #app，而不是变成 [object Object]
       if (html && typeof html === 'object' && (html._$litType$ != null || (html.strings && html.values))) {

@@ -11,7 +11,7 @@
 
 | 需求 | 用这些 |
 | --- | --- |
-| 拼界面 | `ore.card` `ore.title` `ore.text` `ore.button` `ore.row/col` `ore.list`… |
+| 拼界面 | `ore.card` `ore.title` `ore.text` `ore.button` `ore.row/col` `ore.list` `ore.table`… |
 | 挂到页面 | `ore.mount(html)` / `ore.append(html)` / `ore.patch(sel, html)` |
 | 数据变化 | `ore.state({...})` → `.bind(sel, fn)` / `.set({...})` |
 | 表单取值 | `ore.form({...}).bind(root)` → `.values` |
@@ -53,7 +53,28 @@
 | `ore.br()` | 空 8px（= `space(8)`） |
 | `ore.space(h)` | 垂直间距，0–200px |
 | `ore.list(items)` | 无序列表；`['a','b']` 或 `[{text:'a'}]` |
+| `ore.table(opts)` | 表格，见下；也支持 `ore.table(['列A','列B'], [['a',1],['b',2]])` |
 | `ore.row(html)` / `ore.col(html)` | 横向 / 纵向布局容器（**保留 HTML**） |
+
+### `ore.table` 表格
+
+```js
+// columns 可传字符串数组，或 {key,label,align,width,html,render} 对象数组
+ore.table({
+  columns: [
+    { key: 'name', label: '名称' },
+    { key: 'score', label: '分数', align: 'right', width: 80 },
+    { key: 'note', label: '备注', html: true },           // 保留 HTML
+    { label: '操作', render: (_, row) => row.name + '!' } // 渲染结果默认转义
+  ],
+  rows: [{ name: 'A', score: 90, note: '<b>好</b>' }],
+  caption: '成绩单', striped: true, compact: false, empty: '暂无数据'
+});
+```
+
+- `rows` 支持数组行（与 columns 按下标对应）或对象行（按 `key` 取值）；
+- 默认所有单元格转义；确需 HTML 时给该列加 `html: true`；
+- 返回 HTML 字符串，交给 `ore.mount()` / `ore.append()`。
 
 ### 卡片与表单控件
 
