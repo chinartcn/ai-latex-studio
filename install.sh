@@ -164,11 +164,12 @@ elif [ -e "$INSTALL_DIR" ] && [ -n "$(ls -A "$INSTALL_DIR" 2>/dev/null)" ]; then
 else
   info "克隆源码：$REPO_URL（分支 $BRANCH）"
   CLONED=0
-  # 默认 GitHub 仓库直连失败时，自动尝试 GitHub 加速镜像；自定义仓库只用自己的地址
+  # 默认 GitHub 仓库直连失败时，自动尝试 Gitee 镜像与 GitHub 加速镜像；自定义仓库只用自己的地址
   URLS=("$REPO_URL")
   case "$REPO_URL" in
     "https://github.com/chinartcn/ai-latex-studio.git"|"https://github.com/chinartcn/ai-latex-studio")
       URLS+=(
+        "https://gitee.com/gitrtcn/ai-latex-studio.git"
         "https://gh-proxy.com/https://github.com/chinartcn/ai-latex-studio.git"
         "https://ghfast.top/https://github.com/chinartcn/ai-latex-studio.git"
       ) ;;
@@ -185,7 +186,7 @@ else
   done
   if [ "$CLONED" != "1" ]; then
     err "源码克隆失败。请检查网络，或指定镜像仓库后重试："
-    echo "      REPO_URL=https://gh-proxy.com/https://github.com/chinartcn/ai-latex-studio.git ./install.sh"
+    echo "      REPO_URL=https://gitee.com/gitrtcn/ai-latex-studio.git ./install.sh"
     exit 1
   fi
 fi

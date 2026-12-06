@@ -16,13 +16,13 @@ GitHub 直连：
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/chinartcn/ai-latex-studio/main/install.sh)"
 ```
 
-GitHub 镜像（直连失败时使用）：
+Gitee 镜像（国内推荐）：
 
 ```bash
-bash -c "$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/chinartcn/ai-latex-studio/main/install.sh)"
+bash -c "$(curl -fsSL https://gitee.com/gitrtcn/ai-latex-studio/raw/main/install.sh)"
 ```
 
-脚本会检查并自动安装 git / Node，克隆源码到 `~/ai-latex-studio`，随后直接运行 `./setup.sh`。克隆失败会自动尝试 GitHub 加速镜像。
+脚本会检查并自动安装 git / Node，克隆源码到 `~/ai-latex-studio`，随后直接运行 `./setup.sh`。克隆失败会自动尝试 Gitee 镜像与 GitHub 加速镜像。
 
 ### 手动安装
 
