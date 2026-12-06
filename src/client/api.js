@@ -22,6 +22,10 @@ export const getLive = (id) => api(`/api/conversations/${id}/live`);
 export const listAgents = (id) => api(`/api/conversations/${id}/agents`);
 export const listWindows = (id) => api(`/api/conversations/${id}/windows`);
 export const listAllWindows = (id) => api(`/api/conversations/${id}/windows?all=1`);
+export const listTrash = (id) => api(`/api/conversations/${id}/trash`);
+export const trashWidgets = (ids) => api('/api/widgets/trash', { method: 'POST', body: JSON.stringify({ ids }) });
+export const restoreWidgets = (ids) => api('/api/widgets/trash/restore', { method: 'POST', body: JSON.stringify({ ids }) });
+export const purgeWidgets = (ids) => api('/api/widgets/trash/purge', { method: 'POST', body: JSON.stringify({ ids }) });
 export const listArtifacts = (id) => api(`/api/conversations/${id}/artifacts`);
 export const closeWidget = (id) => api(`/api/widgets/${id}/close`, { method: 'POST', body: '{}' });
 export const createFloatWindow = (payload) =>

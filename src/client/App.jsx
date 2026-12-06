@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   answerAsk, closeWidget, createConversation, createFloatWindow, decideShell, deleteConversation,
   emitExtensionEvent, getConversation, getHealth, getJob, getLive,
-  getSettings, killJob, listAgents, listAllWindows, listConversations, listJobs, listPublicExtensions,
-  openWidgetWindow, patchConversation, postUiCallback, putSettings,
-  resumeChat, saveFloat, stopChat, streamChat, uploadFile, updateWidget,
+  getSettings, killJob, listAgents, listAllWindows, listConversations, listJobs, listPublicExtensions, listTrash,
+  openWidgetWindow, patchConversation, postUiCallback, putSettings, purgeWidgets,
+  resumeChat, restoreWidgets, saveFloat, stopChat, streamChat, trashWidgets, uploadFile, updateWidget,
   applyUpdate, getUpdateStatus,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
@@ -483,13 +483,79 @@ const formatElapsed = (ms) => {
   return `${m}m${String(s % 60).padStart(2, '0')}s`;
 };
 
-/* 窗口管理：列出本会话所有悬浮窗（含已关闭），支持聚焦 / 最小化 / 恢复 */
-function WindowPanel({ open, closed, minimizedIds, onFocus, onMinimize, onClose, onReopen, onRestoreAll }) {
-  if (!open.length && !closed.length) {
+/* 窗口管理：列出本会话悬浮窗（含已关闭与回收站），支持批量删除 / 恢复 */
+function WindowPanel({
+  open, closed, trash = [], minimizedIds,
+  onFocus, onMinimize, onClose, onReopen, onRestoreAll, onTrash, onRestore, onPurge,
+}) {
+  const [selected, setSelected] = useState(() => new Set());
+  const allIds = useMemo(() => [...open, ...closed, ...trash].map((w) => w.id), [open, closed, trash]);
+
+  useEffect(() => {
+    setSelected((prev) => {
+      if (!prev.size) return prev;
+      const alive = new Set(allIds);
+      const next = new Set([...prev].filter((id) => alive.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [allIds]);
+
+  const toggle = (id) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const idsIn = (list) => list.filter((w) => selected.has(w.id)).map((w) => w.id);
+  const selectAll = (list) => setSelected((prev) => {
+    const next = new Set(prev);
+    const allSelected = list.length > 0 && list.every((w) => next.has(w.id));
+    list.forEach((w) => { if (allSelected) next.delete(w.id); else next.add(w.id); });
+    return next;
+  });
+  const batchTrash = (list) => {
+    const ids = idsIn(list);
+    if (!ids.length) return;
+    if (!window.confirm(`删除选中的 ${ids.length} 个窗口？删除后可在回收站恢复。`)) return;
+    onTrash?.(ids);
+    setSelected(new Set());
+  };
+  const batchRestore = () => {
+    const ids = idsIn(trash);
+    if (!ids.length) return;
+    onRestore?.(ids);
+    setSelected(new Set());
+  };
+  const batchPurge = () => {
+    const ids = idsIn(trash);
+    if (!ids.length) return;
+    if (!window.confirm(`彻底删除选中的 ${ids.length} 个窗口？此操作不可恢复。`)) return;
+    onPurge?.(ids);
+    setSelected(new Set());
+  };
+
+  if (!open.length && !closed.length && !trash.length) {
     return <div className="window-empty">本会话还没有悬浮窗</div>;
   }
+
+  const deletable = [...open, ...closed];
+  const deletableSelected = idsIn(deletable);
+  const trashSelected = idsIn(trash);
+  const deletableAll = deletable.length > 0 && deletable.every((w) => selected.has(w.id));
+  const trashAll = trash.length > 0 && trash.every((w) => selected.has(w.id));
+
   return (
     <div className="window-panel">
+      {deletable.length > 0 && (
+        <div className="window-batch">
+          <label className="window-check-all">
+            <input type="checkbox" checked={deletableAll} onChange={() => selectAll(deletable)} />
+            全选
+          </label>
+          <span className="muted">已选 {deletableSelected.length}</span>
+          <button className="window-danger" disabled={!deletableSelected.length}
+                  onClick={() => batchTrash(deletable)}>删除选中</button>
+        </div>
+      )}
       {open.length > 0 && (
         <>
           <div className="sidebar-label">已打开 <span className="muted">{open.length}</span></div>
@@ -497,6 +563,8 @@ function WindowPanel({ open, closed, minimizedIds, onFocus, onMinimize, onClose,
             const minimized = minimizedIds.includes(w.id);
             return (
               <div key={w.id} className={`window-row${minimized ? ' is-minimized' : ''}`}>
+                <input className="window-check" type="checkbox" checked={selected.has(w.id)}
+                       onChange={() => toggle(w.id)} aria-label={`选择 ${w.title}`} />
                 <span className={`job-dot ${minimized ? 'job-done' : 'job-running'}`} />
                 <span className="window-name" title={w.title}>{w.title}</span>
                 <span className="window-state">{minimized ? '最小化' : '显示中'}</span>
@@ -521,10 +589,39 @@ function WindowPanel({ open, closed, minimizedIds, onFocus, onMinimize, onClose,
           <div className="sidebar-label">已关闭 <span className="muted">{closed.length}</span></div>
           {closed.map((w) => (
             <div key={w.id} className="window-row is-closed">
+              <input className="window-check" type="checkbox" checked={selected.has(w.id)}
+                     onChange={() => toggle(w.id)} aria-label={`选择 ${w.title}`} />
               <span className="job-dot job-done" />
               <span className="window-name" title={w.title}>{w.title}</span>
               <div className="window-row-actions">
                 <button onClick={() => onReopen(w.id)} title="重新打开">重新打开</button>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+      {trash.length > 0 && (
+        <>
+          <div className="sidebar-label">
+            回收站 <span className="muted">{trash.length}</span>
+          </div>
+          <div className="window-batch">
+            <label className="window-check-all">
+              <input type="checkbox" checked={trashAll} onChange={() => selectAll(trash)} />
+              全选
+            </label>
+            <span className="muted">已选 {trashSelected.length}</span>
+            <button disabled={!trashSelected.length} onClick={batchRestore}>恢复</button>
+            <button className="window-danger" disabled={!trashSelected.length}
+                    onClick={batchPurge}>彻底删除</button>
+          </div>
+          {trash.map((w) => (
+            <div key={w.id} className="window-row is-trash">
+              <input className="window-check" type="checkbox" checked={selected.has(w.id)}
+                     onChange={() => toggle(w.id)} aria-label={`选择 ${w.title}`} />
+              <span className="window-name" title={w.title}>{w.title}</span>
+              <div className="window-row-actions">
+                <button onClick={() => onRestore?.([w.id])} title="从回收站恢复">恢复</button>
               </div>
             </div>
           ))}
@@ -621,6 +718,7 @@ export default function App() {
   const [agentDetailId, setAgentDetailId] = useState(null);
   const [floatWins, setFloatWins] = useState([]);
   const [allWins, setAllWins] = useState([]);
+  const [trashWins, setTrashWins] = useState([]);
   const [minimizedIds, setMinimizedIds] = useState([]);
   // 由 ore.windows.resize 触发的几何覆盖（仅显式缩放时更新，避免轮询覆盖拖拽结果）
   const [floatGeom, setFloatGeom] = useState({});
@@ -1136,9 +1234,11 @@ export default function App() {
     let alive = true;
     let timer;
     const tick = async () => {
-      if (!currentId) { setAgentsList([]); setFloatWins([]); setAllWins([]); return; }
-      // 两个接口相互独立：其中一个失败不应拖累另一个，否则底部栏会整体不显示
-      const [agentRes, windowRes] = await Promise.allSettled([listAgents(currentId), listAllWindows(currentId)]);
+      if (!currentId) { setAgentsList([]); setFloatWins([]); setAllWins([]); setTrashWins([]); return; }
+      // 接口相互独立：其中一个失败不应拖累其他状态
+      const [agentRes, windowRes, trashRes] = await Promise.allSettled([
+        listAgents(currentId), listAllWindows(currentId), listTrash(currentId),
+      ]);
       if (alive) {
         if (agentRes.status === 'fulfilled' && Array.isArray(agentRes.value)) setAgentsList(agentRes.value);
         if (windowRes.status === 'fulfilled' && Array.isArray(windowRes.value)) {
@@ -1146,6 +1246,7 @@ export default function App() {
           setAllWins(all);
           setFloatWins(all.filter((w) => w.status !== 'closed' && w.placement === 'float'));
         }
+        if (trashRes.status === 'fulfilled' && Array.isArray(trashRes.value)) setTrashWins(trashRes.value);
       }
       if (alive) timer = setTimeout(tick, 2500);
     };
@@ -1214,6 +1315,55 @@ export default function App() {
       toast(e.message || '打开失败');
     }
   }, [toast]);
+
+  /* ---------------- 窗口回收站：批量删除 / 恢复 / 彻底删除 ---------------- */
+  const refreshWindowLists = useCallback(async () => {
+    const cid = currentIdRef.current;
+    if (!cid) return;
+    const [windowRes, trashRes] = await Promise.allSettled([listAllWindows(cid), listTrash(cid)]);
+    if (windowRes.status === 'fulfilled' && Array.isArray(windowRes.value)) {
+      setAllWins(windowRes.value);
+      setFloatWins(windowRes.value.filter((w) => w.status !== 'closed' && w.placement === 'float'));
+    }
+    if (trashRes.status === 'fulfilled' && Array.isArray(trashRes.value)) setTrashWins(trashRes.value);
+  }, []);
+
+  const trashFloatWins = useCallback(async (ids) => {
+    if (!ids?.length) return;
+    try {
+      await trashWidgets(ids);
+      const set = new Set(ids);
+      setMinimizedIds((prev) => prev.filter((id) => !set.has(id)));
+      setFloatWins((prev) => prev.filter((w) => !set.has(w.id)));
+      await refreshWindowLists();
+      toast(`已移入回收站（${ids.length} 个）`);
+    } catch (e) {
+      toast(e.message || '删除失败');
+    }
+  }, [refreshWindowLists, toast]);
+
+  const restoreFloatWins = useCallback(async (ids) => {
+    if (!ids?.length) return;
+    try {
+      await restoreWidgets(ids);
+      await refreshWindowLists();
+      toast(`已恢复 ${ids.length} 个窗口`);
+    } catch (e) {
+      toast(e.message || '恢复失败');
+    }
+  }, [refreshWindowLists, toast]);
+
+  const purgeFloatWins = useCallback(async (ids) => {
+    if (!ids?.length) return;
+    try {
+      await purgeWidgets(ids);
+      await refreshWindowLists();
+      toast(`已彻底删除 ${ids.length} 个窗口`);
+    } catch (e) {
+      toast(e.message || '删除失败');
+    }
+  }, [refreshWindowLists, toast]);
+
   const closedFloatWins = allWins.filter((w) => w.status === 'closed' && w.placement === 'float');
   const minimizedWins = floatWins.filter((w) => minimizedIds.includes(w.id));
   const visibleFloatWins = floatWins.filter((w) => !minimizedIds.includes(w.id));
@@ -1327,7 +1477,7 @@ export default function App() {
     const base = [
       { id: 'new-chat', title: '新建对话', group: '会话', hint: 'N', run: () => { void newChat(); } },
       { id: 'toggle-theme', title: '切换白日 / 黑夜主题', group: '外观', run: toggleTheme },
-      { id: 'open-artifacts', title: '打开产物面板（全屏）', group: '面板', run: () => { setSidebarTab('artifacts'); setSidebarOpen(true); setArtifactsFullscreen(true); } },
+      { id: 'open-artifacts', title: '打开产物面板（全屏）', group: '面板', run: () => { setSidebarTab('artifacts'); setSidebarOpen(false); setArtifactsFullscreen(true); } },
       { id: 'open-windows', title: '打开窗口管理', group: '面板', run: () => { setSidebarTab('windows'); setSidebarOpen(true); } },
       { id: 'open-editor', title: '打开 LaTeX 编辑器', group: '面板', run: () => { setEditorSplit(false); setShowEditor(true); } },
       { id: 'split-editor', title: '编辑器分屏（聊天 + 实时预览）', group: '面板', run: () => { setEditorSplit(true); setShowEditor(true); } },
@@ -2129,7 +2279,7 @@ export default function App() {
       </header>
 
       <div className="body">
-        {sidebarOpen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
+        {sidebarOpen && !artifactsFullscreen && <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />}
         <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
           <OreButton variant="hero" onClick={newChat}>＋ 新建对话</OreButton>
           <div className="side-tabs">
@@ -2182,15 +2332,17 @@ export default function App() {
             <React.Suspense fallback={null}>
               <ArtifactsPanel conversationId={currentId}
                               fullscreen={false}
-                              onToggleFullscreen={() => setArtifactsFullscreen(true)}
+                              onToggleFullscreen={() => { setArtifactsFullscreen(true); setSidebarOpen(false); }}
                               onInsert={insertArtifact}
                               onSendToEditor={sendToEditor} toast={toast} />
             </React.Suspense>
           )}
           {sidebarTab === 'windows' && (
-            <WindowPanel open={floatWins} closed={closedFloatWins} minimizedIds={minimizedIds}
+            <WindowPanel open={floatWins} closed={closedFloatWins} trash={trashWins}
+                         minimizedIds={minimizedIds}
                          onFocus={restoreFloat} onMinimize={minimizeFloat} onClose={closeFloat}
-                         onReopen={reopenFloat} onRestoreAll={restoreAllFloats} />
+                         onReopen={reopenFloat} onRestoreAll={restoreAllFloats}
+                         onTrash={trashFloatWins} onRestore={restoreFloatWins} onPurge={purgeFloatWins} />
           )}
           <OreDivider />
           <div className="sidebar-foot">
@@ -2203,7 +2355,7 @@ export default function App() {
           <React.Suspense fallback={null}>
             <ArtifactsPanel conversationId={currentId}
                             fullscreen
-                            onToggleFullscreen={() => { setArtifactsFullscreen(false); setSidebarOpen(true); }}
+                            onToggleFullscreen={() => { setArtifactsFullscreen(false); setSidebarOpen(false); }}
                             onInsert={insertArtifact}
                             onSendToEditor={sendToEditor} toast={toast} />
           </React.Suspense>

@@ -27,17 +27,71 @@ export function getWidget(id) {
   }
 }
 
-export function listWidgets(conversationId) {
+export function listWidgets(conversationId, { includeTrashed = false } = {}) {
   ensureWidgetsDir();
   const out = [];
   for (const f of fs.readdirSync(PATHS.widgets)) {
     if (!f.endsWith('.json')) continue;
     try {
       const w = JSON.parse(fs.readFileSync(path.join(PATHS.widgets, f), 'utf8'));
+      if (!includeTrashed && w.trashed) continue;
       if (!conversationId || w.conversationId === conversationId) out.push(w);
     } catch { /* skip */ }
   }
   return out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+
+/** 回收站：本会话已删除（软删除）的组件 */
+export function listTrashedWidgets(conversationId) {
+  return listWidgets(conversationId, { includeTrashed: true }).filter((w) => w.trashed);
+}
+
+/** 批量移入回收站（软删除，可恢复） */
+export function trashWidgets(ids = []) {
+  const out = [];
+  for (const id of ids) {
+    const w = getWidget(id);
+    if (!w || w.trashed) continue;
+    w.trashed = true;
+    w.trashedAt = now();
+    if (w.status !== 'closed') {
+      w.status = 'closed';
+      w.closedAt = now();
+    }
+    w.updatedAt = now();
+    writeWidget(w);
+    out.push(w);
+  }
+  return out;
+}
+
+/** 从回收站批量恢复（保持原状态，通常是已关闭，可在窗口面板重新打开） */
+export function restoreWidgets(ids = []) {
+  const out = [];
+  for (const id of ids) {
+    const w = getWidget(id);
+    if (!w || !w.trashed) continue;
+    w.trashed = false;
+    delete w.trashedAt;
+    w.updatedAt = now();
+    writeWidget(w);
+    out.push(w);
+  }
+  return out;
+}
+
+/** 彻底删除（不可恢复） */
+export function purgeWidgets(ids = []) {
+  let count = 0;
+  for (const id of ids) {
+    const w = getWidget(id);
+    if (!w || !w.trashed) continue;
+    try {
+      fs.unlinkSync(fileOf(id));
+      count += 1;
+    } catch { /* ignore */ }
+  }
+  return count;
 }
 
 /* ----------------------------- 模板 ----------------------------- */
@@ -476,6 +530,7 @@ export function publicWidget(w) {
     placement: w.placement || 'inline',
     float: w.float || null,
     status: w.status,
+    trashed: Boolean(w.trashed),
     version: w.version,
     doc: w.doc,
     data: w.data,

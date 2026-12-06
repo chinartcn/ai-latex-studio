@@ -414,6 +414,25 @@ app.post('/api/widgets/:id/float', (req, res) => {
   res.json({ ok: true, float: w.float || null });
 });
 
+/* 窗口回收站：批量软删除 / 恢复 / 彻底删除 */
+const widgetIds = (body) => (Array.isArray(body?.ids) ? body.ids : [])
+  .map((x) => String(x || '')).filter(Boolean).slice(0, 500);
+
+app.post('/api/widgets/trash', (req, res) => {
+  const list = widgets.trashWidgets(widgetIds(req.body));
+  res.json({ ok: true, count: list.length, ids: list.map((w) => w.id) });
+});
+
+app.post('/api/widgets/trash/restore', (req, res) => {
+  const list = widgets.restoreWidgets(widgetIds(req.body));
+  res.json({ ok: true, count: list.length, ids: list.map((w) => w.id) });
+});
+
+app.post('/api/widgets/trash/purge', (req, res) => {
+  const count = widgets.purgeWidgets(widgetIds(req.body));
+  res.json({ ok: true, count });
+});
+
 /* 交互界面内嵌 workspace/ 里的 SVG */
 app.get('/api/workspace/svg', (req, res) => {
   const rel = String(req.query.path || '').trim();
@@ -747,6 +766,14 @@ app.get('/api/conversations/:id/windows', (req, res) => {
     ? widgets.listWidgets(req.params.id).filter((w) => w.placement === 'float')
     : widgets.listFloatWidgets(req.params.id);
   res.json(list.map((w) => widgets.publicWidget(w)));
+});
+
+/* 本会话窗口回收站（已软删除、可恢复） */
+app.get('/api/conversations/:id/trash', (req, res) => {
+  if (!store.getConversation(req.params.id)) return res.status(404).json({ error: '会话不存在' });
+  res.json(widgets.listTrashedWidgets(req.params.id)
+    .filter((w) => w.placement === 'float')
+    .map((w) => widgets.publicWidget(w)));
 });
 
 /* 本会话所有带 id 的产物：配方图 / SVG / TikZ / 交互界面 / 后台任务 */
