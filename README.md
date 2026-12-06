@@ -419,8 +419,10 @@ macOS Apple Silicon 用 `node-tectonic-darwin-arm64`，Windows x64 用 `node-tec
 
 ## 许可
 
-本项目代码为 MIT。第三方依赖：
+本项目原创代码以 **MIT License** 发布，完整文本见 [LICENSE](LICENSE)；第三方组件、字体与商标声明汇总在 [NOTICE](NOTICE)。
 
-- `tex/neuralnetwork.sty` 来自 [battlesnake/neural](https://github.com/battlesnake/neural)（Mark K Cowan），**GPL-2.0**，详见 `tex/LICENSE-NEURALNETWORK.txt` 与 `tex/UPSTREAM-README.txt`
-- `oreui-web` 为粉丝自制的非官方 Ore UI 组件库，**MPL-2.0**；仅视觉参考官方 Ore UI，与 Mojang / Microsoft 无关联。作为依赖使用并定制主题无需开源整个项目
-- `showdown`、`katex`、`react`、`vite`、`express` 沿用各自开源许可
+- `tex/neuralnetwork.sty` 来自 [battlesnake/neural](https://github.com/battlesnake/neural)（Mark K Cowan），**GPL-2.0**。本项目在该文件顶部添加了分发/许可说明注释（修改日期 2026-12-06，宏包逻辑未改动），详见 `tex/LICENSE-NEURALNETWORK.txt` 与 `tex/UPSTREAM-README.txt`。
+- `vendor/oreui/assets/fonts/minecraft-regular.woff2`、`minecraft-ten.woff2` 字体作者为 **Jacob Debono**，仅用于非官方粉丝界面的视觉呈现。
+- `oreui-web` 为粉丝自制的非官方 Ore UI 组件库，**MPL-2.0**；仅视觉参考官方 Ore UI。
+- 本项目是**非官方粉丝作品**，与 Mojang Studios / Microsoft 没有任何关联，也未获其认可或授权；“Minecraft”及相关商标归 Mojang Studios / Microsoft 所有。
+- `showdown`、`katex`、`react`、`vite`、`express` 等沿用各自开源许可。

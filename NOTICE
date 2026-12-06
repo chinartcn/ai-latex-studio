@@ -1,0 +1,91 @@
+AI LaTeX Studio · NOTICE
+========================
+
+Copyright (c) 2026 rtcn (chinartcn)
+https://github.com/chinartcn/ai-latex-studio
+
+本文件汇总本项目的第三方组件、字体、商标与非官方声明。
+
+
+1. 本项目许可
+--------------
+
+AI LaTeX Studio 的原创代码以 MIT License 发布，完整文本见根目录 LICENSE。
+
+注意：仓库中包含以 GPL-2.0 分发的第三方文件（见第 2 节）。分发包含这些文件的
+整体时，需同时遵守 GPL-2.0；如果希望以闭源方式分发，请移除或替换该文件。
+
+
+2. tex/neuralnetwork.sty（GPL-2.0）
+-----------------------------------
+
+- 上游项目：battlesnake/neural
+  https://github.com/battlesnake/neural
+- 作者：Mark K Cowan（Mark Kuckian Cowan, mark@battlesnake.co.uk）
+- 许可：GNU General Public License version 2（GPL-2.0）
+  许可说明见 tex/LICENSE-NEURALNETWORK.txt；GPL-2.0 全文可从
+  https://www.gnu.org/licenses/old-licenses/gpl-2.0.html 获取
+- 上游 README：tex/UPSTREAM-README.txt
+
+修改说明：
+- 2026-12-06：AI LaTeX Studio 在该文件顶部添加了分发与许可说明注释
+  （Modification notice）。宏包逻辑未改动。
+- 如后续再修改该文件，应同步更新本 NOTICE 与文件头中的修改日期。
+
+
+3. Minecraft 字体
+-----------------
+
+以下字体文件随 oreui-web 资源一起分发：
+
+- vendor/oreui/assets/fonts/minecraft-regular.woff2
+- vendor/oreui/assets/fonts/minecraft-ten.woff2
+
+字体作者：Jacob Debono
+
+这些字体仅用于本项目非官方粉丝界面的视觉呈现（如切换主题/菜单样式）。
+本项目不代表 Mojang Studios 或 Microsoft，也未获其认可或授权。
+
+
+4. oreui-web 组件库
+-------------------
+
+- 许可：MPL-2.0（以上游声明为准）
+- 性质：粉丝自制的非官方 Ore UI 组件库，仅作视觉参考；
+  不包含 Mojang / Microsoft 的官方代码或官方资源。
+- 作为依赖使用并定制主题，不需要开源整个 AI LaTeX Studio 项目；
+  对 oreui-web 本身的修改仍需遵守 MPL-2.0。
+
+
+5. 非官方声明与商标
+-------------------
+
+- AI LaTeX Studio 是独立的非官方粉丝作品，与 Mojang Studios、Microsoft
+  及其关联公司没有任何关联、合作、赞助或背书关系。
+- “Minecraft”名称、Ore UI 视觉风格及相关商标、版权归
+  Mojang Studios / Microsoft 所有。
+- 本项目不暗示、也不应被理解为获得 Mojang 或 Microsoft 的认可。
+- 如相关权利方认为本项目的某些资源使用不当，请通过仓库 issue 联系，
+  我们会及时调整或移除。
+
+
+6. 其他第三方依赖
+-----------------
+
+主要依赖（各自遵循其开源许可，完整版本与许可见 package-lock.json 及
+各依赖包内 LICENSE 文件）：
+
+- React, React DOM — MIT
+- Vite, esbuild — MIT
+- Express — MIT
+- Showdown — MIT
+- KaTeX — MIT
+- Lit — BSD-3-Clause
+- mathjs — Apache-2.0
+- nerdamer — MIT
+- JSZip — MIT / GPL-3.0（双许可，按 MIT 使用）
+- Tailwind CSS — MIT
+- node-tectonic — MIT（其下载的 Tectonic 引擎与 TeX 宏包遵循各自许可）
+- oreui-web — MPL-2.0（见第 4 节）
+
+如本 NOTICE 与具体依赖包内的许可文本存在冲突，以该依赖包自带的许可文本为准。

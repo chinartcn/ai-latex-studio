@@ -17,9 +17,9 @@ The upstream source states:
 Copyright (C) 2013 Mark Kuckian Cowan.
 
 The original upstream README is included as UPSTREAM-README.txt in this
-directory. The .sty file is bundled unmodified so that AI LaTeX Studio can
-compile neuralnetwork diagrams without requiring a system-wide install of
-the package.
+directory. The .sty file is bundled with a small distribution header added
+by AI LaTeX Studio on 2026-12-06; the package logic itself is unchanged.
+See the project root NOTICE for details.
 
 The rest of AI LaTeX Studio (src/, public/, setup.sh, start.sh, skill.md,
-README.md) is distributed under the MIT License.
+README.md) is distributed under the MIT License (see the root LICENSE file).
