@@ -95,11 +95,11 @@ async function readSSE(resp, onEvent) {
 }
 
 /** SSE 流式对话：onEvent({type:'start'|'delta'|'done'|'error', ...}) */
-export async function streamChat(id, content, stream, onEvent, signal, attachments = []) {
+export async function streamChat(id, content, stream, onEvent, signal, attachments = [], replaceMessageId = '') {
   const resp = await fetch(`/api/conversations/${id}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content, stream, attachments }),
+    body: JSON.stringify({ content, stream, attachments, ...(replaceMessageId ? { replaceMessageId } : {}) }),
     signal,
   });
   if (!resp.ok) {

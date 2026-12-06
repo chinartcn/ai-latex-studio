@@ -821,6 +821,11 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       url: `/uploads/${a.file}`,
     }));
   if (!text && !attachments.length) return res.status(400).json({ error: '消息不能为空' });
+  // 编辑重发：先删掉原提问及其后续消息，再按新内容写入一条用户消息
+  const replaceMessageId = String(req.body?.replaceMessageId || '');
+  if (replaceMessageId && !store.truncateFrom(c.id, replaceMessageId)) {
+    return res.status(404).json({ error: '要替换的消息不存在' });
+  }
   const history = c.messages.map(({ role, content, attachments: att, ask }) => ({ role, content, attachments: att, ask }));
   const userMsg = store.appendMessage(c.id, 'user', text, attachments.length ? { attachments } : {});
   // 上一轮非阻塞 UI 的回调，以及本会话已有组件，注入给模型

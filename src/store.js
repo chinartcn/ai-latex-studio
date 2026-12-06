@@ -116,8 +116,19 @@ export function updateMessage(id, messageId, patch = {}) {
   return m;
 }
 
-export function removeLastAssistant(id) {
+/** 删除指定消息及其之后的所有消息（用于「编辑重发」替换原提问） */
+export function truncateFrom(id, messageId) {
   const c = getConversation(id);
+  if (!c) return false;
+  const idx = c.messages.findIndex((m) => m.id === messageId);
+  if (idx < 0) return false;
+  c.messages = c.messages.slice(0, idx);
+  c.updatedAt = now();
+  writeConversation(c);
+  return true;
+}
+
+export function removeLastAssistant(id) {  const c = getConversation(id);
   if (!c) return false;
   const last = [...c.messages].reverse().find((m) => m.role === 'assistant');
   if (!last) return false;

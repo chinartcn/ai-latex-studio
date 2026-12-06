@@ -3,7 +3,7 @@ import {
   answerAsk, closeWidget, createConversation, createFloatWindow, decideShell, deleteConversation,
   emitExtensionEvent, getConversation, getHealth, getJob, getLive,
   getSettings, killJob, listAgents, listAllWindows, listConversations, listJobs, listPublicExtensions,
-  openWidgetWindow, patchConversation, postUiCallback, putSettings, regenerate,
+  openWidgetWindow, patchConversation, postUiCallback, putSettings,
   resumeChat, saveFloat, stopChat, streamChat, uploadFile, updateWidget,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
@@ -578,6 +578,9 @@ export default function App() {
   const [conversations, setConversations] = useState([]);
   const [currentId, setCurrentId] = useState(null);
   const [messages, setMessages] = useState([]);
+  // 长对话默认只渲染最近几条，避免几十轮消息撑长滚动容器；展开后显示全部
+  const [showAllMessages, setShowAllMessages] = useState(false);
+  const replaceTargetRef = useRef(null);
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState([]);
   const [uploading, setUploading] = useState(false);
@@ -1145,7 +1148,7 @@ export default function App() {
   }, [jobs, toast]);
 
   /* ---------------- 消息操作 ---------------- */
-  const regenerateMessage = useCallback(async (message, isLast) => {
+  const regenerateMessage = useCallback(async (message) => {
     if (latestStreamingRef.current) { toast('正在生成中，请稍后再试'); return; }
     const list = latestMessagesRef.current;
     const idx = list.findIndex((m) => m.id === message.id);
@@ -1154,20 +1157,14 @@ export default function App() {
       if (list[i].role === 'user') { userMsg = list[i]; break; }
     }
     if (!userMsg) { toast('找不到对应的用户消息'); return; }
-    const id = currentIdRef.current;
-    try {
-      if (isLast && id) await regenerate(id);
-    } catch (e) {
-      toast(e.message || '重新生成失败');
-      return;
-    }
-    if (isLast) setMessages((prev) => prev.filter((m) => m.id !== message.id));
-    void sendRef.current?.(userMsg.content);
+    // 用原提问重新生成：替换该提问及其后续内容，避免重复出现同一个问题
+    void sendRef.current?.(userMsg.content, { replaceMessageId: userMsg.id });
   }, [toast]);
 
   const editResendMessage = useCallback((message) => {
+    replaceTargetRef.current = message.id;
     setDraft(String(message.content || ''));
-    toast('已填入输入框，可编辑后发送');
+    toast('已填入输入框，发送后将替换原提问');
     document.querySelector('.composer-input')?.focus();
   }, [toast]);
 
@@ -1449,7 +1446,7 @@ export default function App() {
     setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false, interrupted: true } : m)));
   }, [currentId]);
 
-  const send = useCallback(async (raw) => {
+  const send = useCallback(async (raw, opts) => {
     if (streaming) return;
     const content = (raw ?? draft).trim();
     const atts = attachments;
@@ -1469,6 +1466,15 @@ export default function App() {
       setDraft('');
       setHint('');
       setAttachments([]);
+      // 编辑重发：先移除原提问及之后的消息，服务端也会同步截断，避免出现两个提问
+      const replaceMessageId = String(opts?.replaceMessageId || replaceTargetRef.current || '');
+      replaceTargetRef.current = null;
+      if (replaceMessageId) {
+        setMessages((prev) => {
+          const at = prev.findIndex((m) => m.id === replaceMessageId);
+          return at >= 0 ? prev.slice(0, at) : prev;
+        });
+      }
       setMessages((prev) => prev.map((m) => (
         m.ask && !m.ask.answered ? { ...m, ask: { ...m.ask, answered: true } } : m
       )));
@@ -1559,7 +1565,7 @@ export default function App() {
         } else if (ev.type === 'error') {
           throw new Error(ev.error);
         }
-      }, controller.signal, atts);
+      }, controller.signal, atts, replaceMessageId);
 
       await loadConversations();
     } catch (e) {
@@ -1950,6 +1956,20 @@ export default function App() {
     }
   };
 
+  // 切换会话时重置折叠状态与「编辑重发」目标
+  useEffect(() => {
+    setShowAllMessages(false);
+    replaceTargetRef.current = null;
+  }, [currentId]);
+
+  const MESSAGE_FOLD_LIMIT = 8;
+  const hiddenMessageCount = !showAllMessages && messages.length > MESSAGE_FOLD_LIMIT
+    ? messages.length - MESSAGE_FOLD_LIMIT : 0;
+  const visibleMessages = hiddenMessageCount
+    ? messages.slice(messages.length - MESSAGE_FOLD_LIMIT)
+    : messages;
+  const messageOffset = messages.length - visibleMessages.length;
+
   // 标记「提问之后已经出现过用户消息」——一次 O(n) 反向扫描，避免每帧 O(n²)
   const hasLaterUser = useMemo(() => {
     const flags = new Array(messages.length);
@@ -2097,21 +2117,36 @@ export default function App() {
                 <div className="welcome-note">主题：{theme === 'dark' ? '黑夜' : '白日'} · 右上角一键切换</div>
               </div>
             ) : (
-              messages.map((m, idx) => {
-                return (
-                  <MessageRow key={m.id} message={m} model={settings.model}
-                              streaming={Boolean(m.streaming)} toast={toast}
-                              hasLaterUser={Boolean(m.ask && hasLaterUser[idx])}
-                              onAskAnswer={onAskAnswer}
-                              onUiCallback={onUiCallback} theme={theme}
-                              collapseLines={settings.collapseLines}
-                              isLast={idx === messages.length - 1}
-                              onRegenerate={regenerateMessage}
-                              onEditResend={editResendMessage}
-                              onFix={fixWithAI}
-                              onSendToEditor={sendToEditor} />
-                );
-              })
+              <>
+                {hiddenMessageCount > 0 && (
+                  <div className="msg-fold">
+                    <button type="button" onClick={() => setShowAllMessages(true)}>
+                      展开更早的 {hiddenMessageCount} 条消息
+                    </button>
+                  </div>
+                )}
+                {showAllMessages && messages.length > MESSAGE_FOLD_LIMIT && (
+                  <div className="msg-fold">
+                    <button type="button" onClick={() => setShowAllMessages(false)}>收起更早的消息</button>
+                  </div>
+                )}
+                {visibleMessages.map((m, i) => {
+                  const idx = i + messageOffset;
+                  return (
+                    <MessageRow key={m.id} message={m} model={settings.model}
+                                streaming={Boolean(m.streaming)} toast={toast}
+                                hasLaterUser={Boolean(m.ask && hasLaterUser[idx])}
+                                onAskAnswer={onAskAnswer}
+                                onUiCallback={onUiCallback} theme={theme}
+                                collapseLines={settings.collapseLines}
+                                isLast={idx === messages.length - 1}
+                                onRegenerate={regenerateMessage}
+                                onEditResend={editResendMessage}
+                                onFix={fixWithAI}
+                                onSendToEditor={sendToEditor} />
+                  );
+                })}
+              </>
             )}
             {inlineJobs.length > 0 && (
               <div className="jobs-inline-list">
