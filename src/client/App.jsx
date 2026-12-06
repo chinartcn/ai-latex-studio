@@ -146,17 +146,20 @@ const agentStatusLabel = (s) => ({
 }[s] || s);
 
 /* 子 agent 面板：状态、轮次、结果、最近输出 */
-function AgentsBar({ agents, open, onToggle, detailId, onSelect }) {
+function AgentsBar({ agents, open, onToggle, detailId, onSelect, onClose }) {
   if (!agents.length) return null;
   const running = agents.filter((a) => a.status === 'running').length;
   const detail = agents.find((a) => a.id === detailId);
   return (
     <div className="jobs-bar agents-bar">
-      <button className="jobs-toggle" onClick={onToggle}>
-        <span className="jobs-count">{agents.length} 个子 agent</span>
-        {running > 0 && <span className="jobs-running">{running} 个运行中</span>}
-        <span className="jobs-caret">{open ? '▾' : '▸'}</span>
-      </button>
+      <div className="bar-head">
+        <button className="jobs-toggle" onClick={onToggle}>
+          <span className="jobs-count">{agents.length} 个子 agent</span>
+          {running > 0 && <span className="jobs-running">{running} 个运行中</span>}
+          <span className="jobs-caret">{open ? '▾' : '▸'}</span>
+        </button>
+        <button className="bar-close" onClick={onClose} title="关闭子 agent 栏">×</button>
+      </div>
       {open && (
         <div className="jobs-panel">
           <div className="jobs-list">
@@ -318,9 +321,11 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [jobs, setJobs] = useState([]);
   const [jobsOpen, setJobsOpen] = useState(false);
+  const [jobsBarHidden, setJobsBarHidden] = useState(false);
   const [jobDetail, setJobDetail] = useState(null);
   const [agentsList, setAgentsList] = useState([]);
   const [agentsOpen, setAgentsOpen] = useState(false);
+  const [agentsBarHidden, setAgentsBarHidden] = useState(false);
   const [agentDetailId, setAgentDetailId] = useState(null);
   const [floatWins, setFloatWins] = useState([]);
   const [shellAsk, setShellAsk] = useState(null);
@@ -614,7 +619,7 @@ export default function App() {
     if (booted.current) return; // 防止 StrictMode 开发模式下重复建会话
     booted.current = true;
     (async () => {
-      await Promise.all([loadHealth(), getSettings().then(setSettings).catch(() => {}), loadExtUi()]);
+      await Promise.all([loadHealth(), getSettings().then((s) => setSettings((prev) => ({ ...prev, ...s }))).catch(() => {}), loadExtUi()]);
       let list = await loadConversations();
       if (!list.length) {
         await createConversation();
@@ -638,6 +643,10 @@ export default function App() {
     const timer = setInterval(() => { void loadExtUi(); }, 5000);
     return () => clearInterval(timer);
   }, [loadExtUi]);
+
+  // 关闭后若任务/子 agent 清空，则允许下次重新显示
+  useEffect(() => { if (!jobs.length) setJobsBarHidden(false); }, [jobs.length]);
+  useEffect(() => { if (!agentsList.length) setAgentsBarHidden(false); }, [agentsList.length]);
 
   // 轮询当前会话的后台任务，聊天框下方显示数量与详情
   useEffect(() => {
@@ -1074,16 +1083,27 @@ export default function App() {
   const onStreamToggle = async (v) => {
     try {
       const next = await putSettings({ STREAM: v });
-      setSettings(next);
+      setSettings((prev) => ({ ...prev, ...next }));
     } catch (e) { toast(e.message); }
   };
 
   // 聊天栏下方的 Shell 开关：关闭时 AI 不可调用 shell 工具
   const onShellToggle = async (v) => {
+    // 先乐观更新，避免旧服务端返回不完整字段时界面立即回退
+    setSettings((prev) => ({ ...prev, shellEnabled: v }));
     try {
-      const next = await putSettings({ SHELL_ENABLED: v });
-      setSettings(next);
+      const next = await putSettings({ SHELL_ENABLED: v, SHELL_PERMISSION: settings.shellPermission || 'readonly' });
+      setSettings((prev) => ({ ...prev, ...next }));
     } catch (e) { toast(e.message); }
+  };
+
+  const onShellPermissionChange = async (e) => {
+    const value = e.target.value;
+    setSettings((prev) => ({ ...prev, shellPermission: value }));
+    try {
+      const next = await putSettings({ SHELL_PERMISSION: value });
+      setSettings((prev) => ({ ...prev, ...next }));
+    } catch (err) { toast(err.message); }
   };
 
   const onShellDecision = useCallback(async (approved) => {
@@ -1096,8 +1116,6 @@ export default function App() {
       toast(e.message || '提交失败');
     }
   }, [shellAsk, toast]);
-
-  const shellPermLabel = { readonly: '仅读取', workspace: '工作区', full: '完全控制' }[settings.shellPermission] || '仅读取';
 
   const texBadge = health?.tex?.ready
     ? { text: `✓ TeX ${health.tex.tex}`, variant: 'informative' }
@@ -1234,10 +1252,20 @@ export default function App() {
                 <OreSwitch checked={Boolean(settings.stream)} onChange={onStreamToggle} disabled={streaming} />
                 <span>流式输出</span>
               </div>
-              <div className="switch-wrap" title="开启后 AI 可在权限范围内调用 shell 工具">
-                <OreSwitch checked={Boolean(settings.shellEnabled)} onChange={onShellToggle} disabled={streaming} />
-                <span>Shell · {shellPermLabel}</span>
-              </div>
+              <button type="button"
+                      className={`perm-toggle${settings.shellEnabled ? ' on' : ''}`}
+                      onClick={() => onShellToggle(!settings.shellEnabled)}
+                      disabled={streaming}
+                      title="开启/关闭 Shell 工具">
+                Shell {settings.shellEnabled ? '已开启' : '已关闭'}
+              </button>
+              <select className="perm-select" value={settings.shellPermission || 'readonly'}
+                      onChange={onShellPermissionChange} disabled={streaming}
+                      title="Shell 权限：仅读取 / 工作区内修改 / 完全控制">
+                <option value="readonly">仅读取</option>
+                <option value="workspace">工作区内修改</option>
+                <option value="full">完全控制</option>
+              </select>
               <span className="composer-tip">公式与图形在回复结束后自动排版</span>
               {streaming ? (
                 <OreButton color="secondary" onClick={stopStream}>■ 停止生成</OreButton>
@@ -1251,15 +1279,18 @@ export default function App() {
 
           <ExtensionSlot slot="chat.belowComposer" items={extUi} />
 
-          {jobs.length > 0 && (
+          {jobs.length > 0 && !jobsBarHidden && (
             <div className="jobs-bar">
-              <button className="jobs-toggle" onClick={() => setJobsOpen((v) => !v)}>
-                <span className="jobs-count">{jobs.length} 个后台任务</span>
-                {jobs.some((j) => j.status === 'running') && (
-                  <span className="jobs-running">{jobs.filter((j) => j.status === 'running').length} 个运行中</span>
-                )}
-                <span className="jobs-caret">{jobsOpen ? '▾' : '▸'}</span>
-              </button>
+              <div className="bar-head">
+                <button className="jobs-toggle" onClick={() => setJobsOpen((v) => !v)}>
+                  <span className="jobs-count">{jobs.length} 个后台任务</span>
+                  {jobs.some((j) => j.status === 'running') && (
+                    <span className="jobs-running">{jobs.filter((j) => j.status === 'running').length} 个运行中</span>
+                  )}
+                  <span className="jobs-caret">{jobsOpen ? '▾' : '▸'}</span>
+                </button>
+                <button className="bar-close" onClick={() => setJobsBarHidden(true)} title="关闭任务栏">×</button>
+              </div>
               {jobsOpen && (
                 <div className="jobs-panel">
                   <div className="jobs-list">
@@ -1302,10 +1333,13 @@ export default function App() {
               )}
             </div>
           )}
-          <AgentsBar agents={agentsList} open={agentsOpen}
-                     onToggle={() => setAgentsOpen((v) => !v)}
-                     detailId={agentDetailId}
-                     onSelect={(id) => setAgentDetailId((cur) => (cur === id ? null : id))} />
+          {agentsList.length > 0 && !agentsBarHidden && (
+            <AgentsBar agents={agentsList} open={agentsOpen}
+                       onToggle={() => setAgentsOpen((v) => !v)}
+                       onClose={() => setAgentsBarHidden(true)}
+                       detailId={agentDetailId}
+                       onSelect={(id) => setAgentDetailId((cur) => (cur === id ? null : id))} />
+          )}
         </main>
       </div>
 
@@ -1318,7 +1352,7 @@ export default function App() {
       )}
 
       <SettingsDrawer open={showSettings} onClose={() => setShowSettings(false)}
-                      onSaved={(s) => { setSettings(s); loadHealth(); }} toast={toast} />
+                      onSaved={(s) => { setSettings((prev) => ({ ...prev, ...s })); loadHealth(); }} toast={toast} />
       <ExtensionsModal open={showExtensions} onClose={() => setShowExtensions(false)}
                        toast={toast} onChanged={loadExtUi} />
       {shellAsk && (

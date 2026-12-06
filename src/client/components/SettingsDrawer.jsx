@@ -97,7 +97,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
       if (apiKey.trim()) patch.OPENAI_API_KEY = apiKey.trim();
       if (bochaApiKey.trim()) patch.BOCHA_API_KEY = bochaApiKey.trim();
       const next = await putSettings(patch);
-      setForm(next);
+      setForm((prev) => ({ ...prev, ...next }));
       setApiKey('');
       setBochaApiKey('');
       onSaved?.(next);
@@ -207,13 +207,18 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
           </label>
 
           <div className="search-sources">
-            {BUILTIN_SOURCES.map((src) => (
-              <div className="switch-row" key={src.id}>
-                <OreSwitch checked={(form.searchSources || []).includes(src.id)}
-                           onChange={() => toggleSource(src.id)} />
-                <span>{src.label}</span>
-              </div>
-            ))}
+            {BUILTIN_SOURCES.map((src) => {
+              const on = (form.searchSources || []).includes(src.id);
+              return (
+                <button type="button" key={src.id}
+                        className={`source-toggle${on ? ' on' : ''}`}
+                        onClick={() => toggleSource(src.id)}
+                        aria-pressed={on}>
+                  <span className="source-check">{on ? '✓' : '○'}</span>
+                  <span>{src.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {(form.searchSources || []).includes('bocha') && (
@@ -254,8 +259,10 @@ export function SettingsDrawer({ open, onClose, onSaved, toast }) {
                     <option value="bocha">Bocha</option>
                     <option value="duckduckgo">DuckDuckGo</option>
                   </select>
-                  <OreSwitch checked={src.enabled !== false}
-                             onChange={(v) => updateCustom(idx, { enabled: v })} />
+                  <input type="checkbox" className="custom-enable"
+                         checked={src.enabled !== false}
+                         onChange={(e) => updateCustom(idx, { enabled: e.target.checked })}
+                         title="启用该来源" />
                   <button className="custom-remove" onClick={() => removeCustom(idx)} title="移除来源">✕</button>
                 </div>
                 <input value={src.url || ''} placeholder={
