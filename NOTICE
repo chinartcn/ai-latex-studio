@@ -10,10 +10,26 @@ https://github.com/chinartcn/ai-latex-studio
 1. 本项目许可
 --------------
 
-AI LaTeX Studio 的原创代码以 MIT License 发布，完整文本见根目录 LICENSE。
+AI LaTeX Studio 的原创代码（src/、脚本、文档等）以 MIT License 发布，完整文本
+见根目录 LICENSE。
 
-注意：仓库中包含以 GPL-2.0 分发的第三方文件（见第 2 节）。分发包含这些文件的
-整体时，需同时遵守 GPL-2.0；如果希望以闭源方式分发，请移除或替换该文件。
+仓库中还包含以下**独立第三方文件/资源**，它们保留各自的许可：
+
+- tex/neuralnetwork.sty — GPL-2.0（见第 2 节）
+- vendor/oreui/* — MPL-2.0（见第 4 节）
+- vendor/lit/lit.global.js — BSD-3-Clause（见第 6 节）
+- vendor/oreui/assets/fonts/* — 见第 3 节
+
+这些文件与项目原创代码之间是**聚合（aggregation）**关系，而不是链接或合并：
+
+- neuralnetwork.sty 由 TeX 引擎在编译时按文件加载，不与本项目的 JavaScript /
+  Node.js 代码链接，也不与其合并成一个作品，因此不构成 GPL 派生作品；
+- oreui / lit 是独立的浏览器资源，通过静态文件或 `<script>` 引入。
+
+所以：**项目整体仍以 MIT 分发**（与 package.json 的 "license": "MIT" 一致）。
+只有当你修改或再分发上述第三方文件本身时，才需要遵守它们各自的许可条款
+（例如 GPL-2.0 对 neuralnetwork.sty 修改版的要求、MPL-2.0 对 oreui 修改文件
+的要求）。
 
 
 2. tex/neuralnetwork.sty（GPL-2.0）
@@ -41,20 +57,35 @@ AI LaTeX Studio 的原创代码以 MIT License 发布，完整文本见根目录
 - vendor/oreui/assets/fonts/minecraft-regular.woff2
 - vendor/oreui/assets/fonts/minecraft-ten.woff2
 
-字体作者：Jacob Debono
+署名与来源：
+
+- `minecraft-regular.woff2`：由 **Jacob Debono** 于 2017 年制作，保留其署名。
+- `minecraft-ten.woff2`：**不是 Jacob Debono 的作品**。该文件内部没有版权/作者
+  字段；据项目记录，它于 2019-09-08 使用 FontCreator 另行制作，作者信息缺失。
+  如果你是作者或权利人，请通过仓库 issue 联系，我们会补充署名或按要求移除。
 
 这些字体仅用于本项目非官方粉丝界面的视觉呈现（如切换主题/菜单样式）。
 本项目不代表 Mojang Studios 或 Microsoft，也未获其认可或授权。
 
 
-4. oreui-web 组件库
--------------------
+4. oreui-web 组件库（MPL-2.0）
+-----------------------------
 
-- 许可：MPL-2.0（以上游声明为准）
+- 上游：oreui-web 0.0.1（https://github.com/katorlys/OreUI）
+- 许可：Mozilla Public License 2.0（MPL-2.0），全文见 vendor/oreui/LICENSE
 - 性质：粉丝自制的非官方 Ore UI 组件库，仅作视觉参考；
   不包含 Mojang / Microsoft 的官方代码或官方资源。
-- 作为依赖使用并定制主题，不需要开源整个 AI LaTeX Studio 项目；
-  对 oreui-web 本身的修改仍需遵守 MPL-2.0。
+
+本项目对 vendor/oreui/ 的修改情况（MPL-2.0 §3.3）：
+
+- `vendor/oreui/oreui.css`：与上游 0.0.1 的 dist/styles.css 逐字节一致，**未修改**。
+- `vendor/oreui/assets/fonts/*.woff2`：与上游 0.0.1 的对应字体文件一致，**未修改**。
+- `vendor/oreui/oreui.bundle.js`：由上游组件打包成的浏览器 IIFE 单文件（便于通过
+  `<script>` 直接加载），打包过程不改变组件行为；如后续在此文件上做修改，
+  将在此标注日期与内容。
+
+作为依赖使用并定制主题，不需要开源整个 AI LaTeX Studio 项目；
+对 oreui-web 文件本身的修改仍需遵守 MPL-2.0（需保留许可并标注修改）。
 
 
 5. 非官方声明与商标
@@ -69,10 +100,17 @@ AI LaTeX Studio 的原创代码以 MIT License 发布，完整文本见根目录
   我们会及时调整或移除。
 
 
-6. 其他第三方依赖
------------------
+6. 其他第三方依赖与 vendored 文件
+---------------------------------
 
-主要依赖（各自遵循其开源许可，完整版本与许可见 package-lock.json 及
+6.1 vendor/lit/lit.global.js
+- 组件：Lit 3.3.3
+- 许可：BSD-3-Clause
+- 版权：Copyright (c) 2017 Google LLC. All rights reserved.
+- 说明：该文件是 Lit 的浏览器 IIFE 打包副本，作为独立静态文件分发，未修改；
+  完整 BSD-3-Clause 文本见 vendor/lit/LICENSE。
+
+6.2 其它主要依赖（各自遵循其开源许可，完整版本与许可见 package-lock.json 及
 各依赖包内 LICENSE 文件）：
 
 - React, React DOM — MIT
@@ -80,7 +118,6 @@ AI LaTeX Studio 的原创代码以 MIT License 发布，完整文本见根目录
 - Express — MIT
 - Showdown — MIT
 - KaTeX — MIT
-- Lit — BSD-3-Clause
 - mathjs — Apache-2.0
 - nerdamer — MIT
 - JSZip — MIT / GPL-3.0（双许可，按 MIT 使用）
