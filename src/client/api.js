@@ -14,6 +14,7 @@ export async function api(url, options = {}) {
 export const getHealth = (refresh = false) => api(`/api/health${refresh ? '?refresh=1' : ''}`);
 export const getSettings = () => api('/api/settings');
 export const putSettings = (patch) => api('/api/settings', { method: 'PUT', body: JSON.stringify(patch) });
+export const testMcpServer = (payload) => api('/api/mcp/test', { method: 'POST', body: JSON.stringify(payload) });
 export const getSkill = async () => (await fetch('/api/skill')).text();
 export const listConversations = () => api('/api/conversations');
 export const createConversation = () => api('/api/conversations', { method: 'POST', body: '{}' });

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { checkUpdate, getAbout, getHealth, getSettings, putSettings } from '../api.js';
+import { checkUpdate, getAbout, getHealth, getSettings, putSettings, testMcpServer } from '../api.js';
 import { OreButton, OreDivider, OreSwitch } from './Ore.jsx';
 
 const EMPTY = {
@@ -9,7 +9,7 @@ const EMPTY = {
   shellEnabled: false, shellPermission: 'readonly',
   shellConfirm: { readonly: 'none', workspace: 'dangerous', full: 'all' },
   searchSources: ['searchfree', 'uapis'], searchMode: 'order', hasBochaKey: false,
-  duckduckgoApiUrl: '', searchCustomSources: [],
+  duckduckgoApiUrl: '', searchCustomSources: [], mcpServers: [],
 };
 
 const BUILTIN_SOURCES = [
@@ -31,6 +31,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
   const [about, setAbout] = useState(null);
   const [updateInfo, setUpdateInfo] = useState(null);
   const [checking, setChecking] = useState(false);
+  const [mcpTests, setMcpTests] = useState({});
 
   useEffect(() => {
     if (!open) return;
@@ -39,6 +40,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
       ...s,
       searchSources: Array.isArray(s.searchSources) ? s.searchSources : EMPTY.searchSources,
       searchCustomSources: Array.isArray(s.searchCustomSources) ? s.searchCustomSources : [],
+      mcpServers: Array.isArray(s.mcpServers) ? s.mcpServers : [],
     })).catch((e) => toast(e.message));
     setApiKey('');
     setBochaApiKey('');
@@ -78,6 +80,51 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
     ...f,
     searchCustomSources: (f.searchCustomSources || []).filter((_, i) => i !== idx),
   }));
+
+  const addMcp = () => setForm((f) => ({
+    ...f,
+    mcpServers: [...(f.mcpServers || []), {
+      id: `mcp-${Date.now().toString(36)}`,
+      name: '',
+      url: '',
+      enabled: true,
+      hasToken: false,
+      _newToken: '',
+    }],
+  }));
+
+  const updateMcp = (idx, patch) => setForm((f) => ({
+    ...f,
+    mcpServers: (f.mcpServers || []).map((s, i) => (i === idx ? { ...s, ...patch } : s)),
+  }));
+
+  const removeMcp = (idx) => setForm((f) => ({
+    ...f,
+    mcpServers: (f.mcpServers || []).filter((_, i) => i !== idx),
+  }));
+
+  const testMcp = async (idx) => {
+    const srv = (form.mcpServers || [])[idx];
+    if (!srv) return;
+    setMcpTests((t) => ({ ...t, [srv.id]: '测试中…' }));
+    try {
+      const r = await testMcpServer({
+        id: srv.id,
+        name: srv.name,
+        url: srv.url,
+        token: srv._newToken || undefined,
+      });
+      const names = (r.tools || []).map((x) => x.name).slice(0, 4).join(', ');
+      setMcpTests((t) => ({
+        ...t,
+        [srv.id]: r.count
+          ? `连接成功：${r.count} 个工具${names ? `（${names}${r.count > 4 ? '…' : ''}）` : ''}`
+          : '连接成功，但没有可用工具',
+      }));
+    } catch (e) {
+      setMcpTests((t) => ({ ...t, [srv.id]: `测试失败：${e.message}` }));
+    }
+  };
 
   const setConfirm = (mode, value) => {
     if (value === 'none') {
@@ -120,6 +167,13 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
           args: s.args || '',
           enabled: s.enabled !== false,
           apiKey: s._newKey || '',
+        }))),
+        MCP_SERVERS: JSON.stringify((form.mcpServers || []).map((s) => ({
+          id: s.id,
+          name: s.name || '',
+          url: s.url || '',
+          enabled: s.enabled !== false,
+          token: s._newToken || '',
         }))),
       };
       if (apiKey.trim()) patch.OPENAI_API_KEY = apiKey.trim();
@@ -367,6 +421,42 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
                            : (src.hasApiKey ? '已配置，留空保持' : 'API Key（DuckDuckGo 可留空）')
                        }
                        onChange={(e) => updateCustom(idx, { _newKey: e.target.value })} autoComplete="off" />
+              </div>
+            ))}
+          </div>
+
+          <OreDivider />
+          <div className="panel-kicker">MCP · 工具服务器</div>
+          <div className="custom-sources">
+            <div className="custom-sources-head">
+              <span>MCP Server</span>
+              <OreButton color="secondary" onClick={addMcp}>＋ 添加</OreButton>
+            </div>
+            {(form.mcpServers || []).length === 0 && (
+              <div className="custom-empty">
+                连接远程 MCP Server 后，其工具会以 <code>mcp_服务器名_工具名</code> 自动加入模型可用工具。
+              </div>
+            )}
+            {(form.mcpServers || []).map((srv, idx) => (
+              <div className="custom-source" key={srv.id}>
+                <div className="custom-source-row">
+                  <input value={srv.name || ''} placeholder="名称（可选）"
+                         onChange={(e) => updateMcp(idx, { name: e.target.value })} />
+                  <input type="checkbox" className="custom-enable"
+                         checked={srv.enabled !== false}
+                         onChange={(e) => updateMcp(idx, { enabled: e.target.checked })}
+                         title="启用该服务器" />
+                  <button className="custom-remove" onClick={() => removeMcp(idx)} title="移除服务器">✕</button>
+                </div>
+                <input value={srv.url || ''} placeholder="MCP Streamable HTTP 端点，如 https://example.com/mcp"
+                       onChange={(e) => updateMcp(idx, { url: e.target.value })} />
+                <input type="password" value={srv._newToken || ''}
+                       placeholder={srv.hasToken ? '已配置 Token，留空保持' : 'Bearer Token（可选）'}
+                       onChange={(e) => updateMcp(idx, { _newToken: e.target.value })} autoComplete="off" />
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <OreButton color="secondary" onClick={() => testMcp(idx)}>测试连接</OreButton>
+                  {mcpTests[srv.id] && <small>{mcpTests[srv.id]}</small>}
+                </div>
               </div>
             ))}
           </div>

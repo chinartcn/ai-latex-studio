@@ -10,6 +10,7 @@ import { TOOL_DEFS, executeTool, listArtifactsForUI } from './tools.js';
 import * as workspace from './workspace.js';
 import * as widgets from './widgets.js';
 import * as logs from './logs.js';
+import * as mcp from './mcp.js';
 import { renderMessage, renderLatex, detectToolchain, parseBlocks } from './render.js';
 import * as jobs from './jobs.js';
 import * as agents from './agents.js';
@@ -510,6 +511,22 @@ app.delete('/api/logs', (req, res) => {
   logs.clearLogs();
   res.json({ ok: true });
 });
+
+/* 测试 MCP 服务器：返回其工具列表 */
+app.post('/api/mcp/test', asyncRoute(async (req, res) => {
+  try {
+    const body = req.body || {};
+    let server = body;
+    if (!body.token && body.id) {
+      const saved = mcp.getServers().find((s) => s.id === String(body.id));
+      if (saved) server = { ...saved, ...body, token: saved.token };
+    }
+    const tools = await mcp.testServer(server);
+    res.json({ ok: true, count: tools.length, tools });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+}));
 
 app.get('/api/settings', (req, res) => res.json(publicSettings()));
 app.put('/api/settings', (req, res) => res.json(updateSettings(req.body || {})));
@@ -1158,9 +1175,13 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   const toolMeta = () => (toolRuns.length ? { tools: toolRuns } : {});
 
   try {
-    const tools = s.ENABLE_TOOLS
-      ? TOOL_DEFS.filter((t) => t?.function?.name !== 'shell' || s.SHELL_ENABLED)
-      : undefined;
+    let tools;
+    if (s.ENABLE_TOOLS) {
+      const base = TOOL_DEFS.filter((t) => t?.function?.name !== 'shell' || s.SHELL_ENABLED);
+      let mcpDefs = [];
+      try { mcpDefs = await mcp.toolDefsForChat(); } catch { mcpDefs = []; }
+      tools = [...base, ...mcpDefs];
+    }
     let convo = messages;
     let roundLimit = s.MAX_TOOL_ROUNDS || 120;
     const roundChunk = Math.max(10, Number(s.MAX_TOOL_ROUNDS) || 120);
@@ -1336,7 +1357,9 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
           void extensions.emitHook('tool:before', {
             conversationId: c.id, name, args, id: call.id,
           });
-          content = await executeTool(name, args, toolCtx);
+          content = mcp.isMcpTool(name)
+            ? await mcp.runTool(name, args)
+            : await executeTool(name, args, toolCtx);
         } catch (e) {
           content = `工具 ${name} 执行失败：${e?.message || e}`;
         }

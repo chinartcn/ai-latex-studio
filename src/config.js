@@ -78,6 +78,7 @@ const DEFAULTS = {
   BOCHA_API_KEY: '',
   DUCKDUCKGO_API_URL: 'https://duckduckgo-api.vercel.app',
   SEARCH_CUSTOM_SOURCES: '[]',
+  MCP_SERVERS: '[]',
 };
 
 export function env(key, fallback) {
@@ -103,6 +104,7 @@ const SETTING_KEYS = [
   'SHELL_ENABLED', 'SHELL_PERMISSION',
   'SHELL_CONFIRM_READONLY', 'SHELL_CONFIRM_WORKSPACE', 'SHELL_CONFIRM_FULL',
   'SEARCH_SOURCES', 'SEARCH_MODE', 'BOCHA_API_KEY', 'DUCKDUCKGO_API_URL', 'SEARCH_CUSTOM_SOURCES',
+  'MCP_SERVERS',
 ];
 
 export function getSettings() {
@@ -144,6 +146,11 @@ export function parseCustomSources(raw) {
   }
 }
 
+/** 解析 MCP 服务器列表（损坏时返回空数组） */
+export function parseMcpServers(raw) {
+  return parseCustomSources(raw);
+}
+
 export function publicSettings() {
   const s = getSettings();
   const sources = String(s.SEARCH_SOURCES ?? '')
@@ -180,6 +187,13 @@ export function publicSettings() {
       enabled: src?.enabled !== false,
       hasApiKey: Boolean(src?.apiKey),
     })).filter((src) => src.id),
+    mcpServers: parseMcpServers(s.MCP_SERVERS).map((srv) => ({
+      id: String(srv?.id || ''),
+      name: String(srv?.name || ''),
+      url: String(srv?.url || ''),
+      enabled: srv?.enabled !== false,
+      hasToken: Boolean(srv?.token),
+    })).filter((srv) => srv.id),
   };
 }
 
@@ -211,6 +225,25 @@ export function updateSettings(patch) {
           apiKey: src?.apiKey ? String(src.apiKey) : String(prev?.apiKey || ''),
         };
       }).filter((src) => src.id));
+      continue;
+    }
+    if (k === 'MCP_SERVERS' && v !== undefined && v !== null && v !== '') {
+      // 前端不会回传已保存的 token：按 id 合并，空值沿用旧 Token
+      const incoming = parseMcpServers(v);
+      const existing = parseMcpServers(
+        Object.prototype.hasOwnProperty.call(overrides, k) ? overrides[k] : env(k),
+      );
+      const prevById = new Map(existing.map((srv) => [String(srv?.id || ''), srv]));
+      overrides[k] = JSON.stringify(incoming.map((srv) => {
+        const prev = prevById.get(String(srv?.id || '')) || {};
+        return {
+          id: String(srv?.id || ''),
+          name: String(srv?.name || ''),
+          url: String(srv?.url || ''),
+          enabled: srv?.enabled !== false,
+          token: srv?.token ? String(srv.token) : String(prev?.token || ''),
+        };
+      }).filter((srv) => srv.id));
       continue;
     }
     if (v === undefined || v === null || v === '') {

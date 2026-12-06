@@ -12,6 +12,7 @@
 
 ### 新增
 
+- MCP 工具服务器：设置中可添加远程 MCP Server（Streamable HTTP）、Token 与启停状态，支持「测试连接」；服务器工具会自动以 `mcp_<服务器名>_<工具名>` 加入模型可用工具，参数按其 JSON Schema 直传，返回文本或 `structuredContent`。新增 `MCP_SERVERS` 配置与 `/api/mcp/test`。
 - 搜索自定义来源新增 **MCP Server** 类型：可填写远程 Streamable HTTP 端点、Bearer Token、工具名与参数模板；工具名留空时自动从 `tools/list` 选择搜索类工具，支持 JSON / SSE 响应与 Markdown/裸链接文本归一化。
 - 全局日志：新增 `log` 工具与 `/api/logs`（GET / POST / DELETE，已开放 CORS），可写入、读取、清空跨会话共享的日志；widget 与扩展可用 `ore.log(...)` / `ore.log.read(...)` / `ore.log.clear()`，模型、会话、widget、扩展读取的是同一份日志。日志持久化在 `data/logs.jsonl`，保留最近 2000 条。
 - Ore API 1.7.0：新增 `ore.log` 全局日志 API。
