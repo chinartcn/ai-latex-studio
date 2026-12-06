@@ -289,11 +289,11 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
   sandbox.globalThis = sandbox;
   const context = vm.createContext(sandbox);
   const fn = vm.runInContext(
-    `(async function (ctx, canvas, ore, width, height) {\n${src}\n})`,
+    `(async function () {\n${src}\n})`,
     context,
     { timeout: 5000, filename: 'canvas-script.js' },
   );
-  return fn(ctx, ctx.canvas, helpers, ctx.canvas.width, ctx.canvas.height);
+  return fn();
 }
 
 /** 无 Path2D 的后端（node-canvas）用：把 SVG path 数据直接画到 ctx 当前路径 */
