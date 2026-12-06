@@ -520,6 +520,7 @@ console.log(window.ChartHelper.hello());
 | 检查是否可用 | `ore.supports('lit')` |
 | 拿到运行时 | `ore.lit`（等价 `window.Lit`）：`html` `css` `LitElement` `OreElement` 及指令 |
 | light DOM 基类 | `class X extends ore.lit.OreElement`（渲染到 light DOM，Tailwind 生效） |
+| Ore UI 组件 | `ore.lit.OreButton` / `ore.lit.OreTextfield` …，完整表 `ore.lit.oreui` / `ore.lit.ui` |
 | 指令 | `repeat` `classMap` `styleMap` `when` `choose` `guard` `cache` `live` `keyed` |
 
 ```js

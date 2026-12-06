@@ -290,7 +290,17 @@ render() {
 
 ## 9. 与 oreui-web 组件配合
 
-- 属性用 `.prop=${}`，事件用 `@event-name=${}`；`ore-button` 的点击可用 `@click`。
+运行时已把 Ore UI 组件直接挂到 `ore.lit`，默认优先用 `ore-*`：
+
+```js
+const { OreButton, OreTextfield, OreSwitch, oreui } = ore.lit;
+```
+
+- `ore.lit.OreXxx`：组件类，等价于 `oreui.OreXxx`。
+- `ore.lit.oreui` / `ore.lit.ui`：完整组件表（bundle 已注册所有标签）。
+- 模板里可直接写 `<ore-button>`、`<ore-textfield>`、`<ore-switch>` 等；原生 `<button>` / `<input>` 只在需要高度自定义时使用。
+
+- 属性用 `.prop=${}`，事件用 `@event-name=${}`；`ore-button` 的点击可用 `@click`，`ore-textfield` 监听 `@input`（`e.target.value`）。
 - 不要把 `<ore-button>` 放进每次全量重渲染的高频列表里；用 `repeat` 的稳定 key，Lit 只会更新变化部分。
 - 复杂组件优先用 oreui 自带组件（`<ore-card>`、`<ore-textfield>`、`<ore-switch>`、`<ore-progress-bar>`），Lit 负责组合与状态。
 

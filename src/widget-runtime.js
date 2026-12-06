@@ -956,6 +956,14 @@
   /* 14. oreui-web 完整组件库（bundle 加载成功时可用） */
   ore.ui = window.OreUI || null;
   ore.oreui = window.OreUI || null;
+  // Lit 场景默认使用 Ore UI 组件：ore.lit.OreButton / ore.lit.oreui 等
+  if (ore.lit && window.OreUI) {
+    ore.lit.oreui = window.OreUI;
+    ore.lit.ui = window.OreUI;
+    Object.keys(window.OreUI).forEach(function (name) {
+      if (!(name in ore.lit)) ore.lit[name] = window.OreUI[name];
+    });
+  }
 
   // 未知 API 不再抛 TypeError：记录警告并返回空字符串，让界面其余部分继续渲染
   var oreApi = new Proxy(ore, {
