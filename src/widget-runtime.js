@@ -874,10 +874,10 @@
       (o.strokeWidth || 1.8) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
   };
 
-  /* 10. 下载文件 */
-  ore.download = function (filename, content, mime) {
+  /* 10. 下载文件：优先交给宿主页面执行，绕过 iframe sandbox 对 <a download> 的限制 */
+  function localDownload(filename, content, mime) {
     try {
-      var blob = content instanceof Blob ? content : new Blob([content == null ? '' : content], { type: mime || 'text/plain;charset=utf-8' });
+      var blob = content instanceof Blob ? content : new Blob([content == null ? '' : content], { type: mime });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = url;
@@ -890,6 +890,42 @@
     } catch (e) {
       ore.toast('下载失败：' + ((e && e.message) || e), 'error');
       return false;
+    }
+  }
+  ore.download = function (filename, content, mime) {
+    var name = String(filename || 'download.txt');
+    var type = mime || 'text/plain;charset=utf-8';
+    function fail() { return localDownload(name, content, type); }
+    try {
+      if (typeof Blob !== 'undefined' && content instanceof Blob) {
+        content.arrayBuffer().then(function (buf) {
+          return ore.pageAction('download', {
+            filename: name,
+            mime: type || 'application/octet-stream',
+            buffer: buf,
+          });
+        }).then(function (r) {
+          if (!r || r.ok === false) fail();
+        }).catch(fail);
+        return true;
+      }
+      if (typeof ArrayBuffer !== 'undefined'
+        && (content instanceof ArrayBuffer || ArrayBuffer.isView(content))) {
+        ore.pageAction('download', {
+          filename: name,
+          mime: type || 'application/octet-stream',
+          buffer: content,
+        }).then(function (r) { if (!r || r.ok === false) fail(); }).catch(fail);
+        return true;
+      }
+      ore.pageAction('download', {
+        filename: name,
+        mime: type,
+        text: String(content == null ? '' : content),
+      }).then(function (r) { if (!r || r.ok === false) fail(); }).catch(fail);
+      return true;
+    } catch (e) {
+      return fail();
     }
   };
 

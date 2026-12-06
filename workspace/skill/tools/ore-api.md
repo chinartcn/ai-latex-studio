@@ -310,7 +310,7 @@ ore.on('mode', function (m) { ore.store.set('mode', m); });
 | `ore.toast(message, kind?)` | 轻提示，kind：`ok` / `warn` / `error`，2.6 秒消失 |
 | `ore.confirm(message, {title, okText, cancelText})` | `Promise<boolean>`，自带遮罩弹窗 |
 | `ore.notify({title, body, onClick})` | 系统通知（需宿主/浏览器授权） |
-| `ore.download(filename, contentOrBlob, mime?)` | 触发下载，返回 boolean |
+| `ore.download(filename, contentOrBlob, mime?)` | 触发下载，返回 boolean。实际由宿主页面执行，沙箱 iframe 内同样可用 |
 | `ore.clipboard.write(text)` / `ore.clipboard.read()` | 剪贴板，返回 Promise |
 | `ore.icon(name, {size, color, className})` | 返回 SVG 图标字符串 |
 

@@ -2025,6 +2025,24 @@ export default function App() {
       case 'clipboard.read': {
         return { ok: true, text: await navigator.clipboard.readText() };
       }
+      case 'download': {
+        // widget / 扩展 iframe 里 <a download> 可能被 sandbox 拦截，统一由宿主页面触发下载
+        const isBuffer = payload?.buffer != null;
+        const blob = new Blob(
+          [isBuffer ? payload.buffer : String(payload?.text ?? '')],
+          { type: payload?.mime || (isBuffer ? 'application/octet-stream' : 'text/plain;charset=utf-8') },
+        );
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = String(payload?.filename || 'download.txt');
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        return { ok: true };
+      }
       case 'pickFile': {
         const files = await new Promise((resolve) => {
           const input = document.createElement('input');
