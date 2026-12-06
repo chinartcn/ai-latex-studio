@@ -71,6 +71,29 @@ export function evaluateExpression(expression, variables = {}) {
   return evalInScope(expression, { ...CONSTANTS, ...variables });
 }
 
+/** 预编译表达式，返回可重复调用的求值函数（适合采样绘制曲线） */
+export function compileExpression(expression) {
+  const src = normalizeInput(expression).trim();
+  if (!src) throw new Error('表达式为空');
+  let compiled;
+  try {
+    compiled = math.compile(src);
+  } catch (e) {
+    throw new Error(friendlyError(e));
+  }
+  return (variables = {}) => {
+    let value;
+    try {
+      value = compiled.evaluate({ ...CONSTANTS, ...variables });
+    } catch (e) {
+      throw new Error(friendlyError(e));
+    }
+    const num = toNumber(value);
+    if (Number.isNaN(num)) throw new Error('结果为 NaN');
+    return num;
+  };
+}
+
 /** 创建带常量与扩展函数的持久作用域，供 .math 脚本复用 */
 export function createMathScope(initial = {}) {
   return { ...CONSTANTS, ...initial };

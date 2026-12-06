@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import vm from 'node:vm';
 import { PATHS } from './config.js';
 import * as workspace from './workspace.js';
+import { compileExpression } from './math.js';
 
 /* 服务端画布：优先 @napi-rs/canvas，缺少原生绑定时回退 node-canvas
    （Termux 可用 @irithell-js/canvas-termux 或 canvas）。画布以 JSON 操作序列持久化，
@@ -15,7 +16,7 @@ let backendFailure = null;
 
 const BACKEND_CANDIDATES = ['@napi-rs/canvas', '@irithell-js/canvas-termux', 'canvas'];
 
-const CANVAS_OPS = ['rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'arc', 'star', 'text', 'path', 'image', 'background', 'clear', 'script'];
+const CANVAS_OPS = ['rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'arc', 'star', 'plot', 'text', 'path', 'image', 'background', 'clear', 'script'];
 
 function makeBackend(spec, mod) {
   const m = mod && typeof mod.createCanvas === 'function' ? mod : (mod?.default || {});
@@ -285,6 +286,7 @@ export function createCanvasHelpers(ctx, n) {
         : draw({ op: 'arc', x, y, r, start, end, ...(opts || {}) })
     ),
     star: (x, y, outerR, opts) => draw({ op: 'star', x, y, outerR, ...(opts || {}) }),
+    plot: (expression, opts) => draw({ op: 'plot', expression, ...(opts || {}) }),
     line: (x1, y1, x2, y2, opts) => draw({ op: 'line', x: x1, y: y1, x2, y2, ...(opts || {}) }),
     text: (text, x, y, opts) => draw({ op: 'text', text, x, y, ...(opts || {}) }),
     path: (d, opts) => draw({ op: 'path', d, ...(opts || {}) }),
@@ -330,6 +332,7 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
     polyline: helpers.polyline,
     arc: helpers.arc,
     star: helpers.star,
+    plot: helpers.plot,
     line: helpers.line,
     text: helpers.text,
     path: helpers.path,
@@ -587,6 +590,67 @@ async function applyOp(ctx, op, n) {
       }
       ctx.closePath();
       fillOrStroke(ctx, op);
+      break;
+    }
+    case 'plot': {
+      const raw = String(op.expression ?? op.expr ?? op.f ?? op.formula ?? '').trim();
+      if (!raw) throw new Error('plot 操作需要 expression，例如 "sin(x)"');
+      const expr = raw.replace(/^\s*y\s*=\s*/i, '');
+      const cw = ctx.canvas.width;
+      const ch = ctx.canvas.height;
+      const plotX = Number(op.x ?? op.left ?? 40) || 0;
+      const plotY = Number(op.y ?? op.top ?? 40) || 0;
+      const plotW = Number(op.w ?? op.width ?? Math.max(1, cw - 80)) || 0;
+      const plotH = Number(op.h ?? op.height ?? Math.max(1, ch - 80)) || 0;
+      if (plotW <= 0 || plotH <= 0) throw new Error('plot 的绘制区域 w/h 必须大于 0');
+      const xmin = Number(op.xmin ?? op.from ?? -10);
+      const xmax = Number(op.xmax ?? op.to ?? 10);
+      if (!(xmax > xmin)) throw new Error('plot 需要 xmax 大于 xmin');
+      const samples = Math.min(5000, Math.max(2, Math.floor(Number(op.samples ?? 400) || 400)));
+      const f = compileExpression(expr);
+      const pts = [];
+      for (let i = 0; i < samples; i++) {
+        const xv = xmin + ((xmax - xmin) * i) / (samples - 1);
+        let yv;
+        try { yv = f({ x: xv }); } catch { yv = NaN; }
+        pts.push({ x: xv, y: yv });
+      }
+      const finite = pts.filter((p) => Number.isFinite(p.y));
+      if (!finite.length) throw new Error(`plot 表达式没有产生有效数值：${expr}`);
+      let ymin = Number(op.ymin);
+      let ymax = Number(op.ymax);
+      if (!Number.isFinite(ymin) || !Number.isFinite(ymax)) {
+        const vals = finite.map((p) => p.y);
+        if (!Number.isFinite(ymin)) ymin = Math.min(...vals);
+        if (!Number.isFinite(ymax)) ymax = Math.max(...vals);
+        if (!(ymax > ymin)) { ymin -= 1; ymax += 1; }
+        else {
+          const pad = (ymax - ymin) * 0.06;
+          if (op.ymin === undefined || !Number.isFinite(Number(op.ymin))) ymin -= pad;
+          if (op.ymax === undefined || !Number.isFinite(Number(op.ymax))) ymax += pad;
+        }
+      }
+      if (!(ymax > ymin)) throw new Error('plot 需要 ymax 大于 ymin');
+      const sx = (xv) => plotX + ((xv - xmin) / (xmax - xmin)) * plotW;
+      const sy = (yv) => plotY + plotH - ((yv - ymin) / (ymax - ymin)) * plotH;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(plotX, plotY, plotW, plotH);
+      ctx.clip();
+      ctx.beginPath();
+      let started = false;
+      for (const p of pts) {
+        if (!Number.isFinite(p.y)) { started = false; continue; }
+        const px = sx(p.x);
+        const py = sy(p.y);
+        if (!started) { ctx.moveTo(px, py); started = true; }
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = String(op.stroke || op.color || '#2563eb');
+      ctx.lineWidth = Number(op.lineWidth) || 2;
+      if (Array.isArray(op.dash)) ctx.setLineDash(op.dash.map(Number));
+      ctx.stroke();
+      ctx.restore();
       break;
     }
     case 'line': {
