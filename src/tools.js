@@ -293,7 +293,7 @@ export const TOOL_DEFS = [
       parameters: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['create', 'draw', 'script', 'read', 'render', 'save', 'info', 'list', 'delete'], description: 'create 新建并显示画板；draw 追加绘制；script 执行 JS 绘图；read 读取并显示当前画布（不写入 workspace）；render 显示当前画布；save 保存为图片；info 查看信息；list 列出画布；delete 删除' },
+          action: { type: 'string', enum: ['create', 'draw', 'script', 'vars', 'read', 'render', 'save', 'info', 'list', 'delete'], description: 'create 新建并显示画板；draw 追加绘制；script 执行 JS 绘图；vars 设置/查看画布变量；read 读取并显示当前画布（不写入 workspace）；render 显示当前画布；save 保存为图片；info 查看信息；list 列出画布；delete 删除' },
           canvas_id: { type: 'string', description: 'create 返回的画布 id（cv_xxx），draw/script/read/render/save/info/delete 时必填' },
           width: { type: 'number', description: 'create：宽度，默认 800，32-2048' },
           height: { type: 'number', description: 'create：高度，默认 480，32-2048' },
@@ -310,6 +310,7 @@ export const TOOL_DEFS = [
             description: 'draw：操作数组，每个元素必须带 op 字段；也可以是 JSON 字符串。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、ellipse{x,y,w,h}（x,y 为左上角）或 ellipse{cx,cy,rx,ry}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、polygon/polyline{points:[[x,y],...],fill?,stroke?}、arc{x,y,r,start?,end?,pie?,fill?,stroke?}（弧度）、star{x,y,outerR,points?,innerR?,rotation?,fill?,stroke?}、plot{expression,variable?（默认 x）,xmin?,xmax?,ymin?,ymax?,samples?,x?,y?,w?,h?,stroke?/color?,lineWidth?,dash?}（绘制 y=f(x)，自动确定纵轴范围；也可用 curves:[{expression,color?},...] 画多条彩色曲线）、implicit{expression（如 x^2+y^2=1）,variable?,xmin?,xmax?,ymin?,ymax?,samples?,colors?,stroke?}（用 nerdamer 解出 y 分支绘制二维隐式曲线）、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)，图片 path 支持 workspace 相对路径或绝对路径',
           },
           code: { type: 'string', description: 'script：直接执行的 JS 代码。可用 ctx、canvas、width、height；图形函数可直接调用 rect/circle/ellipse/polygon/polyline/arc/star/plot/implicit/line/text/path/image/clear/background/draw/loadImage，也可用 ore.* 等价写法；plot("sin(x)", {...}) 绘制函数曲线，implicit("x^2+y^2=1", {...}) 绘制隐式曲线；异步可用 await，例如 await image("a.png", 10, 10, 80, 80)' },
+          vars: { type: 'object', description: 'vars：设置画布变量，如 {"primary":"#e11d48","r":120}；之后 ops 里用 "{{primary}}" 或 "$primary" 引用，脚本里用 vars.primary 或 setVar("primary","#e11d48")；值设为 null 可删除' },
           path: { type: 'string', description: 'save：保存到 workspace 的相对路径，默认 canvas/<canvas_id>.png；按扩展名支持 .png/.jpg/.webp' },
           title: { type: 'string', description: '显示标题（render/draw/script/read 时可选）' },
           show: { type: 'boolean', description: 'draw/script/read 后是否显示，默认 true；画板会自动刷新' },
@@ -1892,6 +1893,30 @@ async function execCanvas(args, ctx) {
     const pub = await presentCanvas(doc, ctx, args?.title);
     return `已创建并显示画板 canvas_id=${doc.id}（${doc.width}x${doc.height}，背景 ${doc.background}，widget_id=${pub.id}）。` +
       '后续 draw / script 会实时刷新这块画板；可用 action=read 重新读取，action=save 保存图片。';
+  }
+
+  if (action === 'vars') {
+    if (!id) throw new Error('vars 需要 canvas_id');
+    if (args?.vars === undefined) {
+      const doc = canvas.getCanvasDoc(id);
+      if (!doc) throw new Error(`画布不存在：${id}`);
+      const list = Object.entries(doc.vars)
+        .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+        .join('、') || '（空）';
+      return `canvas_id=${doc.id} 当前变量：${list}。`;
+    }
+    let patch = args.vars;
+    if (typeof patch === 'string') {
+      try { patch = JSON.parse(patch); } catch { throw new Error('vars 需要对象，或合法的 JSON 字符串'); }
+    }
+    const doc = canvas.setCanvasVars(id, patch);
+    const list = Object.entries(doc.vars)
+      .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+      .join('、') || '（空）';
+    const head = `已更新 canvas_id=${doc.id} 的变量；当前变量：${list}。ops 中可用 "{{名称}}" 或 "$名称" 引用。`;
+    if (args?.show === false) return head;
+    const pub = await presentCanvas(doc, ctx, args?.title);
+    return `${head}画板已刷新（widget_id=${pub.id}）。`;
   }
 
   if (action === 'draw') {

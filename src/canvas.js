@@ -147,6 +147,7 @@ export function createCanvasDoc({ width, height, background } = {}) {
     height: clamp(height, MIN_SIZE, MAX_SIZE, 480),
     background: background === undefined ? '#ffffff' : String(background),
     ops: [],
+    vars: {},
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -157,7 +158,9 @@ export function createCanvasDoc({ width, height, background } = {}) {
 
 export function getCanvasDoc(id) {
   if (!validId(id)) return null;
-  return docs.get(String(id)) || null;
+  const doc = docs.get(String(id));
+  if (doc && (!doc.vars || typeof doc.vars !== 'object' || Array.isArray(doc.vars))) doc.vars = {};
+  return doc || null;
 }
 
 export function listCanvasDocs() {
@@ -179,6 +182,67 @@ export function setCanvasWidgetId(id, widgetId) {
   doc.widgetId = String(widgetId || '');
   saveDoc(doc);
   return doc;
+}
+
+const VAR_NAME_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+function assertVarName(name) {
+  if (!VAR_NAME_RE.test(String(name))) {
+    throw new Error(`变量名不合法：${name}（只能包含字母、数字、_、$，且不能以数字开头）`);
+  }
+}
+
+/** 设置/更新画布变量；value 为 null 时删除该变量 */
+export function setCanvasVars(id, patch) {
+  const doc = getCanvasDoc(id);
+  if (!doc) throw new Error(`画布不存在：${id}`);
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new Error('vars 必须是 { 名称: 值 } 对象');
+  }
+  let changed = false;
+  for (const [key, value] of Object.entries(patch)) {
+    assertVarName(key);
+    if (value === null || value === undefined) {
+      if (Object.prototype.hasOwnProperty.call(doc.vars, key)) {
+        delete doc.vars[key];
+        changed = true;
+      }
+      continue;
+    }
+    if (!['string', 'number', 'boolean'].includes(typeof value)) {
+      throw new Error(`变量 ${key} 的值只能是字符串、数字或布尔值`);
+    }
+    if (doc.vars[key] !== value) {
+      doc.vars[key] = value;
+      changed = true;
+    }
+  }
+  if (changed) saveDoc(doc);
+  return doc;
+}
+
+/** 递归替换操作里的 {{变量}} / $变量；完整占位符保留原始类型 */
+function resolveVars(value, vars, depth = 0) {
+  if (depth > 8) return value;
+  if (typeof value === 'string') {
+    const exact = value.match(/^\{\{\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\}\}$|^\$([A-Za-z_$][A-Za-z0-9_$]*)$/);
+    if (exact) {
+      const key = exact[1] || exact[2];
+      if (Object.prototype.hasOwnProperty.call(vars, key)) return vars[key];
+      return value;
+    }
+    return value.replace(/\{\{\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\}\}|\$([A-Za-z_$][A-Za-z0-9_$]*)/g, (match, a, b) => {
+      const key = a || b;
+      return Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : match;
+    });
+  }
+  if (Array.isArray(value)) return value.map((item) => resolveVars(item, vars, depth + 1));
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = resolveVars(v, vars, depth + 1);
+    return out;
+  }
+  return value;
 }
 
 export function addCanvasOps(id, ops) {
@@ -203,7 +267,11 @@ export function addCanvasOps(id, ops) {
     if (!CANVAS_OPS.includes(name)) {
       throw new Error(`第 ${i + 1} 个操作不支持：${op.op}。可用值：${CANVAS_OPS.join(' / ')}`);
     }
-    doc.ops.push({ ...op, op: name });
+    // 保留 {{变量}} 占位符，渲染时再解析，这样修改变量可以更新已有图形
+    const stored = { ...op, op: name };
+    // 脚本重放时要知道所属画布，setVar 才能持久化
+    if (name === 'script') stored.canvasId = doc.id;
+    doc.ops.push(stored);
   }
   saveDoc(doc);
   return doc;
@@ -333,9 +401,9 @@ function drawSeries(ctx, seriesList, { frame, xmin, xmax, ymin, ymax }) {
 }
 
 /** 画布内可用的绘图助手，供 script 操作 / 直接 JS 使用 */
-export function createCanvasHelpers(ctx, n) {
+export function createCanvasHelpers(ctx, n, vars = {}) {
   const canvas = ctx.canvas;
-  const draw = (op) => applyOp(ctx, op, n);
+  const draw = (op) => applyOp(ctx, op, n, vars);
   const api = {
     ctx,
     canvas,
@@ -377,13 +445,30 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
   const src = String(code || '').trim();
   if (!src) throw new Error('js 不能为空');
   if (src.length > MAX_SCRIPT_CHARS) throw new Error(`js 过长（最多 ${MAX_SCRIPT_CHARS} 字符）`);
-  const helpers = createCanvasHelpers(ctx, n);
+  const doc = canvasId ? getCanvasDoc(canvasId) : null;
+  const vars = doc ? doc.vars : {};
+  const setVar = (name, value) => {
+    assertVarName(name);
+    if (value !== null && value !== undefined && !['string', 'number', 'boolean'].includes(typeof value)) {
+      throw new Error(`变量 ${name} 的值只能是字符串、数字或布尔值`);
+    }
+    if (doc) return setCanvasVars(doc.id, { [name]: value });
+    if (value === null || value === undefined) delete vars[name];
+    else vars[name] = value;
+    return null;
+  };
+  const getVar = (name) => vars[String(name)];
+  const helpers = createCanvasHelpers(ctx, n, vars);
+  helpers.vars = vars;
+  helpers.setVar = setVar;
+  helpers.getVar = getVar;
   // draw 既可当函数调用 draw(op)，也可当命名空间使用 draw.line(...)
   const draw = (op) => helpers.op(op);
   for (const [key, value] of Object.entries(helpers)) {
     if (typeof value === 'function') draw[key] = value;
   }
   const sandbox = {
+    ...vars,
     console,
     Math,
     Date,
@@ -400,6 +485,9 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
     canvas: ctx.canvas,
     ore: helpers,
     canvasId: canvasId || '',
+    vars,
+    setVar,
+    getVar,
     // 图形函数：可直接调用，无需 ore 前缀
     rect: helpers.rect,
     circle: helpers.circle,
@@ -585,7 +673,9 @@ function traceSvgPath(ctx, d) {
   }
 }
 
-async function applyOp(ctx, op, n) {
+async function applyOp(ctx, op, n, vars = {}) {
+  // 渲染时解析变量；脚本代码保持原样
+  if (op && op.op !== 'script') op = resolveVars(op, vars);
   const alpha = op.alpha === undefined ? 1 : Math.max(0, Math.min(1, Number(op.alpha) || 0));
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -805,7 +895,7 @@ export async function renderCanvasPng(id, { format = 'png' } = {}) {
     ctx.fillStyle = String(doc.background);
     ctx.fillRect(0, 0, doc.width, doc.height);
   }
-  for (const op of doc.ops) await applyOp(ctx, op, n);
+  for (const op of doc.ops) await applyOp(ctx, op, n, doc.vars);
   const fmt = ['png', 'jpeg', 'webp', 'avif'].includes(String(format).toLowerCase())
     ? String(format).toLowerCase()
     : 'png';
@@ -866,6 +956,7 @@ export function publicCanvas(doc) {
     height: doc.height,
     background: doc.background,
     ops: doc.ops.length,
+    vars: { ...(doc.vars || {}) },
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
     imageUrl: `/api/canvas/${doc.id}/image`,

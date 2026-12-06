@@ -8,11 +8,12 @@
 
 | 参数 | 说明 |
 | --- | --- |
-| `action` | `create` / `draw` / `script` / `read` / `render` / `save` / `info` / `list` / `delete` |
+| `action` | `create` / `draw` / `script` / `vars` / `read` / `render` / `save` / `info` / `list` / `delete` |
 | `canvas_id` | `create` 返回的画布 id（`cv_xxx`） |
 | `width` / `height` | `create` 时的尺寸，默认 800×480，范围 32–2048 |
 | `background` | `create` 时的背景色，默认 `#ffffff`；`transparent` 表示透明 |
 | `ops` | `draw` 的操作数组；也接受 JSON 字符串、`{rect:{...}}` 形式，需每个操作带 `op` |
+| `vars` | 画布变量对象，如 `{"primary":"#e11d48","r":120}`；`action=vars` 时设置，值为 `null` 删除 |
 | `code` | `script` 的 JS 代码，可直接操作 `ctx` / `canvas` |
 | `path` | `save` 的目标路径，默认 `canvas/<canvas_id>.png`，按扩展名支持 png/jpg/webp |
 | `title` | 显示标题 |
@@ -40,6 +41,31 @@
 | `script` | `code`，直接执行 JS（持久化，渲染时重放） |
 
 颜色支持 `#rrggbb`、`rgba(...)` 等 CSS 颜色。每个操作可加 `alpha`（0–1）。
+
+## 变量
+
+用 `action=vars` 定义或更新画布变量，之后 `ops` 里可用 `"{{名称}}"` 或 `"$名称"` 引用。变量在渲染时解析，所以修改变量并重绘后，已有图形也会跟着更新。
+
+```json
+{ "action": "vars", "canvas_id": "cv_xxx", "vars": { "primary": "#e11d48", "radius": 120 } }
+```
+
+```json
+{
+  "action": "draw",
+  "canvas_id": "cv_xxx",
+  "ops": [
+    { "op": "circle", "x": 320, "y": 240, "r": "{{radius}}", "fill": "$primary" }
+  ]
+}
+```
+
+脚本中也可以读写变量：
+
+```js
+setVar('primary', '#e11d48');
+circle(320, 240, 100, { fill: vars.primary });
+```
 
 ## 示例
 
@@ -78,6 +104,7 @@
 - 表达式优先用 mathjs 求值；mathjs 不支持时自动回退 nerdamer（如 `diff`、`integrate`、`gamma` 等）
 - `ore.text(text, x, y, opts)`、`ore.path(d, opts)`、`ore.image(path, x, y, w, h)`（支持 `await`）
 - `ore.clear()`、`ore.background(color)`、`ore.op(op)`、`ore.loadImage(path)`
+- `vars.名称`、`setVar(名称, 值)`、`getVar(名称)`：画布变量读写（`setVar` 会持久化）
 
 `draw` 是可调用的命名空间：`draw({ op:'rect', ... })` 和 `draw.rect(...)`、`draw.line(...)` 都可用。
 
