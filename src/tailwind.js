@@ -35,10 +35,14 @@ export async function compileTailwind(classes) {
   const key = list.join(' ');
   if (cache.has(key)) return cache.get(key);
 
+  // 扫描到的 class 可能全是自定义类名（如 msg-content），Tailwind 一个 utility 都生成不了，
+  // 就会打印 “No utility classes were detected” 警告。加一个哨兵 utility 让编译静默，
+  // 产物里多出的 .block 只有元素真的带 block 类时才生效，不影响页面。
+  const safelist = list.includes('block') ? list : [...list, 'block'];
   const result = await postcss([
     tailwindcss({
       content: [{ raw: '<div></div>', extension: 'html' }],
-      safelist: list,
+      safelist,
       corePlugins: { preflight: false },
     }),
   ]).process('@tailwind utilities;', { from: undefined });
