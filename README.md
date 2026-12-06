@@ -16,7 +16,15 @@ cd ai-latex-studio
 ./start.sh          # 打开 http://localhost:3000
 ```
 
-`./setup.sh --start` 配置完直接启动。TeX 引擎已由 npm 依赖内置，无需再安装系统 TeX Live；如需跳过系统 TeX 探测，可用 `SKIP_TEX_INSTALL=1 ./setup.sh`。
+`./setup.sh --start` 配置完直接启动。配置成功会生成 `.setup.ok`，重复运行会被拒绝；需要重装/换环境时用 `./setup.sh --force`。TeX 引擎已由 npm 依赖内置，无需再安装系统 TeX Live；如需跳过系统 TeX 探测，可用 `SKIP_TEX_INSTALL=1 ./setup.sh`。
+
+命令行更新代码（与网页「检查更新」按钮同一流程）：
+
+```bash
+./update.sh
+```
+
+服务在运行时它会调用后端更新接口并实时打印拉取 / 构建 / 重启日志；服务未启动时则离线执行 `git pull --ff-only` + 按需构建，完成后用 `./start.sh` 启动。
 
 开发模式（前端热更新，需先启动后端）：
 
@@ -53,7 +61,7 @@ npm run dev         # 终端 B：Vite :5173，/api 自动代理到 3000
 | 产物卡片 | `show_artifact` 展示单个产物，`show_artifacts` 汇总多个产物（支持 workspace 路径）；「查看文件」打开应用内文本 / Markdown / SVG / 图片查看面板 |
 | 子 Agent | `spawn_agent` 后台执行独立任务，`agent_send / agent_inbox / agent_list` 通信，子 agent 轮次上限默认 80 |
 | 扩展系统 | `extensions/` 可安装扩展页面与工具，通过事件钩子（`chat:start`、`tool:before` 等）介入流程 |
-| 检查更新 | 设置内可检查并一键更新：`git pull` → 按需构建 → 自动重启，界面实时显示拉取 / 构建 / 重启的详细日志 |
+| 检查更新 | 设置内可检查并一键更新：`git pull` → 按需构建 → 自动重启，界面实时显示拉取 / 构建 / 重启的详细日志；命令行可用 `./update.sh` 执行同一流程 |
 
 ---
 
@@ -104,7 +112,7 @@ ai-latex-studio/
 ├── .env.example             # 配置模板（setup.sh 自动生成 .env）
 ├── skill.md                 # ★ AI 写作与渲染契约（同时作为 system prompt）
 ├── update.json              # 更新元信息（版本 / 是否需要构建 UI）
-├── setup.sh / start.sh      # 一键配置 / 启动
+├── setup.sh / start.sh / update.sh  # 一键配置 / 启动 / 命令行更新
 ├── README.md
 ├── src/
 │   ├── client/              # React 前端

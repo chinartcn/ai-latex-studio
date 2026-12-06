@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .env
+.setup.ok
 data/db.json
 data/db.json.migrated
 data/settings.json
