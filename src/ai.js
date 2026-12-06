@@ -74,7 +74,7 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       '你可以调用工具：\n' +
       '- ask_user：需要用户补充信息或确认时提问。这是阻塞式提问：用户回答后本轮会继续，把答案作为工具结果返回给你，不要重复提问；\n' +
       '- node_run：编写并运行 Node.js 代码；读写文件被 Node 权限模型限制在 workspace/ 目录内；background=true 可在后台运行并返回 job_id；\n' +
-      '- fs_read / fs_write / fs_edit / fs_list：读取、写入、精确替换或应用 unified diff、列出 workspace/ 内的文件（路径一律为 workspace/ 内的相对路径）；改已有文件优先用 fs_edit，避免整文件重写；\n' +
+      '- fs_read / fs_write / fs_edit / fs_list：读取、写入、精确替换或应用 unified diff（文本或 workspace 内 diff_path 文件）、列出 workspace/ 内的文件（路径一律为 workspace/ 内的相对路径）；改已有文件优先用 fs_edit，避免整文件重写；\n' +
       '- web_search：联网搜索最新信息（新闻、版本、价格、事实核查），返回标题、链接、时间和摘要；结果需核对，必要时用 web_fetch 打开原文；\n' +
       '- web_fetch：抓取公网网页并提取正文（HTML/文本/JSON），用于读取搜索结果全文或文档；会自动拒绝内网地址；\n' +
       '- shell：在用户开启 Shell 开关后执行命令；权限模式分仅读取/工作区内修改/完全控制，确认策略可按模式设为全部确认、仅危险命令确认或不拦截；未开启或模式不允许时会返回提示，不要反复重试；\n' +

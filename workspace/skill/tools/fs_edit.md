@@ -10,9 +10,10 @@
 | `old_string` | string | 条件 | — | 要替换的原文本，必须与文件完全一致（含缩进与换行） |
 | `new_string` | string | 条件 | — | 替换后的文本；传空字符串表示删除 |
 | `replace_all` | boolean | 否 | false | 为 true 时替换所有匹配；默认要求唯一匹配 |
-| `diff` | string | 条件 | — | unified diff / git diff 文本；与 `old_string` 二选一 |
+| `diff` | string | 条件 | — | unified diff / git diff 文本；与 `old_string`、`diff_path` 三选一 |
+| `diff_path` | string | 条件 | — | workspace/ 内的 diff / patch 文件路径；读取后按 diff 应用 |
 
-`old_string/new_string` 与 `diff` 至少提供一组。
+`old_string/new_string`、`diff`、`diff_path` 至少提供一组。
 
 ## 精确替换示例
 
@@ -54,8 +55,17 @@
 
 - 多文件 diff 会按文件头依次应用，可用返回结果核对每个文件的增删行数。
 - `path` 只在 diff 仅包含一个文件时可用于覆盖文件名；多文件 diff 不能同时传 `path`。
+- `diff_path` 适合先把补丁保存成 `patches/fix.diff`，再交给工具应用；文件同样限制在 workspace/ 内，最大 2MB。
 - 只支持修改已存在的文件；新建 / 删除文件请用 `fs_write` 或 `node_run`。
 - 上下文不匹配时会整体报错，不会写入半成品。
+
+从本地 diff 文件应用：
+
+```json
+{
+  "diff_path": "patches/fix.diff"
+}
+```
 
 ## 返回
 

@@ -14,7 +14,7 @@
 
 - 聊天 / `ore.pickFile` 上传文件改存到 `workspace/upload`，1 小时后过期；被对话附件、消息文本或产物卡片引用的文件豁免清理；过期的 `/uploads/*` 访问会返回 404 并删除文件。
 - 上传文件 id 会作为附件 id 持久化，`list_artifacts` / `inspect_artifact` / `reuse_artifact` 使用同一套 id；`reuse_artifact` 对文件会重新展示产物卡片。
-- 新增 `fs_edit` 工具：支持精确局部替换，或直接传入 unified diff / git diff（内置 jsdiff 9.0.0 解析，支持多文件），无需整文件重写。
+- 新增 `fs_edit` 工具：支持精确局部替换、直接传入 unified diff / git diff，或通过 `diff_path` 应用 workspace 内的 .diff/.patch 文件（内置 jsdiff 9.0.0 解析，支持多文件），无需整文件重写。
 - Ore API 1.6.0：widget 新增完整 workspace 文件管理 `ore.fs.list / read / write / delete / rename / mkdir / url`，不再需要预生成目录索引；`list` 返回 `{path, dirs, files, entries}` 分组结构；删除目录必须显式 `{recursive:true}`；所有路径经宿主 `safePath` 校验，写入上限 8MB。
 - 新增 `ore.sharedStore`：与 `ore.store` 同接口，但跨 widget、跨会话共享，便于文件浏览器与编辑器共享状态。
 - `/api/workspace/raw` 允许读取 workspace 内点文件，`ore.fs.url()` 可直接用于 `<img src>`。

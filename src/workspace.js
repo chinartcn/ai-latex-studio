@@ -101,6 +101,14 @@ export function readFileText(rel, { offset = 1, limit = 400 } = {}) {
   return `${path.relative(WS, p)}${relocated}（共 ${lines.length} 行${truncated ? `，以下为第 ${start}-${start + slice.length - 1} 行` : ''}）\n${numbered}`;
 }
 
+export function readWorkspaceText(rel, { maxBytes = 2 * 1024 * 1024 } = {}) {
+  const p = safePath(rel);
+  if (!fs.existsSync(p) || !fs.statSync(p).isFile()) throw new Error(`文件不存在：${rel}`);
+  const size = fs.statSync(p).size;
+  if (size > maxBytes) throw new Error(`${rel} 过大（${size} 字节），最大支持 ${maxBytes} 字节`);
+  return fs.readFileSync(p, 'utf8');
+}
+
 export function writeFileText(rel, content, { append = false } = {}) {
   const p = safePath(rel);
   const text = String(content ?? '');
