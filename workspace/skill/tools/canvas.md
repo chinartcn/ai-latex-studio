@@ -26,6 +26,10 @@
 | `circle` | `x,y,r`；`fill?` `stroke?` `lineWidth?` |
 | `ellipse` | `x,y,w,h`（`x,y` 为左上角）或 `cx,cy,rx,ry`；`fill?` `stroke?` `lineWidth?` |
 | `line` | `x,y,x2,y2`；`stroke?` `lineWidth?` `dash?`（如 `[6,4]`） |
+| `polygon` | `points`（`[[x,y],...]`）；闭合；`fill?` `stroke?` `lineWidth?` |
+| `polyline` | `points`（`[[x,y],...]`）；不闭合；`stroke?` `lineWidth?` |
+| `arc` | `x,y,r`；`start?` `end?`（弧度）`pie?` `anticlockwise?`；`fill?` `stroke?` |
+| `star` | `x,y,outerR`；`points?`（默认 5）`innerR?` `rotation?` `fill?` `stroke?` |
 | `text` | `text,x,y`；`size?`（默认 24）`font?`（默认 `Minecraft`）`color?` `align?` `baseline?` `maxWidth?` |
 | `path` | `d`（SVG path 字符串）；`fill?` `stroke?` `lineWidth?` |
 | `image` | `path`（`workspace/` 内图片）`x,y`；`w?` `h?` |
@@ -65,7 +69,8 @@
 
 `action=script` 可以访问 `ctx`、`canvas`、`width`、`height`，以及 `ore` 助手：
 
-- `ore.rect(x, y, w, h, opts)`、`ore.circle(x, y, r, opts)`、`ore.line(x1, y1, x2, y2, opts)`
+- `ore.rect(x, y, w, h, opts)`、`ore.circle(x, y, r, opts)`、`ore.ellipse(x, y, w, h, opts)`、`ore.line(x1, y1, x2, y2, opts)`
+- `ore.polygon(points, opts)`、`ore.polyline(points, opts)`、`ore.arc(x, y, r, start, end, opts)`、`ore.star(x, y, outerR, opts)`
 - `ore.text(text, x, y, opts)`、`ore.path(d, opts)`、`ore.image(path, x, y, w, h)`（支持 `await`）
 - `ore.clear()`、`ore.background(color)`、`ore.op(op)`、`ore.loadImage(path)`
 
@@ -111,5 +116,5 @@
 - 单次最多 200 个操作，单张画布最多 5000 个操作；保存路径限制在 `workspace/` 内。
 - `@napi-rs/canvas` 为可选依赖并延迟加载；缺少当前平台原生绑定时会自动尝试 `canvas`（node-canvas）或 `@irithell-js/canvas-termux`。都没有时服务仍可启动，仅画布工具返回安装提示。
 - Termux（含 32 位）可安装 `@irithell-js/canvas-termux`（会自动准备 cairo/pango 并隔离编译），或手动安装系统依赖后 `npm i canvas`。
-- 后端兼容 `rect` / `circle` / `ellipse` / `line` / `text` / `image` / `path`；node-canvas 没有 Path2D 时会用内置 SVG path 解析器，path 内的椭圆/旋转 arc 会提示改用 C/Q 路径。
+- 后端兼容 `rect` / `circle` / `ellipse` / `line` / `polygon` / `polyline` / `arc` / `star` / `text` / `image` / `path`；node-canvas 没有 Path2D 时会用内置 SVG path 解析器，path 内的椭圆/旋转 arc 会提示改用 C/Q 路径。
 - 也提供 HTTP API 与 `ore.canvas`，见 [ore-api.md](ore-api.md#87-服务端画布napi-rs-canvas)。

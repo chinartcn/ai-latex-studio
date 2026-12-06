@@ -15,7 +15,7 @@ let backendFailure = null;
 
 const BACKEND_CANDIDATES = ['@napi-rs/canvas', '@irithell-js/canvas-termux', 'canvas'];
 
-const CANVAS_OPS = ['rect', 'circle', 'ellipse', 'line', 'text', 'path', 'image', 'background', 'clear', 'script'];
+const CANVAS_OPS = ['rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'arc', 'star', 'text', 'path', 'image', 'background', 'clear', 'script'];
 
 function makeBackend(spec, mod) {
   const m = mod && typeof mod.createCanvas === 'function' ? mod : (mod?.default || {});
@@ -248,6 +248,19 @@ function readImageBuffer(p) {
   return { abs, buffer: fs.readFileSync(abs), size: st.size };
 }
 
+/** 解析 polygon / polyline 的 points：[[x,y],...] 或 [{x,y},...] */
+function readPoints(op, opName) {
+  const raw = op.points ?? op.pts;
+  if (!Array.isArray(raw) || raw.length < 2) {
+    throw new Error(`${opName} 操作需要 points 数组（至少 2 个点），如 [[x,y],[x,y],...]`);
+  }
+  return raw.map((p, i) => {
+    if (Array.isArray(p)) return { x: Number(p[0]) || 0, y: Number(p[1]) || 0 };
+    if (p && typeof p === 'object') return { x: Number(p.x) || 0, y: Number(p.y) || 0 };
+    throw new Error(`${opName} 第 ${i + 1} 个点格式错误，应为 [x,y] 或 {x,y}`);
+  });
+}
+
 /** 画布内可用的绘图助手，供 script 操作 / 直接 JS 使用 */
 export function createCanvasHelpers(ctx, n) {
   const canvas = ctx.canvas;
@@ -263,6 +276,15 @@ export function createCanvasHelpers(ctx, n) {
     background: (color) => draw({ op: 'background', color }),
     rect: (x, y, w, h, opts) => draw({ op: 'rect', x, y, w, h, ...(opts || {}) }),
     circle: (x, y, r, opts) => draw({ op: 'circle', x, y, r, ...(opts || {}) }),
+    ellipse: (x, y, w, h, opts) => draw({ op: 'ellipse', x, y, w, h, ...(opts || {}) }),
+    polygon: (points, opts) => draw({ op: 'polygon', points, ...(opts || {}) }),
+    polyline: (points, opts) => draw({ op: 'polyline', points, ...(opts || {}) }),
+    arc: (x, y, r, start, end, opts) => (
+      start && typeof start === 'object'
+        ? draw({ op: 'arc', x, y, r, ...start })
+        : draw({ op: 'arc', x, y, r, start, end, ...(opts || {}) })
+    ),
+    star: (x, y, outerR, opts) => draw({ op: 'star', x, y, outerR, ...(opts || {}) }),
     line: (x1, y1, x2, y2, opts) => draw({ op: 'line', x: x1, y: y1, x2, y2, ...(opts || {}) }),
     text: (text, x, y, opts) => draw({ op: 'text', text, x, y, ...(opts || {}) }),
     path: (d, opts) => draw({ op: 'path', d, ...(opts || {}) }),
@@ -506,6 +528,48 @@ async function applyOp(ctx, op, n) {
       if (!rx || !ry) throw new Error('ellipse 操作需要 w/h（或 rx/ry）大于 0');
       ctx.beginPath();
       ctx.ellipse(cx, cy, rx, ry, Number(op.rotation) || 0, 0, Math.PI * 2);
+      fillOrStroke(ctx, op);
+      break;
+    }
+    case 'polygon':
+    case 'polyline': {
+      const name = String(op.op).toLowerCase();
+      const pts = readPoints(op, name);
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      if (name === 'polygon' || op.close) ctx.closePath();
+      fillOrStroke(ctx, op);
+      break;
+    }
+    case 'arc': {
+      const r = Math.abs(Number(op.r ?? op.radius) || 0);
+      if (!r) throw new Error('arc 操作需要 r 大于 0');
+      const start = Number(op.start ?? op.startAngle ?? 0);
+      const end = Number(op.end ?? op.endAngle ?? Math.PI * 2);
+      ctx.beginPath();
+      if (op.pie) ctx.moveTo(x, y);
+      ctx.arc(x, y, r, start, end, Boolean(op.anticlockwise ?? op.counterclockwise));
+      if (op.pie) ctx.closePath();
+      fillOrStroke(ctx, op);
+      break;
+    }
+    case 'star': {
+      const points = Math.max(3, Math.floor(Number(op.points ?? op.spikes) || 5));
+      const outerR = Math.abs(Number(op.outerR ?? op.r ?? op.outerRadius) || 0);
+      if (!outerR) throw new Error('star 操作需要 outerR 大于 0');
+      const innerR = Math.abs(Number(op.innerR ?? op.r2 ?? op.innerRadius) || outerR * 0.45);
+      const rotation = Number(op.rotation) || -Math.PI / 2;
+      ctx.beginPath();
+      for (let i = 0; i < points * 2; i++) {
+        const rr = i % 2 === 0 ? outerR : innerR;
+        const a = rotation + (i * Math.PI) / points;
+        const px = x + rr * Math.cos(a);
+        const py = y + rr * Math.sin(a);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
       fillOrStroke(ctx, op);
       break;
     }
