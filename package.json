@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:lit": "node scripts/build-lit.mjs",
+    "build:diff": "node scripts/build-vendor-diff.mjs",
     "release:zip": "bash scripts/build-release.sh",
     "preview": "vite preview",
     "start": "node src/server.js",
@@ -31,6 +32,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
+    "diff": "^9.0.0",
     "esbuild": "^0.25.12",
     "vite": "^6.0.7"
   },

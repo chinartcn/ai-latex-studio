@@ -132,16 +132,16 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'fs_edit',
-      description: '对 workspace/ 内的文本文件做精确局部替换，不必重写整个文件。old_string 必须与文件内容完全一致（含缩进）；默认要求唯一匹配，多处相同时设置 replace_all=true。新建文件或整文件重写请用 fs_write。',
+      description: '修改 workspace/ 内的文本文件，支持两种方式：1) old_string/new_string 精确替换；2) diff 传 unified diff 或 git diff（含 ---/+++/@@ 头）由内置 jsdiff 应用。局部修改优先用本工具，避免整文件重写；新建文件或整文件重写请用 fs_write。',
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: 'workspace/ 内的相对路径' },
+          path: { type: 'string', description: 'workspace/ 内的相对路径；用 old_string 时必填，diff 可从文件头推断' },
           old_string: { type: 'string', description: '要替换的原文本，必须与文件完全一致（含缩进与换行）' },
           new_string: { type: 'string', description: '替换后的文本；传空字符串表示删除这段内容' },
           replace_all: { type: 'boolean', description: '为 true 时替换所有匹配；默认只允许唯一匹配' },
+          diff: { type: 'string', description: 'unified diff / git diff 文本；与 old_string 二选一。多文件 diff 会按文件头依次应用' },
         },
-        required: ['path', 'old_string', 'new_string'],
       },
     },
   },
@@ -1664,7 +1664,11 @@ export async function executeTool(name, args, ctx = {}) {
     if (name === 'fs_edit') {
       const blocked = readonlyWriteBlock('fs_edit');
       if (blocked) return blocked;
-      return workspace.editFileText(args?.path || '', args?.old_string, args?.new_string, {
+      if (String(args?.diff || '').trim()) return workspace.applyFilePatch(args.diff, { path: args?.path || '' });
+      const p = String(args?.path || '').trim();
+      if (!p) return '缺少 path（或改用 diff 参数）';
+      if (args?.old_string === undefined) return '缺少 old_string（或改用 diff 参数）';
+      return workspace.editFileText(p, args.old_string, args?.new_string ?? '', {
         replaceAll: Boolean(args?.replace_all),
       });
     }

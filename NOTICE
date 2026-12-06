@@ -18,6 +18,7 @@ AI LaTeX Studio 的原创代码（src/、脚本、文档等）以 MIT License �
 - tex/neuralnetwork.sty — GPL-2.0（见第 2 节）
 - vendor/oreui/* — MPL-2.0（见第 4 节）
 - vendor/lit/lit.global.js — BSD-3-Clause（见第 6 节）
+- vendor/jsdiff/LICENSE — MIT（jsdiff 9.0.0，见第 6 节）
 - vendor/oreui/assets/fonts/* — 见第 3 节
 
 这些文件与项目原创代码之间是**聚合（aggregation）**关系，而不是链接或合并：
@@ -128,6 +129,9 @@ AI LaTeX Studio 的原创代码（src/、脚本、文档等）以 MIT License �
 - mathjs — Apache-2.0
 - nerdamer — MIT
 - JSZip — MIT / GPL-3.0（双许可，按 MIT 使用）
+- jsdiff（diff 9.0.0）— MIT；`src/vendor/jsdiff.mjs` 由
+  `scripts/build-vendor-diff.mjs`（`npm run build:diff`）自行打包，供 `fs_edit`
+  解析 unified diff；完整许可见 vendor/jsdiff/LICENSE
 - Tailwind CSS — MIT
 - node-tectonic — MIT（其下载的 Tectonic 引擎与 TeX 宏包遵循各自许可）
 - oreui-web — MPL-2.0（见第 4 节）

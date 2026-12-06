@@ -275,7 +275,7 @@ $$
 | `node_run` | 编写并运行 Node.js 代码，可后台运行 | `code`；`background?`；`timeout_ms?` | 输出或 `job_id` |
 | `fs_read` | 读取 `workspace/` 内文件 | `path`；`offset?`；`limit?` | 带行号文本 |
 | `fs_write` | 写入 / 追加 `workspace/` 内文件 | `path`；`content`；`append?` | 写入结果 |
-| `fs_edit` | 精确局部替换 `workspace/` 文件内容 | `path`；`old_string`；`new_string`；`replace_all?` | 编辑结果 |
+| `fs_edit` | 精确替换或应用 unified diff 修改文件 | `path?`；`old_string?`；`new_string?`；`replace_all?`；`diff?` | 编辑结果 |
 | `fs_list` | 列出 `workspace/` 目录 | `path?`；`recursive?` | 文件列表 |
 | `web_search` | 联网搜索最新信息 | `query`；`max_results?`；`site?`；`filetype?`；`time_range?`；`topic?`；`include_answer?` | 标题/链接/时间/摘要 |
 | `web_fetch` | 抓取公网网页并提取正文 | `url`；`max_chars?` | 标题 + 正文纯文本 |

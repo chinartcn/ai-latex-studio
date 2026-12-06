@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { PATHS } from './config.js';
+import { parsePatch, applyPatch } from './vendor/jsdiff.mjs';
 
 /* 模型可读写的唯一目录：项目根下的 workspace/。
    fs_* 工具在进程内做同样的路径校验；node_run 则用 Node 权限模型在子进程里强制限制。 */
@@ -126,6 +127,54 @@ export function editFileText(rel, oldString, newString, { replaceAll = false } =
   if (Buffer.byteLength(next, 'utf8') > 2 * 1024 * 1024) throw new Error('编辑后文件超过 2MB，请拆分处理');
   fs.writeFileSync(p, next, 'utf8');
   return `已编辑 ${path.relative(WS, p)}（替换 ${replaceAll ? count : 1} 处）`;
+}
+
+/** 去掉 git diff 的 a/ b/ 前缀；/dev/null 返回空 */
+function diffPath(name) {
+  const s = String(name || '').trim();
+  if (!s || s === '/dev/null') return '';
+  return s.replace(/^[ab]\//, '');
+}
+
+/** 应用 unified diff / git diff；path 可覆盖 diff 头里的文件名 */
+export function applyFilePatch(diffText, { path: overridePath = '' } = {}) {
+  const raw = String(diffText || '').trim();
+  if (!raw) throw new Error('diff 不能为空');
+  let patches;
+  try {
+    patches = parsePatch(raw);
+  } catch (e) {
+    throw new Error(`diff 解析失败：${e?.message || e}`);
+  }
+  if (!Array.isArray(patches) || !patches.length) throw new Error('diff 中没有可应用的补丁');
+  if (overridePath && patches.length > 1) throw new Error('diff 包含多个文件，不能再用 path 覆盖文件名');
+
+  const done = [];
+  for (const patch of patches) {
+    const rel = overridePath ? String(overridePath).trim() : (diffPath(patch.newFileName) || diffPath(patch.oldFileName));
+    if (!rel) throw new Error('diff 缺少目标文件名；新建/删除文件请用 fs_write / node_run');
+    const p = safePath(rel);
+    if (!fs.existsSync(p) || !fs.statSync(p).isFile()) throw new Error(`目标文件不存在：${rel}`);
+    const source = fs.readFileSync(p, 'utf8');
+    const next = applyPatch(source, patch);
+    if (typeof next !== 'string') throw new Error(`diff 无法应用到 ${rel}，请确认上下文与文件一致`);
+    if (next === source) {
+      done.push(`${rel}（无变化）`);
+      continue;
+    }
+    if (Buffer.byteLength(next, 'utf8') > 2 * 1024 * 1024) throw new Error(`应用 diff 后 ${rel} 超过 2MB`);
+    fs.writeFileSync(p, next, 'utf8');
+    let added = 0;
+    let removed = 0;
+    for (const hunk of patch.hunks || []) {
+      for (const line of hunk.lines || []) {
+        if (line.startsWith('+')) added += 1;
+        else if (line.startsWith('-')) removed += 1;
+      }
+    }
+    done.push(`${rel}（+${added} -${removed}）`);
+  }
+  return `已应用 diff：${done.join('、')}`;
 }
 
 export function listDir(rel = '.', { recursive = false } = {}) {
