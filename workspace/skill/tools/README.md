@@ -22,6 +22,7 @@
 | `render_ui` | 渲染可交互界面（问卷/待办/自定义），可设为页面悬浮窗 | [render_ui.md](render_ui.md) |
 | `lit` | widget / 悬浮窗 / 扩展页面的 Lit UI 框架用法与配方 | [lit.md](lit.md) |
 | `show_artifact` | 把公式图 / TikZ / SVG / 任意文件 / 任务展示为可查看下载的卡片 | [show_artifact.md](show_artifact.md) |
+| `show_artifacts` | 把多个产物汇总为一张集合卡片，支持 workspace 路径 | [show_artifact.md](show_artifact.md) |
 | `list_ui` | 列出本会话的交互组件与悬浮窗 | [list_ui.md](list_ui.md) |
 | `close_ui` | 关闭交互组件或悬浮窗 | [close_ui.md](close_ui.md) |
 | `spawn_agent` | 非阻塞创建子 agent | [spawn_agent.md](spawn_agent.md) |

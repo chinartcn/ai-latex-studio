@@ -371,6 +371,19 @@ ore-modal { z-index: 800; }
 .ac-file-name { font-size: 13px; font-weight: 650; word-break: break-all; }
 .ac-file-meta { font-size: 11px; color: var(--ore-muted); }
 .ac-file .ac-btn { text-decoration: none; margin-top: 4px; }
+.ac-coll-list { display: flex; flex-direction: column; }
+.ac-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--ore-border); }
+.ac-row:first-child { border-top: 0; }
+.ac-row-ext {
+  flex: 0 0 auto; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+  border-radius: 7px; background: var(--ore-panel-2); color: var(--ore-primary);
+  font-size: 10px; font-weight: 800; letter-spacing: .3px;
+}
+.ac-row-main { flex: 1; min-width: 0; }
+.ac-row-title { font-size: 12.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-row-sub { font-size: 10.5px; color: var(--ore-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-row-actions { flex: 0 0 auto; display: flex; gap: 6px; }
+.ac-row-actions .ac-btn { padding: 4px 10px; font-size: 11px; }
 .ac-full { position: fixed; inset: 0; z-index: 980; background: rgba(0,0,0,.86); display: flex; align-items: center; justify-content: center; padding: 20px; cursor: zoom-out; }
 .ac-full img { max-width: 96vw; max-height: 90vh; background: #fff; }
 `;

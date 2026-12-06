@@ -402,6 +402,28 @@ export const TOOL_DEFS = [
   {
     type: 'function',
     function: {
+      name: 'show_artifacts',
+      description: '把多个产物展示成一张「产物集合卡片」，每项可单独查看 / 下载。' +
+        'items 里每项可以是产物 id（math_xxx / svg_xxx / 上传文件 id）、workspace 相对路径（如 feedback/a.md）或 file:路径。' +
+        '适合一次呈现一组相关文件、图表或任务。',
+      parameters: {
+        type: 'object',
+        properties: {
+          items: {
+            type: 'array',
+            description: '要展示的产物列表，每项是产物 id 或 workspace 相对路径，最多 50 项',
+            items: { type: 'string' },
+          },
+          title: { type: 'string', description: '集合标题，默认「产物集合」' },
+          float: { type: 'boolean', description: '是否以悬浮窗形式展示（默认内联卡片）' },
+        },
+        required: ['items'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'list_ui',
       description: '列出当前对话中所有通过 render_ui 创建的交互组件，包括 id、标题、模板、模式、状态、版本和最近的回调。修改或再次展示已有组件时，先调用它拿到 widget_id。',
       parameters: {
@@ -1087,48 +1109,83 @@ function readonlyWriteBlock(toolName) {
   return '';
 }
 
+const FILE_MIME = {
+  svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp',
+  pdf: 'application/pdf', json: 'application/json', md: 'text/markdown', markdown: 'text/markdown',
+  txt: 'text/plain', log: 'text/plain', csv: 'text/csv', html: 'text/html', htm: 'text/html',
+  js: 'text/javascript', mjs: 'text/javascript', ts: 'text/typescript', jsx: 'text/jsx', tsx: 'text/tsx',
+  css: 'text/css', xml: 'application/xml', yml: 'text/yaml', yaml: 'text/yaml',
+  py: 'text/x-python', sh: 'text/x-sh', tex: 'text/x-tex', zip: 'application/zip',
+};
+
+/** 把「产物 id / workspace 相对路径 / file:路径」解析成统一的产物对象 */
+function resolveArtifactRef(rawId, conversationId) {
+  const key = String(rawId || '').trim();
+  if (!key) return null;
+  const found = listArtifactsForUI(conversationId).find((x) => x.id === key);
+  if (found) return found;
+  const rel = key.replace(/^file:/, '').replace(/^workspace\//, '');
+  try {
+    const abs = workspace.safePath(rel);
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) return null;
+    const st = fs.statSync(abs);
+    const name = path.basename(abs);
+    const ext = (name.split('.').pop() || '').toLowerCase();
+    const mime = FILE_MIME[ext] || 'application/octet-stream';
+    const url = `/api/workspace/raw?path=${encodeURIComponent(rel)}`;
+    const svg = ext === 'svg' && st.size < 2 * 1024 * 1024 ? fs.readFileSync(abs, 'utf8') : '';
+    const isImage = /^(png|jpe?g|gif|webp|avif|bmp|svg)$/.test(ext);
+    return {
+      id: `file:${rel}`,
+      kind: 'file',
+      type: mime,
+      title: name,
+      status: 'ready',
+      preview: svg ? { mime: 'image/svg+xml', svg } : (isImage ? { mime, url } : null),
+      source: { url, name, mime, size: st.size, file: rel },
+      meta: { size: st.size, mime, ext, file: rel, downloadName: name, path: rel },
+    };
+  } catch {
+    return null;
+  }
+}
+
+const ARTIFACT_KIND_LABEL = { formula: '公式', tikz: 'TikZ', plot: '函数图', svg: 'SVG', ui: '交互界面', job: '后台任务', file: '文件' };
+
+function escHtml(s) {
+  return String(s == null ? '' : s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+}
+
+/** 产物 → 集合卡片里一项的展示数据 */
+function artifactEntry(a) {
+  const kindLabel = ARTIFACT_KIND_LABEL[a.kind] || a.kind;
+  return {
+    id: a.id,
+    kind: a.kind,
+    kindLabel,
+    title: a.title || kindLabel,
+    svg: a.preview?.svg || '',
+    url: a.preview?.url || a.source?.url || '',
+    path: a.meta?.path || a.source?.file || '',
+    mime: a.preview?.mime || a.meta?.mime || '',
+    size: a.meta?.size || a.source?.size || 0,
+    ext: a.meta?.ext || '',
+    name: a.source?.name || a.title || '',
+    tex: a.source?.tex || '',
+    svgSource: a.source?.svg || '',
+    code: a.source?.code || '',
+  };
+}
+
 /** 产物卡片：把已有产物以自定义 widget 形式展示，带预览/下载/复制/发送到编辑器 */
 async function execShowArtifact(args, ctx) {
   const id = String(args?.id || '').trim();
   if (!id) return '请提供产物 id（如 math_xxx / svg_xxx）、workspace 相对路径或 file:路径';
-  const list = listArtifactsForUI(ctx?.conversationId);
-  let a = list.find((x) => x.id === id);
-  // 也支持直接展示 workspace 里的文件：show_artifact({ id: 'feedback/report.md' })
-  if (!a) {
-    const rel = id.replace(/^file:/, '').replace(/^workspace\//, '');
-    try {
-      const abs = workspace.safePath(rel);
-      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-        const st = fs.statSync(abs);
-        const name = path.basename(abs);
-        const ext = (name.split('.').pop() || '').toLowerCase();
-        const MIME = {
-          svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-          gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf',
-          json: 'application/json', md: 'text/markdown', txt: 'text/plain',
-          csv: 'text/csv', html: 'text/html', js: 'text/javascript', tex: 'text/x-tex', zip: 'application/zip',
-        };
-        const mime = MIME[ext] || 'application/octet-stream';
-        const url = `/api/workspace/raw?path=${encodeURIComponent(rel)}`;
-        const svg = ext === 'svg' && st.size < 2 * 1024 * 1024 ? fs.readFileSync(abs, 'utf8') : '';
-        const isImage = /^(png|jpe?g|gif|webp|avif|bmp|svg)$/.test(ext);
-        a = {
-          id: `file:${rel}`,
-          kind: 'file',
-          type: mime,
-          title: name,
-          status: 'ready',
-          preview: svg ? { mime: 'image/svg+xml', svg } : (isImage ? { mime, url } : null),
-          source: { url, name, mime, size: st.size, file: rel },
-          meta: { size: st.size, mime, ext, file: rel, downloadName: name, path: rel },
-        };
-      }
-    } catch { /* 不是 workspace 文件，继续按未找到处理 */ }
-  }
+  const a = resolveArtifactRef(id, ctx?.conversationId);
   if (!a) return `未找到产物：${id}。可先调用 list_artifacts 查看产物 id，也可直接传 workspace 相对路径（如 notes/report.md）。`;
-  const KIND = { formula: '公式', tikz: 'TikZ', plot: '函数图', svg: 'SVG', ui: '交互界面', job: '后台任务', file: '文件' };
-  const kindLabel = KIND[a.kind] || a.kind;
-  const title = String(a.title || kindLabel).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+  const kindLabel = ARTIFACT_KIND_LABEL[a.kind] || a.kind;
+  const title = escHtml(a.title || kindLabel);
   const payload = {
     id: a.id,
     kind: a.kind,
@@ -1136,6 +1193,7 @@ async function execShowArtifact(args, ctx) {
     title: a.title || '',
     svg: a.preview?.svg || '',
     url: a.preview?.url || a.source?.url || '',
+    path: a.meta?.path || a.source?.file || '',
     mime: a.preview?.mime || a.meta?.mime || '',
     size: a.meta?.size || a.source?.size || 0,
     ext: a.meta?.ext || '',
@@ -1152,6 +1210,7 @@ async function execShowArtifact(args, ctx) {
   </div>
   <div class="ac-preview" id="ac-preview"></div>
   <div class="ac-actions">
+    ${(a.preview?.url || a.source?.url || a.preview?.svg || a.source?.tex || a.source?.code) ? '<button class="ac-btn ac-view">查看</button>' : ''}
     <button class="ac-btn" id="ac-dl">下载</button>
     <button class="ac-btn" id="ac-copy">复制源码</button>
     ${a.source?.tex ? '<button class="ac-btn ac-primary" id="ac-edit">发送到编辑器</button>' : ''}
@@ -1190,10 +1249,24 @@ async function execShowArtifact(args, ctx) {
     box.innerHTML = '<div class="ac-file"><div class="ac-file-ext">' + (a.ext || 'FILE').toUpperCase() + '</div>' +
       '<div class="ac-file-name">' + (a.name || a.title || '文件') + '</div>' +
       '<div class="ac-file-meta">' + (a.mime || '未知类型') + ' · ' + size + '</div>' +
-      '<a class="ac-btn ac-primary" href="' + a.url + '" target="_blank" rel="noopener">查看文件</a></div>';
+      '<button class="ac-btn ac-primary ac-view">查看文件</button></div>';
   } else {
     box.innerHTML = '<div class="ac-ph">' + (a.kind === 'job' ? '后台任务产物（无图形预览）' : '该产物没有图形预览') + '</div>';
   }
+  function openView() {
+    var p = null;
+    if (a.path) p = { path: a.path, name: a.name, mime: a.mime };
+    else if (a.url) p = { url: a.url, name: a.name, mime: a.mime };
+    else if (a.svg) p = { content: a.svg, name: a.name || (a.title + '.svg'), mime: 'image/svg+xml' };
+    else if (a.tex) p = { content: a.tex, name: a.name || (a.title + '.tex'), mime: 'text/x-tex' };
+    else if (a.code) p = { content: a.code, name: a.name || (a.title + '.txt'), mime: 'text/plain' };
+    if (!p) { ore.toast('没有可查看的内容', 'warn'); return; }
+    ore.pageAction('openFile', p).then(function (r) {
+      if (r && r.ok === false) ore.toast(r.error || '无法打开文件', 'error');
+    });
+  }
+  var viewers = document.querySelectorAll('.ac-view');
+  for (var i = 0; i < viewers.length; i += 1) viewers[i].onclick = openView;
   var dl = document.getElementById('ac-dl');
   if (dl) dl.onclick = function () {
     if (a.url) ore.pageAction('download', { url: a.url, filename: a.name || a.id });
@@ -1233,6 +1306,108 @@ async function execShowArtifact(args, ctx) {
     ctx?.send?.({ type: 'ui', widget: pub });
   }
   return `已展示产物卡片 ${a.id}（${kindLabel}「${a.title || ''}」）。用户可直接在卡片里放大查看、下载、复制源码或发送到编辑器。`;
+}
+
+/** 产物集合卡片：把多个产物汇总到一张卡片，每项可单独查看 / 下载 */
+async function execShowArtifacts(args, ctx) {
+  const raw = Array.isArray(args?.items) ? args.items : [];
+  const ids = raw.map((it) => String(it?.id || it || '').trim()).filter(Boolean).slice(0, 50);
+  if (!ids.length) return '请提供 items 数组，每项是产物 id 或 workspace 相对路径';
+  const entries = [];
+  const missing = [];
+  for (const id of ids) {
+    const a = resolveArtifactRef(id, ctx?.conversationId);
+    if (a) entries.push(artifactEntry(a));
+    else missing.push(id);
+  }
+  if (!entries.length) {
+    return `未找到任何产物：${missing.join('、')}。可先用 list_artifacts 查看 id，或直接传 workspace 相对路径（如 notes/report.md）。`;
+  }
+  const title = escHtml(args?.title || '产物集合');
+  const rows = entries.map((e, i) => {
+    const size = e.size ? (e.size > 1048576 ? (e.size / 1048576).toFixed(1) + ' MB' : (e.size / 1024).toFixed(1) + ' KB') : '';
+    const sub = [e.kindLabel, size, e.mime].filter(Boolean).map(escHtml).join(' · ');
+    const badge = escHtml(String(e.ext || e.kindLabel).toUpperCase().slice(0, 5));
+    const canView = Boolean(e.path || e.url || e.svg || e.tex || e.code);
+    const canDl = Boolean(e.url || e.path || e.svg || e.tex || e.code);
+    return `<div class="ac-row" data-i="${i}">
+    <span class="ac-row-ext">${badge}</span>
+    <div class="ac-row-main">
+      <div class="ac-row-title">${escHtml(e.title)}</div>
+      <div class="ac-row-sub">${sub}</div>
+    </div>
+    <div class="ac-row-actions">
+      ${canView ? `<button class="ac-btn ac-view" data-i="${i}">查看</button>` : ''}
+      ${canDl ? `<button class="ac-btn" data-act="dl" data-i="${i}">下载</button>` : ''}
+    </div>
+  </div>`;
+  }).join('');
+  const html = `<div class="ac-card ac-coll">
+  <div class="ac-head">
+    <span class="ac-kind">集合</span>
+    <span class="ac-title">${title}</span>
+    <span class="ac-id">${entries.length} 项</span>
+  </div>
+  <div class="ac-coll-list">${rows}</div>
+</div>`;
+  const js = `(function () {
+  var data = (window.__ORE__ && window.__ORE__.data && window.__ORE__.data.artifact) || {};
+  var items = data.items || [];
+  function view(it) {
+    var p = null;
+    if (it.path) p = { path: it.path, name: it.name, mime: it.mime };
+    else if (it.url) p = { url: it.url, name: it.name, mime: it.mime };
+    else if (it.svg) p = { content: it.svg, name: it.name || ((it.title || 'artifact') + '.svg'), mime: 'image/svg+xml' };
+    else if (it.tex) p = { content: it.tex, name: it.name || ((it.title || 'artifact') + '.tex'), mime: 'text/x-tex' };
+    else if (it.code) p = { content: it.code, name: it.name || ((it.title || 'artifact') + '.txt'), mime: 'text/plain' };
+    if (!p) { ore.toast('没有可查看的内容', 'warn'); return; }
+    ore.pageAction('openFile', p).then(function (r) {
+      if (r && r.ok === false) ore.toast(r.error || '无法打开文件', 'error');
+    });
+  }
+  function download(it) {
+    var url = it.url || (it.path ? '/api/workspace/raw?path=' + encodeURIComponent(it.path) : '');
+    if (it.kind !== 'ui' && it.kind !== 'job' && url) {
+      ore.pageAction('download', { url: url, filename: it.name || it.id });
+      return;
+    }
+    if (it.svg) { ore.download(it.name || ((it.title || 'artifact') + '.svg'), it.svg, 'image/svg+xml;charset=utf-8'); return; }
+    if (it.tex) { ore.download(it.name || ((it.title || 'artifact') + '.tex'), it.tex, 'text/plain;charset=utf-8'); return; }
+    if (it.code) { ore.download(it.name || ((it.title || 'artifact') + '.txt'), it.code, 'text/plain;charset=utf-8'); return; }
+    ore.toast('没有可下载的内容', 'warn');
+  }
+  var rows = document.querySelectorAll('.ac-row');
+  for (var i = 0; i < rows.length; i += 1) {
+    (function (row) {
+      var idx = Number(row.getAttribute('data-i'));
+      var it = items[idx];
+      var v = row.querySelector('.ac-view');
+      if (v) v.onclick = function () { view(it); };
+      var d = row.querySelector('[data-act="dl"]');
+      if (d) d.onclick = function () { download(it); };
+    })(rows[i]);
+  }
+  ore.reportHeight();
+})();`;
+  const placement = args?.float ? 'float' : 'inline';
+  const w = widgets.createWidget({
+    conversationId: ctx?.conversationId,
+    title: `产物集合 · ${args?.title || ''}`.trim(),
+    mode: 'nonblocking',
+    template: 'custom',
+    html,
+    js,
+    data: { artifact: { title: args?.title || '产物集合', items: entries } },
+    placement,
+  });
+  const pub = widgets.publicWidget(w);
+  if (placement === 'float') ctx?.send?.({ type: 'window', widget: pub });
+  else {
+    ctx?.uiWidgets?.push(pub);
+    ctx?.send?.({ type: 'ui', widget: pub });
+  }
+  const miss = missing.length ? `；未找到：${missing.join('、')}` : '';
+  return `已展示产物集合卡片（${entries.length} 项：「${args?.title || '产物集合'}」）${miss}。用户可在卡片里逐项查看、下载。`;
 }
 
 export async function executeTool(name, args, ctx = {}) {
@@ -1478,6 +1653,9 @@ export async function executeTool(name, args, ctx = {}) {
     }
     if (name === 'show_artifact') {
       return await execShowArtifact(args, ctx);
+    }
+    if (name === 'show_artifacts') {
+      return await execShowArtifacts(args, ctx);
     }
     if (name === 'list_ui') {
       return execListUi(ctx, args);

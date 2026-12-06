@@ -230,6 +230,7 @@ ore.on('save', function (payload) {
 | `openEditor` | `{source?}` | 打开 LaTeX 编辑器；带 `source` 会进入分屏并填入源码 |
 | `openWindow` | `{title, html, js, data?, float?}` | 新建悬浮窗（也可用 `ore.openWindow(...)`） |
 | `openLink` | `{url}` | 新标签页打开链接（也可用 `ore.openLink(...)`） |
+| `openFile` | `{path?, url?, content?, name?, mime?}` | 打开文件查看面板：文本 / Markdown / SVG / 图片直接查看，二进制提示下载。`path` 为 workspace 相对路径，`url` 为可访问地址，`content` 为内联文本 |
 | `closeWindow` | `{id}` | 关闭悬浮窗 |
 | `refresh` | — | 从服务端同步会话 |
 | `getInfo` | — | 同 `pageInfo()` |

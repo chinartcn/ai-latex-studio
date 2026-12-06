@@ -169,6 +169,7 @@ const SkillModal = React.lazy(() => import('./components/SettingsDrawer.jsx').th
 const LatexEditor = React.lazy(() => import('./components/LatexEditor.jsx').then((m) => ({ default: m.LatexEditor })));
 const MemoryModal = React.lazy(() => import('./components/MemoryModal.jsx').then((m) => ({ default: m.MemoryModal })));
 const ArtifactsPanel = React.lazy(() => import('./components/ArtifactsPanel.jsx').then((m) => ({ default: m.ArtifactsPanel })));
+const FileViewer = React.lazy(() => import('./components/FileViewer.jsx').then((m) => ({ default: m.FileViewer })));
 const CommandPalette = React.lazy(() => import('./components/CommandPalette.jsx').then((m) => ({ default: m.CommandPalette })));
 
 const EXAMPLES = [
@@ -708,6 +709,7 @@ export default function App() {
   const [showSkill, setShowSkill] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
+  const [fileViewer, setFileViewer] = useState(null);
   const [showExtensions, setShowExtensions] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [jobs, setJobs] = useState([]);
@@ -1914,6 +1916,21 @@ export default function App() {
         setShowEditor(true);
         return { ok: true };
       }
+      case 'openFile': {
+        const f = {
+          path: String(payload?.path || '').replace(/^file:/, '').replace(/^workspace\//, ''),
+          url: String(payload?.url || ''),
+          content: payload?.content != null ? String(payload.content) : null,
+          name: String(payload?.name || ''),
+          mime: String(payload?.mime || ''),
+          size: Number(payload?.size) || 0,
+        };
+        if (!f.path && !f.url && f.content == null) {
+          return { ok: false, error: '缺少可查看的文件（path / url / content）' };
+        }
+        setFileViewer(f);
+        return { ok: true };
+      }
       // widget 级持久化：沙箱 iframe 无同源 storage，由宿主按 会话+widgetId 隔离保存
       case 'widgetStore': {
         const op = String(payload?.op || 'get');
@@ -2380,7 +2397,7 @@ export default function App() {
                               fullscreen={false}
                               onToggleFullscreen={() => { setArtifactsFullscreen(true); setSidebarOpen(false); }}
                               onInsert={insertArtifact}
-                              onSendToEditor={sendToEditor} toast={toast} />
+                              onSendToEditor={sendToEditor} onOpenFile={setFileViewer} toast={toast} />
             </React.Suspense>
           )}
           {sidebarTab === 'windows' && (
@@ -2403,7 +2420,7 @@ export default function App() {
                             fullscreen
                             onToggleFullscreen={() => { setArtifactsFullscreen(false); setSidebarOpen(false); }}
                             onInsert={insertArtifact}
-                            onSendToEditor={sendToEditor} toast={toast} />
+                            onSendToEditor={sendToEditor} onOpenFile={setFileViewer} toast={toast} />
           </React.Suspense>
         )}
 
@@ -2630,6 +2647,7 @@ export default function App() {
                      split={editorSplit} initialSource={editorSource}
                      onToggleSplit={() => setEditorSplit((v) => !v)} />}
         {showMemory && <MemoryModal open onClose={() => setShowMemory(false)} toast={toast} />}
+        {fileViewer && <FileViewer file={fileViewer} onClose={() => setFileViewer(null)} toast={toast} />}
       </React.Suspense>
       <div className={`toast ${toastText ? '' : 'hidden'}`}>{toastText}</div>
       {updateJob && <UpdateOverlay job={updateJob} />}

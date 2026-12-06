@@ -109,7 +109,7 @@ function FileInfo({ item, toast }) {
   );
 }
 
-function ArtifactDetail({ item, onClose, onInsert, onSendToEditor, toast }) {
+function ArtifactDetail({ item, onClose, onInsert, onSendToEditor, onOpenFile, toast }) {
   const [fullscreen, setFullscreen] = useState(false);
   const src = previewUrl(item);
   const text = sourceText(item);
@@ -158,7 +158,18 @@ function ArtifactDetail({ item, onClose, onInsert, onSendToEditor, toast }) {
           )}
           {isFile && fileUrl && (
             <>
-              <OreButton color="secondary" onClick={() => window.open(fileUrl, '_blank', 'noopener')}>
+              <OreButton color="secondary"
+                         onClick={() => {
+                           const desc = {
+                             path: item.meta?.path || item.source?.file || '',
+                             url: (item.meta?.path || item.source?.file) ? '' : fileUrl,
+                             name: item.source?.name || item.title,
+                             mime: item.meta?.mime || item.source?.mime || '',
+                             size: item.meta?.size || item.source?.size || 0,
+                           };
+                           if (onOpenFile) onOpenFile(desc);
+                           else window.open(fileUrl, '_blank', 'noopener');
+                         }}>
                 查看文件
               </OreButton>
               <OreButton color="secondary" onClick={() => downloadUrl(fileUrl, item.source?.name || item.title)}>
@@ -182,7 +193,7 @@ function ArtifactDetail({ item, onClose, onInsert, onSendToEditor, toast }) {
   );
 }
 
-export function ArtifactsPanel({ conversationId, onInsert, onSendToEditor, toast, fullscreen = false, onToggleFullscreen }) {
+export function ArtifactsPanel({ conversationId, onInsert, onSendToEditor, onOpenFile, toast, fullscreen = false, onToggleFullscreen }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState('all');
@@ -281,7 +292,7 @@ export function ArtifactsPanel({ conversationId, onInsert, onSendToEditor, toast
       </div>
       {active && (
         <ArtifactDetail item={active} onClose={() => setActive(null)}
-                        onInsert={onInsert} onSendToEditor={onSendToEditor} toast={toast} />
+                        onInsert={onInsert} onSendToEditor={onSendToEditor} onOpenFile={onOpenFile} toast={toast} />
       )}
     </div>
   );
