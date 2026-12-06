@@ -30,6 +30,7 @@
 | 读 workspace 文件 | `ore.readFile(path, {as})` / `ore.readText` / `ore.readJSON` |
 | 管理 workspace 文件 | `ore.fs.list/read/write/delete/rename/mkdir/url` |
 | 读写 zip | `new JSZip()` / `ore.JSZip`（内置，无需导入） |
+| 数学计算 | `math` / `mathjs` / `ore.mathjs`（mathjs）、`nerdamer` / `ore.nerdamer`（符号运算） |
 | 调试 | `ore.console.*` / `ore.debug(true)` / `ore.supports(name)` |
 
 ---
@@ -628,6 +629,24 @@ document.querySelector('#pic').src = ore.fs.url('figures/plot.png');
 ```
 
 > 写入上限 8MB；不要在前端循环写入大量小文件，批量生成仍建议交给 `fs_write` / `node_run`。
+
+## 16.7 数学库（mathjs / nerdamer）
+
+widget、悬浮窗与扩展页面都已加载并挂到全局，无需 CDN 或 `importJS`：
+
+| 全局 | 说明 |
+| --- | --- |
+| `math` / `mathjs` | mathjs UMD 实例，数值计算、矩阵、单位、表达式求值 |
+| `ore.mathjs` / `ore.math` | 同上（推荐在 widget 里写 `ore.mathjs`） |
+| `nerdamer` / `ore.nerdamer` | 符号运算：化简、展开、因式分解、求导、积分、解方程 |
+
+```js
+ore.mathjs.evaluate('sqrt(2) * sin(pi/4)');          // 数值
+nerdamer('diff(x^2 + 3x, x)').toString();            // 符号求导
+const r = nerdamer.solve('x^2 - 5x + 6 = 0', 'x');   // 解方程
+```
+
+> 可用 `ore.supports('mathjs')` / `ore.supports('nerdamer')` 检测。批量/重型符号计算仍优先用 `math_eval` / `math_symbolic` 工具。
 
 ---
 

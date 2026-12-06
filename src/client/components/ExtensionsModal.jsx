@@ -13,6 +13,7 @@ function withExtBootstrap(extId, html) {
     + 'window.addEventListener("message",function(e){var d=e.data;if(!d||d.__ore_ext_result!==true||!pending[d.id])return;'
     + 'var p=pending[d.id];delete pending[d.id];if(d.error)p.reject(new Error(d.error));else p.resolve(d.result);});'
     + 'window.ore={id:id,'
+    + 'mathjs:window.math,nerdamer:window.nerdamer,'
     + 'requestAI:function(text,opts){var p=Object.assign({},opts||{});p.text=String(text||"");return call("requestAI",p);},'
     + 'openWindow:function(opts){return call("openWindow",opts||{});},'
     + 'pageAction:function(action,payload){return call("pageAction",{action:String(action||""),payload:payload==null?null:payload});},'
@@ -35,7 +36,10 @@ function withExtBootstrap(extId, html) {
     + 'function pull(){window.ore.getStore().then(function(d){var s=(d&&d.store!==undefined)?d.store:d;window.__ORE_EXT_STORE__=s;'
     + 'try{window.dispatchEvent(new CustomEvent("ore:store",{detail:s}));}catch(e){}}).catch(function(){});}'
     + 'pull();setInterval(pull,2000);})();</script>';
-  return script + String(html || '');
+  return '<script src="/vendor/mathjs/math.js"></script>'
+    + '<script src="/vendor/nerdamer/bundle.js"></script>'
+    + '<script>window.mathjs=window.math;</script>'
+    + script + String(html || '');
 }
 
 /** 扩展注入的界面：以沙箱 iframe 承载扩展页面或内联 HTML */

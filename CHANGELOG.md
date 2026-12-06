@@ -15,6 +15,7 @@
 - Ore API 1.6.0：widget 新增完整 workspace 文件管理 `ore.fs.list / read / write / delete / rename / mkdir / url`，不再需要预生成目录索引；所有路径经宿主 `safePath` 校验，写入上限 8MB。
 - 新增 `ore.sharedStore`：与 `ore.store` 同接口，但跨 widget、跨会话共享，便于文件浏览器与编辑器共享状态。
 - `/api/workspace/raw` 允许读取 workspace 内点文件，`ore.fs.url()` 可直接用于 `<img src>`。
+- mathjs 与 nerdamer 已挂载到 widget / 扩展页面的全局（`math` / `mathjs` / `nerdamer`，以及 `ore.mathjs` / `ore.nerdamer`），无需 CDN 或 `importJS`。
 
 ## [1.1.2] - 2026-12-06
 

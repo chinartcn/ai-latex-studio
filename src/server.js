@@ -266,6 +266,17 @@ app.use('/vendor/jszip', express.static(path.join(PATHS.root, 'node_modules', 'j
   maxAge: '7d',
   setHeaders: (res) => res.setHeader('Access-Control-Allow-Origin', '*'),
 }));
+// mathjs / nerdamer（widget 与扩展页面全局可用）
+app.use('/vendor/mathjs', express.static(path.join(PATHS.root, 'node_modules', 'mathjs', 'lib', 'browser'), {
+  index: false,
+  maxAge: '7d',
+  setHeaders: (res) => res.setHeader('Access-Control-Allow-Origin', '*'),
+}));
+app.use('/vendor/nerdamer', express.static(path.join(PATHS.root, 'node_modules', 'nerdamer', 'dist'), {
+  index: false,
+  maxAge: '7d',
+  setHeaders: (res) => res.setHeader('Access-Control-Allow-Origin', '*'),
+}));
 
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -692,14 +703,18 @@ app.options('/api/extensions/:id/store', (req, res) => {
 
 /* 给扩展页面注入 store 读取与自动刷新能力，面板无需自己处理跨域/轮询 */
 function injectExtBootstrap(html, id) {
-  const script = `<script src="/vendor/lit/lit.global.js"></script><script>(function(){var id=${JSON.stringify(id)};window.__ORE_EXTENSION_ID__=id;`
+  const script = `<script src="/vendor/lit/lit.global.js"></script>`
+    + '<script src="/vendor/mathjs/math.js"></script>'
+    + '<script src="/vendor/nerdamer/bundle.js"></script>'
+    + '<script>window.mathjs=window.math;</script>'
+    + `<script>(function(){var id=${JSON.stringify(id)};window.__ORE_EXTENSION_ID__=id;`
     + 'var seq=0,pending={};'
     + 'function call(method,payload){return new Promise(function(resolve,reject){var rid="r"+(++seq);pending[rid]={resolve:resolve,reject:reject};'
     + 'try{parent.postMessage({__ore_ext:true,id:rid,extId:id,method:method,payload:payload||null},"*");}catch(e){delete pending[rid];reject(e);return;}'
     + 'setTimeout(function(){if(pending[rid]){delete pending[rid];reject(new Error("ore."+method+" 超时"));}},300000);});}'
     + 'window.addEventListener("message",function(e){var d=e.data;if(!d||d.__ore_ext_result!==true||!pending[d.id])return;'
     + 'var p=pending[d.id];delete pending[d.id];if(d.error)p.reject(new Error(d.error));else p.resolve(d.result);});'
-    + 'window.ore={id:id,lit:window.Lit,'
+    + 'window.ore={id:id,lit:window.Lit,mathjs:window.math,nerdamer:window.nerdamer,'
     + 'requestAI:function(text,opts){var p=Object.assign({},opts||{});p.text=String(text||"");return call("requestAI",p);},'
     + 'openWindow:function(opts){return call("openWindow",opts||{});},'
     + 'openLink:function(url){return call("openLink",{url:String(url||"")});},'

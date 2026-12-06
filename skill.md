@@ -372,6 +372,7 @@ function render({ ore, data, widget }) {
 - 样式：HTML/JS 里可直接写 Tailwind class，平台自动收集并按需编译子集（含变体/任意值）；动态 class 自动增量加载，也可 `ore.tailwind('mt-2')` 手动刷新。
 - 本地脚本：`ore.importJS('libs/x.js')` 从 `workspace/` 导入可复用 JS（`{module:true}` 以 ESM 导入）。
 - zip：页面内置 JSZip，直接 `new JSZip()` 或 `new ore.JSZip()` 读写 zip，无需 importJS/CDN；生成 Blob 后可直接 `ore.download('x.zip', blob)`。
+- 数学库：`math` / `mathjs` / `ore.mathjs`（数值）与 `nerdamer` / `ore.nerdamer`（符号）已挂到全局，无需引入。
 - UI 框架：`ore.lit`（`html` / `OreElement` / 指令）写复杂交互组件；**复杂交互（时钟、仪表盘、多字段表单、列表增删）用 Lit，一次性静态输出仍直接拼 HTML**。旧写法保留为 legacy，不必主动迁移。详见 `skill/tools/lit.md`。
 - 主题：`theme()` → `'dark'|'light'`、`themeVar('--ore-text')`；颜色优先用 `var(--ore-*)`。
 - 持久化：`store.set/get/remove/keys`（按 widgetId 隔离，刷新后仍在）；`sharedStore` 同接口但跨 widget / 会话共享。

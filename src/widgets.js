@@ -440,6 +440,9 @@ export function buildDoc(w) {
 <script src="/vendor/oreui/oreui.bundle.js"></script>
 <script src="/vendor/lit/lit.global.js"></script>
 <script src="/vendor/jszip/jszip.min.js"></script>
+<script src="/vendor/mathjs/math.js"></script>
+<script src="/vendor/nerdamer/bundle.js"></script>
+<script>window.mathjs = window.math;</script>
 <script src="/vendor/katex/katex.min.js"></script>
 <script src="/vendor/katex/contrib/auto-render.min.js"></script>
 <script data-ore-runtime="1">${runtimeSource()}</script>

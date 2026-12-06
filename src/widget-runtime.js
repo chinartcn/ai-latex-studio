@@ -885,6 +885,11 @@
   ore.JSZip = window.JSZip || null;
   ore.jszip = ore.JSZip;
 
+  /* 数学库：宿主页面已挂到全局，可直接用 mathjs（window.math）与 nerdamer */
+  ore.mathjs = window.math || null;
+  ore.math = ore.mathjs;
+  ore.nerdamer = window.nerdamer || null;
+
   /* 8. 版本 / 特性检测 */
   var FEATURES = {
     state: true, patch: true, onDestroy: true, onVisible: true,
@@ -896,6 +901,8 @@
     windows: true,
     pageInfo: true, pageAction: true, mount: true, append: true, svg: true, katex: true,
     lit: Boolean(window.Lit),
+    mathjs: Boolean(window.math),
+    nerdamer: Boolean(window.nerdamer),
     jszip: Boolean(window.JSZip),
     oreui: Boolean(window.OreUI),
   };
@@ -1243,6 +1250,7 @@
     'reportHeight', 'array', 'hook', 'page', 'state', 'patch', 'onDestroy', 'onVisible',
     'theme', 'themeVar', 'confirm', 'form', 'icon', 'download', 'drag', 'supports', 'debug',
     'postMessage', 'onMessage', 'onPush', 'openWindow', 'requestAI', 'updateWidget', 'windows',
+    'mathjs', 'nerdamer',
   ].forEach(function (key) {
     if (key in window) return;
     try { window[key] = oreApi[key]; } catch (e) { /* ignore */ }

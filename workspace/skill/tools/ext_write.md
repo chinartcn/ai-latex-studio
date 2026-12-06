@@ -92,6 +92,7 @@
 - `ore.importJS(path, { module })`：加载 `workspace/` 里写好的本地 JS（页面与 workspace 同源）；
 - `ore.tailwind(classes?)`：手动刷新 Tailwind；扩展页面的 class 也会自动增量编译；
 - `ore.lit` / `window.Lit`：Lit 运行时（`html` / `OreElement` / `repeat` …），可在扩展页面直接写自定义元素组件，见 [lit.md](lit.md)。
+- `window.math` / `window.mathjs` / `window.nerdamer`（以及 `ore.mathjs` / `ore.nerdamer`）：mathjs 与 nerdamer 已全局挂载，无需 CDN 或 `importJS`。
 
 ```js
 ore.onPush((data) => { document.getElementById('log').textContent = data.text; });
