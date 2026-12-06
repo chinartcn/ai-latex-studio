@@ -1,7 +1,9 @@
 # 工具导览
 
-本项目内置 30 个工具，按用途分为六类。每个工具都有独立文档，写明用途、参数、返回与示例。
+本项目内置 31 个工具，按用途分为六类。每个工具都有独立文档，写明用途、参数、返回与示例。
 写交互界面 / 悬浮窗前，先读 [ore-api.md](ore-api.md) —— widget 运行时的完整 API 参考（组件、状态、生命周期、页面操作、通信、主题、持久化等）。复杂交互界面用 [lit.md](lit.md) 的 Lit 组件写法。
+
+> `ore-api.md` / `lit.md` 是**参考资料**，不是工具名；不要把它们当作 `lit(...)`、`ore-api(...)` 调用。工具只能是下表中带反引号的名称。
 
 ## 数学与排版
 
@@ -20,7 +22,6 @@
 | --- | --- | --- |
 | `ask_user` | 阻塞式提问，等用户回答后继续 | [ask_user.md](ask_user.md) |
 | `render_ui` | 渲染可交互界面（问卷/待办/自定义），可设为页面悬浮窗 | [render_ui.md](render_ui.md) |
-| `lit` | widget / 悬浮窗 / 扩展页面的 Lit UI 框架用法与配方 | [lit.md](lit.md) |
 | `show_artifact` | 把公式图 / TikZ / SVG / 任意文件 / 任务展示为可查看下载的卡片 | [show_artifact.md](show_artifact.md) |
 | `show_artifacts` | 把多个产物汇总为一张集合卡片，支持 workspace 路径 | [show_artifact.md](show_artifact.md) |
 | `list_ui` | 列出本会话的交互组件与悬浮窗 | [list_ui.md](list_ui.md) |

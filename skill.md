@@ -288,8 +288,10 @@ $$
 | `math_plot` | 绘制一元函数图像并显示 | `expression`；`xmin?` `xmax?` `ymin?` `ymax?` `samples?`；`title?` | 渲染卡片（`math_id`） |
 | `save_svg` | 把编译好的 SVG 保存到 workspace | `id`（`math_` / `svg_`）；`path`（`.svg`） | 保存路径，可再被 `ore.svg` 内嵌 |
 | `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`file?`；`html_file?`；`js_file?`；`widget_id?`；`placement?`；`float?` | `widget_id` 与用户操作回调 |
-| `show_artifact` | 把产物展示为可查看/下载的卡片 | `id`（`math_`/`svg_`）；`float?` | 卡片已展示 |
+| `show_artifact` | 把产物展示为可查看/下载的卡片 | `id`（`math_`/`svg_`/文件 id 或 workspace 路径）；`float?` | 卡片已展示 |
+| `show_artifacts` | 把多个产物汇总为一张集合卡片 | `items`（id / workspace 路径数组）；`title?`；`float?` | 集合卡片已展示 |
 | `list_ui` | 列出本会话所有 UI 组件 | `limit?` | 组件 id、状态、最近回调 |
+| `close_ui` | 关闭交互组件或悬浮窗 | `widget_id`（也可写 `ui_id`） | 关闭结果 |
 | `spawn_agent` | 非阻塞创建子 agent 执行任务 | `task`；`name?`；`max_rounds?` | `agent_id`，后台运行 |
 | `agent_send` | 给主 agent 或其它子 agent 发消息 | `to`（`main`/agent_id/名称）；`message` | 发送结果 |
 | `agent_inbox` | 读取发给自己的 agent 消息 | `wait_ms?` | 消息列表 |

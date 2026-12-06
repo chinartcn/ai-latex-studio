@@ -68,6 +68,7 @@ npm run dev         # 终端 B：Vite :5173，/api 自动代理到 3000
 | 数学 | `math_eval` `math_symbolic` `math`（.math DSL）、`latex_render` `math_plot` |
 | 搜索 | `web_search` `web_fetch` |
 | 图形与产物 | `render_ui`、`show_artifact`、`show_artifacts`、`save_svg`、`list_artifacts` / `inspect_artifact` / `reuse_artifact` |
+| 界面管理 | `list_ui`（列出组件）、`close_ui`（关闭组件 / 悬浮窗） |
 | 子 Agent | `spawn_agent`、`agent_send`、`agent_inbox`、`agent_list` |
 | 系统 | `shell`（默认关闭）、扩展相关工具 |
 
