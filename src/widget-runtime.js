@@ -649,7 +649,7 @@
   ore.esc = esc;
 
   /* ============================ 1.2.0 新增 API ============================ */
-  var ORE_VERSION = '1.7.0';
+  var ORE_VERSION = '1.8.0';
   var destroyed = false;
   var visible = true;
   var destroyHandlers = [];
@@ -923,12 +923,28 @@
   ore.math = ore.mathjs;
   ore.nerdamer = window.nerdamer || null;
 
+  /* 图表：Chart.js 已内置（window.Chart）。ore.chart(canvas, config) 创建图表并自动在销毁时清理 */
+  ore.Chart = window.Chart || null;
+  ore.chart = function (target, config) {
+    if (!window.Chart) throw new Error('Chart.js 未加载');
+    var el = typeof target === 'string' ? document.getElementById(target) : target;
+    if (!el) throw new Error('找不到画布元素：' + target);
+    var cfg = config || {};
+    var options = Object.assign({ responsive: true, maintainAspectRatio: false }, cfg.options || {});
+    var chart = new window.Chart(el, Object.assign({}, cfg, { options: options }));
+    ore.onDestroy(function () { try { chart.destroy(); } catch (e) { /* ignore */ } });
+    return chart;
+  };
+  ore.chart.destroy = function (chart) {
+    try { if (chart) chart.destroy(); } catch (e) { /* ignore */ }
+  };
+
   /* 8. 版本 / 特性检测 */
   var FEATURES = {
     state: true, patch: true, onDestroy: true, onVisible: true,
     postMessage: true, onMessage: true, onPush: true,
     theme: true, themeVar: true, confirm: true, toast: true, form: true, store: true,
-    sharedStore: true, fs: true, log: true,
+    sharedStore: true, fs: true, log: true, chart: Boolean(window.Chart),
     icon: true, download: true, clipboard: true, drag: true, console: true,
     requestAI: true, openWindow: true, openLink: true, updateWidget: true, notify: true, pickFile: true,
     windows: true,
@@ -1265,7 +1281,7 @@
     get: function (target, prop) {
       if (prop in target) return target[prop];
       if (typeof prop === 'string') {
-        console.warn('[ore] 未知 API：ore.' + prop + '（可用：state/patch/onDestroy/onVisible/theme/themeVar/confirm/toast/form/store/sharedStore/log/fs/icon/download/drag/console；text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/list/row/col/space/formValue/pageInfo/onPage/pageAction/mount/on/emit/status/config；windows/openWindow/requestAI/updateWidget/postMessage/onMessage/onPush）');
+        console.warn('[ore] 未知 API：ore.' + prop + '（可用：state/patch/onDestroy/onVisible/theme/themeVar/confirm/toast/form/store/sharedStore/log/chart/fs/icon/download/drag/console；text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/list/row/col/space/formValue/pageInfo/onPage/pageAction/mount/on/emit/status/config；windows/openWindow/requestAI/updateWidget/postMessage/onMessage/onPush）');
       }
       return function () { return ''; };
     },

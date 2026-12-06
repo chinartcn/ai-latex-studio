@@ -1,7 +1,7 @@
 # Widget 运行时 API 参考（`ore.*`）
 
 适用：`render_ui` 创建的内联界面 / 悬浮窗，以及扩展注入页面里的 iframe。
-运行时版本：**1.7.0**。所有 API 都挂在全局 `ore` 上；常用方法另有全局同名函数兜底，但**始终推荐写 `ore.xxx(...)`**（`title` 与 `window.title` 冲突，必须带前缀）。
+运行时版本：**1.8.0**。所有 API 都挂在全局 `ore` 上；常用方法另有全局同名函数兜底，但**始终推荐写 `ore.xxx(...)`**（`title` 与 `window.title` 冲突，必须带前缀）。
 
 > 一句话心智模型：`ore.xxx()` 分两类——
 > **返回 HTML 字符串**的组件构造函数（`button/card/katex/...`），和**执行动作 / 读写状态**的函数（`mount/state/pageAction/...`）。
@@ -23,6 +23,7 @@
 | 主题 | `ore.theme()` / `ore.themeVar('--ore-text')` |
 | 持久化 | `ore.store.set/get/remove/keys`（widget 私有）/ `ore.sharedStore`（跨 widget） |
 | 全局日志 | `ore.log(msg, {level, source, data})` / `ore.log.read(opts)` / `ore.log.clear()` |
+| 图表 | `ore.chart(canvas, config)` / `ore.Chart`（内置 Chart.js） |
 | 反馈 | `ore.toast` / `ore.confirm` / `ore.notify` |
 | 导出 | `ore.download` / `ore.clipboard.write` |
 | 样式 | 直接写 Tailwind class；`ore.tailwind(...)` 手动刷新 |
@@ -358,6 +359,34 @@ var recent = await ore.log.read({ level: 'warn', limit: 20 });
 ```
 
 > 日志持久化在服务端 `data/logs.jsonl`，最多保留 2000 条；不要写入密钥等敏感信息。
+
+---
+
+## 8.6 图表（Chart.js）
+
+widget / 悬浮窗 / 扩展页面已内置 **Chart.js 4**（全局 `Chart`），无需 CDN 或 `importJS`。
+
+| API | 说明 |
+| --- | --- |
+| `ore.Chart` | Chart.js 构造函数，等价于全局 `Chart` |
+| `ore.chart(canvas, config)` | 在 `<canvas>` 或元素 id 上创建图表，返回 Chart 实例；默认 `responsive`、`maintainAspectRatio:false`，销毁时自动清理 |
+| `ore.chart.destroy(chart)` | 手动销毁图表 |
+| `ore.supports('chart')` | 是否可用 |
+
+```html
+<div style="position:relative;height:320px"><canvas id="sales"></canvas></div>
+<script>
+  ore.chart('sales', {
+    type: 'bar',
+    data: {
+      labels: ['1月', '2月', '3月'],
+      datasets: [{ label: '销售额', data: [12, 18, 9] }]
+    }
+  });
+</script>
+```
+
+> 需要按主题设置文字/网格颜色时，读取 `ore.themeVar('--ore-text')` 与 `ore.themeVar('--ore-border')` 写进 `options`。
 
 ---
 

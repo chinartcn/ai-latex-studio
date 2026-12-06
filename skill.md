@@ -288,6 +288,7 @@ $$
 | `math` | 执行 .math 脚本（Math DSL） | `code?`；`file?`；`render?` | 逐条结果；`render:true` 时渲染最后一个符号结果 |
 | `latex_render` | 本地编译 LaTeX 并显示在对话里 | `latex`；`title?` | 渲染卡片（`math_id`） |
 | `math_plot` | 绘制一元函数图像并显示 | `expression`；`xmin?` `xmax?` `ymin?` `ymax?` `samples?`；`title?` | 渲染卡片（`math_id`） |
+| `chart` | 用 Chart.js 展示柱状/折线/饼图等 | `type?`；`title?`；`data?`；`file?`；`options?`；`height?`；`placement?` | 图表组件（`widget_id`） |
 | `save_svg` | 把编译好的 SVG 保存到 workspace | `id`（`math_` / `svg_`）；`path`（`.svg`） | 保存路径，可再被 `ore.svg` 内嵌 |
 | `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`file?`；`html_file?`；`js_file?`；`widget_id?`；`placement?`；`float?` | `widget_id` 与用户操作回调 |
 | `show_artifact` | 把产物展示为可查看/下载的卡片 | `id`（`math_`/`svg_`/文件 id 或 workspace 路径）；`float?` | 卡片已展示 |

@@ -11,6 +11,7 @@ import { renderLatex } from './render.js';
 import { evaluateProgram, formatNumber } from './math.js';
 import { symbolicCompute } from './symbolic.js';
 import { runMathScript } from './mathdsl.js';
+import { chartFromFile, normalizeChart, CHART_TYPES } from './charts.js';
 import { webSearch, webFetch } from './search.js';
 import { runShell, isDangerousCommand } from './shell.js';
 import * as extensions from './extensions.js';
@@ -260,6 +261,26 @@ export const TOOL_DEFS = [
           samples: { type: 'number', description: '采样点数，默认 220，范围 20-800' },
         },
         required: ['expression'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'chart',
+      description: '用 Chart.js 在对话中直接展示图表，支持柱状图、折线图、饼图、环形图、雷达图、极坐标图、散点和气泡图。数据可直接传 data（{labels,datasets}、记录数组或 {labels,series}），也可用 file 读取 workspace/ 内的 .json / .csv / .tsv 文件。',
+      parameters: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: CHART_TYPES, description: '图表类型，默认 bar' },
+          title: { type: 'string', description: '可选标题' },
+          data: { description: '图表数据：{labels,datasets}、记录数组（如 [{month:"1月",sales:12}]）或 {labels,series:[{name,data}]}' },
+          file: { type: 'string', description: 'workspace/ 内的数据文件：.json（Chart.js 配置或记录数组）、.csv / .tsv（首行表头）' },
+          options: { type: 'object', description: '可选：Chart.js options，会与默认主题合并' },
+          height: { type: 'number', description: '画布高度（像素），默认 320，范围 160-800' },
+          placement: { type: 'string', enum: ['inline', 'float'], description: 'inline（默认，显示在对话里）或 float（页面悬浮窗）' },
+          float: { type: 'object', description: 'placement=float 时的初始位置 {x,y,w,h}' },
+        },
       },
     },
   },
@@ -1471,6 +1492,97 @@ async function execShowArtifacts(args, ctx) {
   return `已展示产物集合卡片（${entries.length} 项：「${args?.title || '产物集合'}」）${miss}。用户可在卡片里逐项查看、下载。`;
 }
 
+const CHART_JS = `(function(){
+  var root = window.__ORE__ || {};
+  var cfg = (root.data && root.data.chart) || {};
+  var canvas = document.getElementById('ore-chart');
+  if (!canvas) return;
+  if (!window.Chart) {
+    var wrap = canvas.parentNode;
+    if (wrap) wrap.innerHTML = '<div style="padding:16px;color:#e66">Chart.js 未加载</div>';
+    return;
+  }
+  var css = getComputedStyle(document.documentElement);
+  var text = (css.getPropertyValue('--ore-text') || '').trim() || '#e6e6e6';
+  var grid = (css.getPropertyValue('--ore-border') || '').trim() || 'rgba(128,128,128,.25)';
+  var palette = ['#4e79a7','#f28e2b','#e15759','#76b7b2','#59a14f','#edc948','#b07aa1','#ff9da7','#9c755f','#bab0ac'];
+  var labels = (cfg.data && cfg.data.labels) || [];
+  var datasets = ((cfg.data && cfg.data.datasets) || []).map(function(ds, i){
+    var color = palette[i % palette.length];
+    var out = Object.assign({}, ds);
+    if (out.backgroundColor == null) {
+      if (cfg.type === 'pie' || cfg.type === 'doughnut' || cfg.type === 'polarArea') {
+        out.backgroundColor = labels.map(function(_, j){ return palette[j % palette.length]; });
+      } else {
+        out.backgroundColor = color;
+      }
+    }
+    if (out.borderColor == null) out.borderColor = color;
+    if (cfg.type === 'line' && out.tension == null) out.tension = 0.3;
+    if (cfg.type === 'line' && out.fill == null) out.fill = false;
+    return out;
+  });
+  var base = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: text } } }
+  };
+  if (cfg.type !== 'pie' && cfg.type !== 'doughnut' && cfg.type !== 'polarArea') {
+    base.scales = {
+      x: { ticks: { color: text }, grid: { color: grid } },
+      y: { ticks: { color: text }, grid: { color: grid } }
+    };
+  }
+  var user = cfg.options || {};
+  var options = Object.assign({}, base, user);
+  options.plugins = Object.assign({}, base.plugins, user.plugins || {});
+  if (user.scales !== undefined) options.scales = user.scales;
+  var chart = new window.Chart(canvas, {
+    type: cfg.type || 'bar',
+    data: { labels: labels, datasets: datasets },
+    options: options
+  });
+  window.__oreChart = chart;
+  if (typeof ore !== 'undefined' && ore.onDestroy) {
+    ore.onDestroy(function(){ try { chart.destroy(); } catch (e) {} });
+  }
+})();`;
+
+function execChart(args, ctx) {
+  const rel = String(args?.file || '').trim();
+  let spec;
+  if (rel) {
+    const text = workspace.readWorkspaceText(rel);
+    spec = chartFromFile(text, path.extname(rel), { type: args?.type });
+  } else {
+    if (args?.data == null) throw new Error('请提供 data 或 file');
+    spec = normalizeChart(args.data, { type: args?.type });
+  }
+  const type = CHART_TYPES.includes(spec.type) ? spec.type : 'bar';
+  const datasetCount = Array.isArray(spec.data?.datasets) ? spec.data.datasets.length : 0;
+  if (!datasetCount) throw new Error('图表没有可展示的数据（datasets 为空），请检查 data / file');
+  const height = Math.max(160, Math.min(800, Number(args?.height) || 320));
+  const title = String(args?.title || spec.title || '图表').slice(0, 80);
+  const placement = args?.placement === 'float' ? 'float' : 'inline';
+  const w = widgets.createWidget({
+    conversationId: ctx?.conversationId,
+    title,
+    template: 'custom',
+    html: `<div style="position:relative;width:100%;height:${height}px"><canvas id="ore-chart"></canvas></div>`,
+    js: CHART_JS,
+    data: { chart: { type, title, data: spec.data, options: spec.options || {} } },
+    placement,
+    float: args?.float && typeof args.float === 'object' ? args.float : undefined,
+  });
+  const pub = widgets.publicWidget(w);
+  if (placement === 'float') ctx?.send?.({ type: 'window', widget: pub });
+  else {
+    ctx?.uiWidgets?.push(pub);
+    ctx?.send?.({ type: 'ui', widget: pub });
+  }
+  return `图表已展示（widget_id=${w.id}，类型 ${type}，${datasetCount} 个数据系列${rel ? `，来源文件 ${rel}` : ''}）。可用 list_ui 找到它；修改时用 render_ui 传 widget_id，或重新调用 chart。`;
+}
+
 export async function executeTool(name, args, ctx = {}) {
   try {
     if (name === 'remember') {
@@ -1547,6 +1659,7 @@ export async function executeTool(name, args, ctx = {}) {
     if (name === 'latex_render') {
       return await execLatexRender(args, ctx);
     }
+    if (name === 'chart') return execChart(args, ctx);
     if (name === 'math_plot') {
       return await execMathPlot(args, ctx);
     }

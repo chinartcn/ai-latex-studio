@@ -442,6 +442,7 @@ export function buildDoc(w) {
 <script src="/vendor/jszip/jszip.min.js"></script>
 <script src="/vendor/mathjs/math.js"></script>
 <script src="/vendor/nerdamer/bundle.js"></script>
+<script src="/vendor/chart/chart.umd.js"></script>
 <script>window.mathjs = window.math;</script>
 <script src="/vendor/katex/katex.min.js"></script>
 <script src="/vendor/katex/contrib/auto-render.min.js"></script>

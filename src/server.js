@@ -341,6 +341,12 @@ app.use('/vendor/nerdamer', express.static(path.join(PATHS.root, 'node_modules',
   maxAge: '7d',
   setHeaders: (res) => res.setHeader('Access-Control-Allow-Origin', '*'),
 }));
+// Chart.js（widget / 扩展页面全局可用；已 vendor 到 vendor/chart）
+app.use('/vendor/chart', express.static(path.join(PATHS.root, 'vendor', 'chart'), {
+  index: false,
+  maxAge: '7d',
+  setHeaders: (res) => res.setHeader('Access-Control-Allow-Origin', '*'),
+}));
 
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -835,6 +841,7 @@ function injectExtBootstrap(html, id) {
   const script = `<script src="/vendor/lit/lit.global.js"></script>`
     + '<script src="/vendor/mathjs/math.js"></script>'
     + '<script src="/vendor/nerdamer/bundle.js"></script>'
+    + '<script src="/vendor/chart/chart.umd.js"></script>'
     + '<script>window.mathjs=window.math;</script>'
     + `<script>(function(){var id=${JSON.stringify(id)};window.__ORE_EXTENSION_ID__=id;`
     + 'var seq=0,pending={};'

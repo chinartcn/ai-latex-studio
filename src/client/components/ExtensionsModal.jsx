@@ -42,6 +42,7 @@ function withExtBootstrap(extId, html) {
     + 'pull();setInterval(pull,2000);})();</script>';
   return '<script src="/vendor/mathjs/math.js"></script>'
     + '<script src="/vendor/nerdamer/bundle.js"></script>'
+    + '<script src="/vendor/chart/chart.umd.js"></script>'
     + '<script>window.mathjs=window.math;</script>'
     + script + String(html || '');
 }
