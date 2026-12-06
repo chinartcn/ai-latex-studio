@@ -13,7 +13,7 @@
 ### 新增
 
 - 新增 `fs_edit` 工具：支持精确局部替换，或直接传入 unified diff / git diff（内置 jsdiff 9.0.0 解析，支持多文件），无需整文件重写。
-- Ore API 1.6.0：widget 新增完整 workspace 文件管理 `ore.fs.list / read / write / delete / rename / mkdir / url`，不再需要预生成目录索引；所有路径经宿主 `safePath` 校验，写入上限 8MB。
+- Ore API 1.6.0：widget 新增完整 workspace 文件管理 `ore.fs.list / read / write / delete / rename / mkdir / url`，不再需要预生成目录索引；`list` 返回 `{path, dirs, files, entries}` 分组结构；删除目录必须显式 `{recursive:true}`；所有路径经宿主 `safePath` 校验，写入上限 8MB。
 - 新增 `ore.sharedStore`：与 `ore.store` 同接口，但跨 widget、跨会话共享，便于文件浏览器与编辑器共享状态。
 - `/api/workspace/raw` 允许读取 workspace 内点文件，`ore.fs.url()` 可直接用于 `<img src>`。
 - mathjs 与 nerdamer 已挂载到 widget / 扩展页面的全局（`math` / `mathjs` / `nerdamer`，以及 `ore.mathjs` / `ore.nerdamer`），无需 CDN 或 `importJS`。

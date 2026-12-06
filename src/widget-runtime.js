@@ -336,7 +336,13 @@
         if (o.recursive) qs += '&recursive=1';
         if (o.limit) qs += '&limit=' + encodeURIComponent(String(o.limit));
         return fsRequest('GET', '/api/workspace/list' + qs).then(function (r) {
-          return (r && r.entries) || [];
+          var entries = (r && r.entries) || [];
+          return {
+            path: (r && r.path) || String(dir || '.'),
+            dirs: (r && r.dirs) || entries.filter(function (e) { return e.type === 'dir'; }),
+            files: (r && r.files) || entries.filter(function (e) { return e.type !== 'dir'; }),
+            entries: entries,
+          };
         });
       },
       read: function (file, options) { return ore.readFile(file, options); },

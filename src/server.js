@@ -370,7 +370,13 @@ app.get('/api/workspace/list', (req, res) => {
       recursive: req.query.recursive === '1' || req.query.recursive === 'true',
       limit: req.query.limit,
     });
-    res.json({ ok: true, path: String(req.query.path || '.'), entries });
+    res.json({
+      ok: true,
+      path: String(req.query.path || '.'),
+      entries,
+      dirs: entries.filter((e) => e.type === 'dir'),
+      files: entries.filter((e) => e.type !== 'dir'),
+    });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }

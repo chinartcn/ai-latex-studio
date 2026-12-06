@@ -609,26 +609,32 @@ const data = await ore.readFile('assets/a.png', { as: 'dataurl' });
 
 | API | 返回 | 说明 |
 | --- | --- | --- |
-| `ore.fs.list(dir?, { recursive?, limit? })` | `Promise<Entry[]>` | 列目录，不用再生成索引文件；`Entry = {name, path, type:'file'\|'dir'\|'symlink', size, mtime}` |
+| `ore.fs.list(dir?, { recursive?, limit? })` | `Promise<{path, dirs, files, entries}>` | 列目录，不用再生成索引文件；`dirs/files` 已按类型分组，`entries` 为扁平数组。`Entry = {name, path, type:'file'\|'dir'\|'symlink', size, mtime}` |
 | `ore.fs.read(path, options?)` | 同 `ore.readFile` | 别名 |
 | `ore.fs.write(path, content, options?)` | `Promise<{path,size}>` | 写入文件，自动创建父目录；`options.encoding` 支持 `utf8`/`base64`，`append: true` 追加；也接受 `Blob`/`ArrayBuffer` |
-| `ore.fs.delete(path, { recursive? })` | `Promise<{path,type}>` | 删除文件或目录；非空目录需 `recursive: true`；别名 `ore.fs.remove` |
+| `ore.fs.delete(path, { recursive? })` | `Promise<{path,type}>` | 删除文件或目录；**删除目录必须显式传 `recursive: true`**（空目录也建议传）；别名 `ore.fs.remove` |
 | `ore.fs.rename(from, to)` | `Promise<{from,to}>` | 重命名/移动 |
 | `ore.fs.mkdir(path)` | `Promise<{path,created}>` | 创建目录（递归） |
 | `ore.fs.url(path)` | `string` | 返回可直接用于 `<img src>` / `fetch` 的宿主 URL |
 
 ```js
-const entries = await ore.fs.list('notes', { recursive: true });
+const { dirs, files } = await ore.fs.list('notes');
+files.forEach((f) => console.log(f.path, f.size));
 await ore.fs.mkdir('notes/archive');
 await ore.fs.rename('notes/a.md', 'notes/archive/a.md');
 await ore.fs.write('notes/todo.md', '# TODO\n- 写综述\n');
 await ore.fs.delete('notes/archive/a.md');
+
+// 删除目录（包括空目录）必须显式 recursive
+await ore.fs.delete('notes/archive', { recursive: true });
 
 // 图片预览直接用宿主 URL，不必 readFile + createObjectURL
 document.querySelector('#pic').src = ore.fs.url('figures/plot.png');
 ```
 
 > 写入上限 8MB；不要在前端循环写入大量小文件，批量生成仍建议交给 `fs_write` / `node_run`。
+> `ore.fs.list()` 默认只列一层；需要递归时传 `{recursive:true}`。`dirs` 只含目录，`files` 含普通文件与符号链接；仍可用 `entries` 拿扁平结果。
+> **删除目录必须传 `{recursive:true}`**，即使目录为空；非空目录不带该参数会直接报错，避免误删。
 
 ## 16.7 数学库（mathjs / nerdamer）
 
