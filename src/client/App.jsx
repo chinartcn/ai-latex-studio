@@ -635,6 +635,8 @@ export default function App() {
   const latestMessagesRef = useRef(messages);
   const latestStreamingRef = useRef(streaming);
   const sendRef = useRef(null);
+  // 脚本错误自动回传给 AI 修复：每个组件最多自动尝试 2 次，避免渲染失败时无限循环
+  const scriptFixRef = useRef({});
   latestMessagesRef.current = messages;
   latestStreamingRef.current = streaming;
 
@@ -680,7 +682,34 @@ export default function App() {
     try {
       await postUiCallback(widget.id, action, payload);
       if (action === '__script_error') {
-        toast('界面脚本出错，已反馈给 AI');
+        // 阻塞式组件会唤醒当前回合；非阻塞组件在生成结束后报错，需要主动新开一轮交给 AI
+        if (widget.mode === 'blocking') {
+          toast('界面脚本出错，已反馈给 AI');
+          return;
+        }
+        if (latestStreamingRef.current) {
+          toast('界面脚本出错，当前生成结束后可手动让 AI 修复');
+          return;
+        }
+        const stat = scriptFixRef.current[widget.id] || { count: 0, firstAt: Date.now() };
+        if (Date.now() - stat.firstAt > 10 * 60 * 1000) {
+          stat.count = 0;
+          stat.firstAt = Date.now();
+        }
+        if (stat.count >= 2) {
+          toast('界面脚本多次出错，请手动让 AI 修复');
+          return;
+        }
+        stat.count += 1;
+        scriptFixRef.current[widget.id] = stat;
+        const message = String(payload?.message || '未知错误');
+        const stack = String(payload?.stack || '').trim().slice(0, 1500);
+        const prompt = `[界面脚本错误] render_ui 组件 ${widget.id} 渲染失败：${message}`
+          + (stack ? `\n\n堆栈：\n${stack}` : '')
+          + `\n\n请定位原因，并用 render_ui 传 widget_id="${widget.id}" 重新渲染修复。`
+          + '修复前先确认 data 字段存在、DOM 查询结果非空，不要重复原错误。';
+        toast('界面脚本出错，正在让 AI 自动修复');
+        setTimeout(() => { void sendRef.current?.(prompt); }, 0);
         return;
       }
       toast(widget.mode === 'blocking' ? '已提交，AI 正在继续' : '已提交，将在下次对话交给 AI');
