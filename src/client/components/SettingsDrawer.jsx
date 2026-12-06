@@ -116,6 +116,8 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
           name: s.name,
           type: s.type || 'bocha',
           url: s.url || '',
+          tool: s.tool || '',
+          args: s.args || '',
           enabled: s.enabled !== false,
           apiKey: s._newKey || '',
         }))),
@@ -323,7 +325,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
               <OreButton color="secondary" onClick={addCustom}>＋ 添加</OreButton>
             </div>
             {(form.searchCustomSources || []).length === 0 && (
-              <div className="custom-empty">可添加多个来源，例如多个 Bocha Key 或多个 DuckDuckGo 实例。</div>
+              <div className="custom-empty">可添加多个来源，例如多个 Bocha Key、多个 DuckDuckGo 实例，或远程 MCP Server。</div>
             )}
             {(form.searchCustomSources || []).map((src, idx) => (
               <div className="custom-source" key={src.id}>
@@ -334,6 +336,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
                           onChange={(e) => updateCustom(idx, { type: e.target.value })}>
                     <option value="bocha">Bocha</option>
                     <option value="duckduckgo">DuckDuckGo</option>
+                    <option value="mcp">MCP Server</option>
                   </select>
                   <input type="checkbox" className="custom-enable"
                          checked={src.enabled !== false}
@@ -342,12 +345,27 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
                   <button className="custom-remove" onClick={() => removeCustom(idx)} title="移除来源">✕</button>
                 </div>
                 <input value={src.url || ''} placeholder={
-                  src.type === 'duckduckgo'
-                    ? '实例地址，如 https://ddg.example.com'
-                    : '接口地址，留空用 https://api.bocha.cn/v1/web-search'
+                  src.type === 'mcp'
+                    ? 'MCP Streamable HTTP 端点，如 https://example.com/mcp'
+                    : src.type === 'duckduckgo'
+                      ? '实例地址，如 https://ddg.example.com'
+                      : '接口地址，留空用 https://api.bocha.cn/v1/web-search'
                 } onChange={(e) => updateCustom(idx, { url: e.target.value })} />
+                {src.type === 'mcp' && (
+                  <>
+                    <input value={src.tool || ''} placeholder="工具名（留空自动选择 search 类工具）"
+                           onChange={(e) => updateCustom(idx, { tool: e.target.value })} />
+                    <input value={src.args || ''}
+                           placeholder='参数模板 JSON，默认 {"query":"{{query}}","max_results":"{{max_results}}"}'
+                           onChange={(e) => updateCustom(idx, { args: e.target.value })} />
+                  </>
+                )}
                 <input type="password" value={src._newKey || ''}
-                       placeholder={src.hasApiKey ? '已配置，留空保持' : 'API Key（DuckDuckGo 可留空）'}
+                       placeholder={
+                         src.type === 'mcp'
+                           ? (src.hasApiKey ? '已配置 Bearer Token，留空保持' : 'Bearer Token（可选）')
+                           : (src.hasApiKey ? '已配置，留空保持' : 'API Key（DuckDuckGo 可留空）')
+                       }
                        onChange={(e) => updateCustom(idx, { _newKey: e.target.value })} autoComplete="off" />
               </div>
             ))}

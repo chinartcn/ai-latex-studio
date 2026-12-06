@@ -3,7 +3,10 @@
  *
  * 内置来源：searchfree、uapis（免 Key）、bocha（需 Key）、duckduckgo（API 实例）。
  * 可通过 SEARCH_SOURCES 选择启用哪些内置来源，SEARCH_MODE=random 随机排序，
- * SEARCH_CUSTOM_SOURCES 追加多个自定义来源。
+ * SEARCH_CUSTOM_SOURCES 追加多个自定义来源（bocha / duckduckgo / mcp）。
+ *
+ * MCP 来源指远程 MCP Server 的 Streamable HTTP 端点：先 initialize，再 tools/call
+ * 调用搜索类工具（工具名可手动指定，留空自动挑选），结果按 URL 归一化。
  *
  * 想接入别的搜索服务时，在本文件末尾调用 registerProvider('myapi', async (params, { signal }) => ({
  *   results: [{ title, url, snippet, content, publishedAt }],
@@ -182,6 +185,245 @@ registerProvider('uapis', uapisProvider);
 registerProvider('bocha', bochaProvider);
 registerProvider('duckduckgo', duckduckgoProvider);
 
+/* ------------------------------ MCP 来源 ------------------------------ */
+
+const MCP_PROTOCOL_VERSION = '2025-03-26';
+const MCP_MAX_BODY = 4 * 1024 * 1024;
+
+function mcpAuthHeader(apiKey) {
+  const key = String(apiKey || '').trim();
+  if (!key) return '';
+  return /^Bearer\s+/i.test(key) ? key : `Bearer ${key}`;
+}
+
+/** MCP 可能返回 text/event-stream；取第一个带 result / error 的事件 */
+function parseSsePayload(text) {
+  let last = null;
+  for (const block of String(text || '').split(/\r?\n\r?\n/)) {
+    const data = block.split(/\r?\n/)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trimStart())
+      .join('\n');
+    if (!data) continue;
+    try {
+      const json = JSON.parse(data);
+      last = json;
+      if (json?.result !== undefined || json?.error) return json;
+    } catch { /* 忽略非 JSON 事件 */ }
+  }
+  return last;
+}
+
+async function mcpReadResponse(res) {
+  const type = String(res.headers.get('content-type') || '').toLowerCase();
+  const sessionId = res.headers.get('mcp-session-id') || '';
+  if (!res.ok) {
+    let body = '';
+    try { body = (await res.text()).slice(0, 400); } catch { /* ignore */ }
+    throw new Error(`HTTP ${res.status}${body ? `：${body}` : ''}`);
+  }
+  const text = await res.text();
+  if (!text.trim()) return { json: null, sessionId };
+  if (text.length > MCP_MAX_BODY) throw new Error('MCP 响应过大');
+  if (type.includes('text/event-stream') || /^\s*(event|data):/m.test(text)) {
+    return { json: parseSsePayload(text), sessionId };
+  }
+  try {
+    return { json: JSON.parse(text), sessionId };
+  } catch {
+    throw new Error('MCP 返回了非 JSON 响应');
+  }
+}
+
+async function mcpRpc(endpoint, payload, { signal, apiKey, sessionId, protocolVersion } = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+  };
+  const auth = mcpAuthHeader(apiKey);
+  if (auth) headers.Authorization = auth;
+  if (sessionId) {
+    headers['Mcp-Session-Id'] = sessionId;
+    headers['MCP-Protocol-Version'] = protocolVersion || MCP_PROTOCOL_VERSION;
+  }
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    signal,
+  });
+  const { json, sessionId: nextSession } = await mcpReadResponse(res);
+  if (json?.error) throw new Error(json.error?.message || JSON.stringify(json.error));
+  return { json, sessionId: nextSession || sessionId || '' };
+}
+
+/** 从 MCP tools/list 中挑选最像搜索的工具 */
+function pickSearchTool(tools) {
+  const list = Array.isArray(tools) ? tools : [];
+  const scored = list.map((t) => {
+    const name = String(t?.name || '');
+    const hay = `${name} ${t?.description || ''}`.toLowerCase();
+    let score = 0;
+    if (/^search$/i.test(name)) score += 5;
+    if (/search/.test(hay)) score += 3;
+    if (/web|internet|online/.test(hay)) score += 1;
+    if (/query|find|lookup/.test(hay)) score += 1;
+    return { name, score };
+  }).filter((t) => t.name);
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0]?.name || '';
+}
+
+/** 参数模板：支持 {{query}} / {{max_results}} / {{site}} 等占位符 */
+function fillMcpTemplate(value, vars) {
+  if (Array.isArray(value)) return value.map((v) => fillMcpTemplate(v, vars));
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = fillMcpTemplate(v, vars);
+    return out;
+  }
+  if (typeof value !== 'string') return value;
+  const whole = /^\{\{\s*([\w.-]+)\s*\}\}$/.exec(value);
+  if (whole) return Object.prototype.hasOwnProperty.call(vars, whole[1]) ? vars[whole[1]] : '';
+  return value.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, k) => (vars[k] == null ? '' : String(vars[k])));
+}
+
+function mcpArguments(rawTemplate, params) {
+  const vars = {
+    query: params.query,
+    max_results: params.maxResults,
+    site: params.site || '',
+    filetype: params.filetype || '',
+    time_range: params.timeRange || '',
+    topic: params.topic || '',
+  };
+  let tpl = null;
+  const raw = String(rawTemplate || '').trim();
+  if (raw) {
+    try { tpl = JSON.parse(raw); } catch { throw new Error('MCP 参数模板不是合法 JSON'); }
+  }
+  if (!tpl || typeof tpl !== 'object' || Array.isArray(tpl)) {
+    tpl = { query: '{{query}}', max_results: '{{max_results}}' };
+  }
+  const args = fillMcpTemplate(tpl, vars);
+  for (const key of Object.keys(args)) {
+    if (args[key] === '') delete args[key];
+  }
+  return args;
+}
+
+/** 在结构化返回值里递归寻找结果数组 */
+function collectMcpResults(value, depth = 0, out = []) {
+  if (depth > 4 || value == null) return out;
+  if (Array.isArray(value)) {
+    if (value.some((v) => v && typeof v === 'object' && (v.url || v.link || v.href))) {
+      out.push(...value);
+      return out;
+    }
+    for (const v of value) collectMcpResults(v, depth + 1, out);
+    return out;
+  }
+  if (typeof value === 'object') {
+    for (const key of ['results', 'items', 'data', 'organic', 'documents', 'hits', 'webPages', 'value', 'pages', 'entries', 'content']) {
+      if (value[key] != null) collectMcpResults(value[key], depth + 1, out);
+    }
+  }
+  return out;
+}
+
+/** 纯文本结果：优先 Markdown 链接，退化为裸 URL */
+function parseMcpTextResults(text) {
+  const out = [];
+  const s = String(text || '');
+  const md = /\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)/g;
+  let m;
+  while ((m = md.exec(s))) out.push({ title: m[1], url: m[2] });
+  if (out.length) return out;
+  const urls = /(https?:\/\/[^\s<>"')\]]+)/g;
+  while ((m = urls.exec(s))) out.push({ title: m[1], url: m[1] });
+  return out;
+}
+
+function mcpResultText(result) {
+  return (result?.content || [])
+    .filter((c) => c && c.type === 'text' && c.text)
+    .map((c) => String(c.text))
+    .join('\n')
+    .trim();
+}
+
+function extractMcpResults(result) {
+  if (result?.isError) throw new Error(mcpResultText(result).slice(0, 300) || 'MCP 工具返回错误');
+  const raw = [];
+  if (result?.structuredContent) raw.push(...collectMcpResults(result.structuredContent));
+  for (const item of result?.content || []) {
+    if (!item || item.type !== 'text' || !item.text) continue;
+    const text = String(item.text);
+    let parsed = null;
+    try { parsed = JSON.parse(text); } catch { /* 纯文本 */ }
+    if (parsed !== null) {
+      raw.push(...collectMcpResults(parsed));
+    } else {
+      raw.push(...parseMcpTextResults(text));
+    }
+  }
+  return raw;
+}
+
+async function mcpProvider(params, { signal, endpoint, apiKey, tool, args } = {}) {
+  const url = String(endpoint || '').trim();
+  if (!url) throw new Error('MCP 来源缺少 URL');
+  if (!/^https?:\/\//i.test(url)) throw new Error('MCP URL 必须以 http/https 开头');
+
+  let sessionId = '';
+  let protocolVersion = MCP_PROTOCOL_VERSION;
+  let seq = 0;
+  const call = async (method, p) => {
+    const payload = { jsonrpc: '2.0', id: ++seq, method };
+    if (p !== undefined) payload.params = p;
+    const res = await mcpRpc(url, payload, { signal, apiKey, sessionId, protocolVersion });
+    if (res.sessionId) sessionId = res.sessionId;
+    return res.json?.result;
+  };
+  const notify = async (method, p) => {
+    const payload = { jsonrpc: '2.0', method };
+    if (p !== undefined) payload.params = p;
+    await mcpRpc(url, payload, { signal, apiKey, sessionId, protocolVersion });
+  };
+
+  const init = await call('initialize', {
+    protocolVersion: MCP_PROTOCOL_VERSION,
+    capabilities: {},
+    clientInfo: { name: 'ai-latex-studio', version: '1.1' },
+  });
+  if (init?.protocolVersion) protocolVersion = String(init.protocolVersion);
+  try {
+    await notify('notifications/initialized');
+  } catch { /* 部分服务不支持通知，忽略 */ }
+
+  let toolName = String(tool || '').trim();
+  if (!toolName) {
+    const listed = await call('tools/list', {});
+    toolName = pickSearchTool(listed?.tools);
+  }
+  if (!toolName) throw new Error('MCP 服务没有可用工具，请手动填写工具名');
+
+  const result = await call('tools/call', { name: toolName, arguments: mcpArguments(args, params) });
+  const seen = new Set();
+  const results = normalizeResults(extractMcpResults(result), 'mcp')
+    .filter((r) => {
+      if (seen.has(r.url)) return false;
+      seen.add(r.url);
+      return true;
+    })
+    .slice(0, params.maxResults);
+  if (!results.length) {
+    const text = mcpResultText(result);
+    return { results: [], answer: params.includeAnswer ? text.slice(0, 1500) : '' };
+  }
+  return { results, answer: '' };
+}
+
 /** 把一条自定义来源配置转换成 provider 实现 */
 function customImpl(src) {
   const type = String(src?.type || 'bocha');
@@ -190,6 +432,15 @@ function customImpl(src) {
   }
   if (type === 'duckduckgo') {
     return (params, opts) => duckduckgoProvider(params, { ...opts, endpoint: src.url });
+  }
+  if (type === 'mcp') {
+    return (params, opts) => mcpProvider(params, {
+      ...opts,
+      endpoint: src.url,
+      apiKey: src.apiKey,
+      tool: src.tool,
+      args: src.args,
+    });
   }
   return null;
 }

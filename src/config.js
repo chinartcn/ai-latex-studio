@@ -175,6 +175,8 @@ export function publicSettings() {
       name: String(src?.name || ''),
       type: String(src?.type || 'bocha'),
       url: String(src?.url || ''),
+      tool: String(src?.tool || ''),
+      args: String(src?.args || ''),
       enabled: src?.enabled !== false,
       hasApiKey: Boolean(src?.apiKey),
     })).filter((src) => src.id),
@@ -203,6 +205,8 @@ export function updateSettings(patch) {
           name: String(src?.name || ''),
           type: String(src?.type || 'bocha'),
           url: String(src?.url || ''),
+          tool: String(src?.tool || ''),
+          args: String(src?.args || ''),
           enabled: src?.enabled !== false,
           apiKey: src?.apiKey ? String(src.apiKey) : String(prev?.apiKey || ''),
         };

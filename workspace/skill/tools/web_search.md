@@ -49,7 +49,11 @@
   - 勾选启用的内置来源；
   - 选择 `order`（按顺序优先）或 `random`（每次随机打乱来源顺序）；
   - 填写 Bocha API Key、DuckDuckGo 实例地址；
-  - 添加多个自定义来源（Bocha / DuckDuckGo，可各自的地址与 Key）。
+  - 添加多个自定义来源（Bocha / DuckDuckGo / MCP Server，可各自的地址与 Key）。
+- 自定义来源可选类型：
+  - `Bocha`：填接口地址与 Key，留空地址用官方接口；
+  - `DuckDuckGo`：填实例地址；
+  - `MCP Server`：填远程 **Streamable HTTP** 端点（如 `https://example.com/mcp`），可选 Bearer Token、工具名与参数模板。工具名留空时会自动从 `tools/list` 中挑选名称/描述含 `search` 的工具；参数模板支持 `{{query}}`、`{{max_results}}`、`{{site}}`、`{{filetype}}`、`{{time_range}}`、`{{topic}}` 占位符，默认 `{"query":"{{query}}","max_results":"{{max_results}}"}`。MCP 返回的 JSON、结构化结果或 Markdown/裸链接文本都会归一化为搜索结果。
 - 配置写入 `data/settings.json`，也可用环境变量：
   - `SEARCH_SOURCES=searchfree,uapis`：启用的内置来源；
   - `SEARCH_MODE=order|random`：选择模式；
