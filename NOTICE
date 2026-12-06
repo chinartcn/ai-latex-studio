@@ -132,7 +132,8 @@ AI LaTeX Studio 的原创代码（src/、脚本、文档等）以 MIT License �
 - JSZip — MIT / GPL-3.0（双许可，按 MIT 使用）
 - Chart.js 4 — MIT；`vendor/chart/chart.umd.js` 为官方 UMD 浏览器构建，
   由 `scripts/build-vendor-chart.mjs`（`npm run build:chart`）复制，未修改
-- @napi-rs/canvas — MIT；服务端位图绘制依赖（npm 运行依赖，不 vendor）
+- @napi-rs/canvas — MIT；服务端位图绘制依赖（可选，npm 运行依赖，不 vendor）
+- node-canvas — MIT；`@napi-rs/canvas` 不可用时的可选后备（不随包安装）
 - jsdiff（diff 9.0.0）— MIT；`src/vendor/jsdiff.mjs` 由
   `scripts/build-vendor-diff.mjs`（`npm run build:diff`）自行打包，供 `fs_edit`
   解析 unified diff；完整许可见 vendor/jsdiff/LICENSE

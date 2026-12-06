@@ -5,28 +5,62 @@ import vm from 'node:vm';
 import { PATHS } from './config.js';
 import * as workspace from './workspace.js';
 
-/* 服务端画布：@napi-rs/canvas 渲染，画布以 JSON 操作序列持久化，
+/* 服务端画布：优先 @napi-rs/canvas，缺少原生绑定时回退 node-canvas
+   （Termux 可用 @irithell-js/canvas-termux 或 canvas）。画布以 JSON 操作序列持久化，
    可先创建空画布，之后多次追加绘制，最后输出 PNG。默认字体为内置 Minecraft。
-   原生模块延迟加载：缺少当前平台的原生绑定时，服务仍可启动，仅画布工具报错。 */
+   所有原生模块都延迟加载：缺少可用后端时服务仍可启动，仅画布工具报错。 */
 
-let native = null;
-let nativeFailure = null;
+let backend = null;
+let backendFailure = null;
 
-async function getNative() {
-  if (native) return native;
-  if (nativeFailure) throw nativeFailure;
-  try {
-    native = await import('@napi-rs/canvas');
-    return native;
-  } catch (e) {
-    nativeFailure = new Error(
-      `服务端画布不可用：${process.platform}-${process.arch} 缺少 @napi-rs/canvas 原生模块。` +
-      '请安装对应平台的可选依赖（Android arm64 为 @napi-rs/canvas-android-arm64；' +
-      '当前若为 32 位 arm，则没有官方绑定，需改用 64 位 Node）。' +
-      `原始错误：${e.message}`,
-    );
-    throw nativeFailure;
+const BACKEND_CANDIDATES = ['@napi-rs/canvas', '@irithell-js/canvas-termux', 'canvas'];
+
+function makeBackend(spec, mod) {
+  const m = mod && typeof mod.createCanvas === 'function' ? mod : (mod?.default || {});
+  if (typeof m.createCanvas !== 'function') throw new Error('缺少 createCanvas');
+  const kind = spec === '@napi-rs/canvas' ? 'napi' : 'canvas';
+  return {
+    name: spec,
+    kind,
+    createCanvas: m.createCanvas,
+    loadImage: m.loadImage,
+    Path2D: m.Path2D,
+    encode(canvas, format) {
+      if (typeof canvas.encode === 'function') return canvas.encode(format);
+      if (format === 'webp' || format === 'avif') {
+        throw new Error(`当前画布后端（${spec}）不支持 ${format.toUpperCase()}，请改用 PNG 或 JPEG`);
+      }
+      return canvas.toBuffer(format === 'jpeg' ? 'image/jpeg' : 'image/png');
+    },
+    registerFont(file, family) {
+      if (kind === 'napi') {
+        if (!m.GlobalFonts?.registerFromPath) throw new Error('GlobalFonts 不可用');
+        m.GlobalFonts.registerFromPath(file, family);
+      } else if (typeof m.registerFont === 'function') {
+        m.registerFont(file, { family });
+      }
+    },
+  };
+}
+
+async function getBackend() {
+  if (backend) return backend;
+  if (backendFailure) throw backendFailure;
+  const errors = [];
+  for (const spec of BACKEND_CANDIDATES) {
+    try {
+      backend = makeBackend(spec, await import(spec));
+      return backend;
+    } catch (e) {
+      errors.push(`${spec}: ${e.message}`);
+    }
   }
+  backendFailure = new Error(
+    `服务端画布不可用：${process.platform}-${process.arch} 没有可用的画布模块。` +
+    '可安装 @napi-rs/canvas 对应平台包；Termux 可安装 @irithell-js/canvas-termux 或 canvas（需 cairo/pango）。' +
+    `原始错误：${errors.join(' | ')}`,
+  );
+  throw backendFailure;
 }
 
 const DIR = path.join(PATHS.data, 'canvases');
@@ -44,11 +78,13 @@ export function ensureFonts(n) {
   if (fontsReady) return;
   const dir = path.join(PATHS.root, 'vendor', 'oreui', 'assets', 'fonts');
   const list = [
-    ['minecraft-regular.woff2', 'Minecraft'],
-    ['minecraft-ten.woff2', 'Minecraft Ten'],
+    ['minecraft-regular.ttf', 'Minecraft'],
+    ['minecraft-ten.ttf', 'Minecraft Ten'],
   ];
   for (const [file, family] of list) {
-    try { n.GlobalFonts.registerFromPath(path.join(dir, file), family); } catch { /* 字体缺失时用系统字体 */ }
+    const abs = path.join(dir, file);
+    if (!fs.existsSync(abs)) continue;
+    try { n.registerFont(abs, family); } catch { /* 字体缺失或后端不支持时回退系统字体 */ }
   }
   fontsReady = true;
 }
@@ -220,7 +256,7 @@ export function createCanvasHelpers(ctx, n) {
 
 /** 执行画布 JS（可 await；ctx / canvas / ore 均可直接使用） */
 export async function runCanvasScript(ctx, code, { canvasId, native: nativeModule } = {}) {
-  const n = nativeModule || await getNative();
+  const n = nativeModule || await getBackend();
   ensureFonts(n);
   const src = String(code || '').trim();
   if (!src) throw new Error('js 不能为空');
@@ -252,6 +288,162 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
     { timeout: 5000, filename: 'canvas-script.js' },
   );
   return fn(ctx, ctx.canvas, helpers, ctx.canvas.width, ctx.canvas.height);
+}
+
+/** 无 Path2D 的后端（node-canvas）用：把 SVG path 数据直接画到 ctx 当前路径 */
+function traceSvgPath(ctx, d) {
+  const tokens = String(d || '').match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?/g) || [];
+  if (!tokens.length) throw new Error('path 的 d 为空');
+  let i = 0;
+  let cmd = '';
+  let rel = false;
+  let x = 0;
+  let y = 0;
+  let sx = 0;
+  let sy = 0;
+  let prevC = null;
+  let prevQ = null;
+  const num = () => {
+    const v = Number(tokens[i++]);
+    if (!Number.isFinite(v)) throw new Error('path 数字格式错误');
+    return v;
+  };
+  const pt = (px, py) => (rel ? { x: x + px, y: y + py } : { x: px, y: py });
+
+  ctx.beginPath();
+  while (i < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[i])) {
+      cmd = tokens[i++];
+      rel = cmd === cmd.toLowerCase();
+    }
+    if (!cmd) throw new Error('path 缺少命令');
+    const c = cmd.toUpperCase();
+    if (c === 'Z') {
+      ctx.closePath();
+      x = sx;
+      y = sy;
+      prevC = null;
+      prevQ = null;
+      continue;
+    }
+    if (c === 'M') {
+      const p = pt(num(), num());
+      ctx.moveTo(p.x, p.y);
+      x = p.x;
+      y = p.y;
+      sx = x;
+      sy = y;
+      prevC = null;
+      prevQ = null;
+      cmd = rel ? 'l' : 'L';
+      continue;
+    }
+    if (c === 'L') {
+      const p = pt(num(), num());
+      ctx.lineTo(p.x, p.y);
+      x = p.x;
+      y = p.y;
+      prevC = null;
+      prevQ = null;
+      continue;
+    }
+    if (c === 'H') {
+      const nx = rel ? x + num() : num();
+      ctx.lineTo(nx, y);
+      x = nx;
+      prevC = null;
+      prevQ = null;
+      continue;
+    }
+    if (c === 'V') {
+      const ny = rel ? y + num() : num();
+      ctx.lineTo(x, ny);
+      y = ny;
+      prevC = null;
+      prevQ = null;
+      continue;
+    }
+    if (c === 'C') {
+      const c1 = pt(num(), num());
+      const c2 = pt(num(), num());
+      const p = pt(num(), num());
+      ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p.x, p.y);
+      prevC = c2;
+      prevQ = null;
+      x = p.x;
+      y = p.y;
+      continue;
+    }
+    if (c === 'S') {
+      const c1 = prevC ? { x: 2 * x - prevC.x, y: 2 * y - prevC.y } : { x, y };
+      const c2 = pt(num(), num());
+      const p = pt(num(), num());
+      ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p.x, p.y);
+      prevC = c2;
+      prevQ = null;
+      x = p.x;
+      y = p.y;
+      continue;
+    }
+    if (c === 'Q') {
+      const c1 = pt(num(), num());
+      const p = pt(num(), num());
+      ctx.quadraticCurveTo(c1.x, c1.y, p.x, p.y);
+      prevQ = c1;
+      prevC = null;
+      x = p.x;
+      y = p.y;
+      continue;
+    }
+    if (c === 'T') {
+      const c1 = prevQ ? { x: 2 * x - prevQ.x, y: 2 * y - prevQ.y } : { x, y };
+      const p = pt(num(), num());
+      ctx.quadraticCurveTo(c1.x, c1.y, p.x, p.y);
+      prevQ = c1;
+      prevC = null;
+      x = p.x;
+      y = p.y;
+      continue;
+    }
+    if (c === 'A') {
+      let rx = Math.abs(num());
+      const ry = Math.abs(num());
+      const rot = num();
+      const largeArc = num() ? 1 : 0;
+      const sweep = num() ? 1 : 0;
+      const p = pt(num(), num());
+      if (!rx || !ry) {
+        ctx.lineTo(p.x, p.y);
+      } else {
+        if (Math.abs(rx - ry) > 1e-6 || Math.abs(rot % 360) > 1e-6) {
+          throw new Error('当前画布后端不支持椭圆/旋转 arc，请改用 C/Q 路径');
+        }
+        const dx = (x - p.x) / 2;
+        const dy = (y - p.y) / 2;
+        const dist2 = dx * dx + dy * dy;
+        if (dist2 > rx * rx) rx = Math.sqrt(dist2);
+        const mx = (x + p.x) / 2;
+        const my = (y + p.y) / 2;
+        const h = Math.sqrt(Math.max(0, rx * rx - dist2));
+        const len = Math.sqrt(dist2) * 2;
+        const sign = largeArc === sweep ? -1 : 1;
+        const cx = mx + (len ? sign * h * (-(p.y - y) / len) : 0);
+        const cy = my + (len ? sign * h * ((p.x - x) / len) : 0);
+        let a0 = Math.atan2(y - cy, x - cx);
+        let a1 = Math.atan2(p.y - cy, p.x - cx);
+        let da = a1 - a0;
+        if (!sweep && da > 0) da -= Math.PI * 2;
+        if (sweep && da < 0) da += Math.PI * 2;
+        ctx.arc(cx, cy, rx, a0, a0 + da, !sweep);
+      }
+      x = p.x;
+      y = p.y;
+      prevC = null;
+      prevQ = null;
+      continue;
+    }
+    throw new Error(`不支持的 path 命令：${cmd}`);
+  }
 }
 
 async function applyOp(ctx, op, n) {
@@ -294,12 +486,17 @@ async function applyOp(ctx, op, n) {
     }
     case 'path': {
       if (!op.d) throw new Error('path 操作需要 d');
-      const p = new n.Path2D(String(op.d));
-      if (op.fill) { ctx.fillStyle = String(op.fill); ctx.fill(p); }
-      if (op.stroke) {
-        ctx.strokeStyle = String(op.stroke);
-        ctx.lineWidth = Number(op.lineWidth) || 1;
-        ctx.stroke(p);
+      if (n.Path2D) {
+        const p = new n.Path2D(String(op.d));
+        if (op.fill) { ctx.fillStyle = String(op.fill); ctx.fill(p); }
+        if (op.stroke) {
+          ctx.strokeStyle = String(op.stroke);
+          ctx.lineWidth = Number(op.lineWidth) || 1;
+          ctx.stroke(p);
+        }
+      } else {
+        traceSvgPath(ctx, op.d);
+        fillOrStroke(ctx, op);
       }
       break;
     }
@@ -334,7 +531,7 @@ async function applyOp(ctx, op, n) {
 
 /** 渲染画布为 PNG / JPEG / WebP buffer */
 export async function renderCanvasPng(id, { format = 'png' } = {}) {
-  const n = await getNative();
+  const n = await getBackend();
   ensureFonts(n);
   const doc = getCanvasDoc(id);
   if (!doc) throw new Error(`画布不存在：${id}`);
@@ -348,7 +545,7 @@ export async function renderCanvasPng(id, { format = 'png' } = {}) {
   const fmt = ['png', 'jpeg', 'webp', 'avif'].includes(String(format).toLowerCase())
     ? String(format).toLowerCase()
     : 'png';
-  return canvas.encode(fmt);
+  return n.encode(canvas, fmt);
 }
 
 /** 把画布保存为 workspace 内的图片文件（按扩展名决定格式） */
@@ -379,7 +576,7 @@ export async function readLocalImage(p, { maxWidth } = {}) {
   if (ext === 'svg' || buffer.slice(0, 400).toString('utf8').includes('<svg')) {
     return { abs, ext: 'svg', size, width: 0, height: 0, buffer };
   }
-  const n = await getNative();
+  const n = await getBackend();
   const img = await n.loadImage(buffer);
   let out = buffer;
   let outExt = ext;
@@ -391,7 +588,7 @@ export async function readLocalImage(p, { maxWidth } = {}) {
     height = Math.max(1, Math.round((img.height * width) / img.width));
     const c = n.createCanvas(width, height);
     c.getContext('2d').drawImage(img, 0, 0, width, height);
-    out = await c.encode('png');
+    out = await n.encode(c, 'png');
     outExt = 'png';
   }
   return { abs, ext: outExt, size: out.length, width, height, buffer: out };
