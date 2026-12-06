@@ -30,7 +30,7 @@
 | `polyline` | `points`（`[[x,y],...]`）；不闭合；`stroke?` `lineWidth?` |
 | `arc` | `x,y,r`；`start?` `end?`（弧度）`pie?` `anticlockwise?`；`fill?` `stroke?` |
 | `star` | `x,y,outerR`；`points?`（默认 5）`innerR?` `rotation?` `fill?` `stroke?` |
-| `plot` | `expression`（如 `sin(x)`）；`xmin?`（-10）`xmax?`（10）`ymin?` `ymax?` `samples?`（400）`x?` `y?` `w?` `h?` `stroke?`/`color?` `lineWidth?` `dash?`；`curves:[{expression,color?},...]` 画多条彩色曲线；自动确定纵轴范围 |
+| `plot` | `expression`（如 `sin(x)`）；`variable?`（默认 `x`）`xmin?`（-10）`xmax?`（10）`ymin?` `ymax?` `samples?`（400）`x?` `y?` `w?` `h?` `stroke?`/`color?` `lineWidth?` `dash?`；`curves:[{expression,color?},...]` 画多条彩色曲线；自动确定纵轴范围 |
 | `implicit` | `expression`（如 `x^2+y^2=1`）；`variable?`（固定 `y`）`xmin?` `xmax?` `ymin?` `ymax?` `samples?`（300）`colors?` `stroke?`；用 nerdamer 解出分支绘制二维隐式曲线 |
 | `text` | `text,x,y`；`size?`（默认 24）`font?`（默认 `Minecraft`）`color?` `align?` `baseline?` `maxWidth?` |
 | `path` | `d`（SVG path 字符串）；`fill?` `stroke?` `lineWidth?` |

@@ -280,7 +280,10 @@ function plotRange(op, seriesList, name) {
   for (const s of seriesList) {
     for (const p of s.points) if (Number.isFinite(p.y)) vals.push(p.y);
   }
-  if (!vals.length) throw new Error(`${name} 没有产生有效数值`);
+  if (!vals.length) {
+    const expr = op.expression ? `expression: ${op.expression}，` : '';
+    throw new Error(`${name} 没有产生有效数值（${expr}请检查自变量是否为 x、定义域是否有效）`);
+  }
   let ymin = Number(op.ymin);
   let ymax = Number(op.ymax);
   if (!Number.isFinite(ymin)) ymin = Math.min(...vals);
@@ -672,18 +675,21 @@ async function applyOp(ctx, op, n) {
       const xmax = Number(op.xmax ?? op.to ?? 10);
       if (!(xmax > xmin)) throw new Error('plot 需要 xmax 大于 xmin');
       const samples = Math.min(5000, Math.max(2, Math.floor(Number(op.samples ?? 400) || 400)));
+      const variable = String(op.variable || 'x');
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable)) throw new Error(`自变量名不合法：${variable}`);
       const defs = Array.isArray(op.curves) && op.curves.length ? op.curves : [op];
       const colors = Array.isArray(op.colors) ? op.colors : [];
+      const probes = [0, 0.25, 0.5, 0.75, 1].map((t) => xmin + (xmax - xmin) * t);
       const seriesList = defs.map((def, idx) => {
         const raw = String(def.expression ?? def.expr ?? def.f ?? def.formula ?? op.expression ?? '').trim();
         if (!raw) throw new Error('plot 操作需要 expression，例如 "sin(x)"');
         const expr = raw.replace(/^\s*y\s*=\s*/i, '');
-        const evaluator = createNumericEvaluator(expr);
+        const evaluator = createNumericEvaluator(expr, { variable, probes });
         const points = [];
         for (let i = 0; i < samples; i++) {
           const xv = xmin + ((xmax - xmin) * i) / (samples - 1);
           let yv;
-          try { yv = evaluator.evaluate({ x: xv }); } catch { yv = NaN; }
+          try { yv = evaluator.evaluate({ [variable]: xv }); } catch { yv = NaN; }
           points.push({ x: xv, y: yv });
         }
         return {
@@ -709,8 +715,9 @@ async function applyOp(ctx, op, n) {
       const samples = Math.min(5000, Math.max(2, Math.floor(Number(op.samples ?? 300) || 300)));
       const branches = solveForVariable(equation, variable);
       const colors = Array.isArray(op.colors) ? op.colors : [];
+      const probes = [0, 0.25, 0.5, 0.75, 1].map((t) => xmin + (xmax - xmin) * t);
       const seriesList = branches.map((expr, idx) => {
-        const evaluator = createNumericEvaluator(expr);
+        const evaluator = createNumericEvaluator(expr, { probes });
         const points = [];
         for (let i = 0; i < samples; i++) {
           const xv = xmin + ((xmax - xmin) * i) / (samples - 1);

@@ -105,38 +105,68 @@ function normalizeNumericInput(expression) {
  * 创建数值求值器：优先 mathjs；mathjs 无法解析的表达式回退 nerdamer。
  * 返回 { engine, evaluate(variables) }。
  */
-export function createNumericEvaluator(expression) {
+export function createNumericEvaluator(expression, { variable = 'x', probes = [0.5, 1.2, -0.7] } = {}) {
   const src = normalizeNumericInput(expression).trim();
   if (!src) throw new Error('表达式为空');
+
+  let mathError = null;
+  let mathEval = null;
   try {
-    return { engine: 'mathjs', evaluate: compileExpression(src) };
-  } catch (mathError) {
-    let parsed;
-    try {
-      parsed = nerdamer(src);
-      parsed.toString();
-    } catch (nerdError) {
-      throw new Error(`${friendlyError(mathError)}；nerdamer: ${friendlyError(nerdError)}`);
+    const f = compileExpression(src);
+    // mathjs 有些表达式能编译但求值会失败（如 diff(...)），用探测点确认可用
+    for (const p of probes) {
+      try {
+        if (Number.isFinite(f({ [variable]: p }))) { mathEval = f; break; }
+      } catch (e) {
+        if (!mathError) mathError = e;
+      }
     }
-    return {
-      engine: 'nerdamer',
-      evaluate(variables = {}) {
-        let node = parsed;
-        for (const [key, value] of Object.entries(variables)) {
-          node = node.sub(key, String(value));
-        }
-        let text;
-        try {
-          text = node.evaluate().text();
-        } catch (e) {
-          throw new Error(friendlyError(e));
-        }
-        const num = Number(text);
-        if (!Number.isFinite(num)) throw new Error(`结果不是有效数字：${text}`);
-        return num;
-      },
-    };
+  } catch (e) {
+    mathError = e;
   }
+  if (mathEval) return { engine: 'mathjs', evaluate: mathEval };
+
+  let parsed = null;
+  let nerdError = null;
+  try {
+    parsed = nerdamer(src);
+    parsed.toString();
+    let usable = false;
+    for (const p of probes) {
+      try {
+        if (Number.isFinite(Number(parsed.sub(variable, String(p)).evaluate().text()))) {
+          usable = true;
+          break;
+        }
+      } catch { /* try next probe */ }
+    }
+    if (!usable) nerdError = new Error('该表达式在给定范围内没有有效数值');
+  } catch (e) {
+    nerdError = e;
+  }
+  if (!parsed || nerdError) {
+    const parts = [mathError ? friendlyError(mathError) : 'mathjs 无法数值求值'];
+    if (nerdError) parts.push(`nerdamer: ${friendlyError(nerdError)}`);
+    throw new Error(parts.join('；'));
+  }
+  return {
+    engine: 'nerdamer',
+    evaluate(variables = {}) {
+      let node = parsed;
+      for (const [key, value] of Object.entries(variables)) {
+        node = node.sub(key, String(value));
+      }
+      let text;
+      try {
+        text = node.evaluate().text();
+      } catch (e) {
+        throw new Error(friendlyError(e));
+      }
+      const num = Number(text);
+      if (!Number.isFinite(num)) throw new Error(`结果不是有效数字：${text}`);
+      return num;
+    },
+  };
 }
 
 /** 用 nerdamer 把方程解成 variable = f(x) 的若干分支 */
