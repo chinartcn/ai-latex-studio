@@ -12,6 +12,8 @@
 
 ### 新增
 
+- 新增 `canvas` 工具：基于 `@napi-rs/canvas` 创建持久化位图画布，先 `create` 建空画布，再用 `draw` 多次追加矩形、圆形、直线、文字、路径与图片，`render` 输出 PNG 并以同一张卡片更新在对话中；默认使用内置 Minecraft 字体。
+- Ore API 1.9.0：新增 `ore.canvas`（`create/draw/get/list/remove/imageUrl`）与 `/api/canvas/*` 接口，widget 与扩展可直接调用服务端画布。
 - 新增 `chart` 工具：用 Chart.js 在对话中直接展示柱状、折线、饼图、环形、雷达、极坐标、散点与气泡图；支持内联 `data`（记录数组 / `{labels,datasets}` / `{labels,series}`）或读取 `workspace/` 内的 `.json` / `.csv` / `.tsv`。
 - Ore API 1.8.0：widget 与扩展页面内置 Chart.js 4，新增 `ore.chart(canvas, config)` / `ore.Chart`；`vendor/chart/chart.umd.js` 由 `npm run build:chart` 从 `node_modules` 复制，离线包可用。
 - MCP 工具服务器：设置中可添加远程 MCP Server（Streamable HTTP）、Token 与启停状态，支持「测试连接」；服务器工具会自动以 `mcp_<服务器名>_<工具名>` 加入模型可用工具，参数按其 JSON Schema 直传，返回文本或 `structuredContent`。新增 `MCP_SERVERS` 配置与 `/api/mcp/test`。

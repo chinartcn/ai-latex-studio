@@ -11,6 +11,7 @@ import * as workspace from './workspace.js';
 import * as widgets from './widgets.js';
 import * as logs from './logs.js';
 import * as mcp from './mcp.js';
+import * as canvas from './canvas.js';
 import { renderMessage, renderLatex, detectToolchain, parseBlocks } from './render.js';
 import * as jobs from './jobs.js';
 import * as agents from './agents.js';
@@ -518,6 +519,54 @@ app.delete('/api/logs', (req, res) => {
   res.json({ ok: true });
 });
 
+/* 服务端画布 API（widget / 扩展也可调用，故开放 CORS） */
+app.use('/api/canvas', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
+
+app.post('/api/canvas', asyncRoute(async (req, res) => {
+  const doc = canvas.createCanvasDoc(req.body || {});
+  res.json({ ok: true, canvas: canvas.publicCanvas(doc) });
+}));
+
+app.get('/api/canvas', (req, res) => {
+  res.json({ ok: true, canvases: canvas.listCanvasDocs().map(canvas.publicCanvas) });
+});
+
+app.get('/api/canvas/:id/image', asyncRoute(async (req, res) => {
+  try {
+    const png = await canvas.renderCanvasPng(req.params.id);
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('png').send(png);
+  } catch (e) {
+    res.status(404).json({ error: e.message });
+  }
+}));
+
+app.get('/api/canvas/:id', (req, res) => {
+  const doc = canvas.getCanvasDoc(req.params.id);
+  if (!doc) return res.status(404).json({ error: '画布不存在' });
+  res.json({ ok: true, canvas: canvas.publicCanvas(doc) });
+});
+
+app.post('/api/canvas/:id/draw', (req, res) => {
+  try {
+    const doc = canvas.addCanvasOps(req.params.id, req.body?.ops);
+    res.json({ ok: true, canvas: canvas.publicCanvas(doc) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.delete('/api/canvas/:id', (req, res) => {
+  const ok = canvas.deleteCanvasDoc(req.params.id);
+  res.json({ ok, deleted: ok });
+});
+
 /* 测试 MCP 服务器：返回其工具列表 */
 app.post('/api/mcp/test', asyncRoute(async (req, res) => {
   try {
@@ -888,6 +937,8 @@ function injectExtBootstrap(html, id) {
     + 'if(d.__ore_widget_msg)msgHandlers.slice().forEach(function(fn){try{fn({from:d.fromWidgetId,action:d.action,payload:d.payload});}catch(err){}});'
     + 'if(d.__ore_widget_push)pushHandlers.slice().forEach(function(fn){try{fn(d.data,d.widget);}catch(err){}});'
     + 'if(d.__ore_notify_click&&d.key&&notifyHandlers[d.key]){try{notifyHandlers[d.key]();}catch(err){}delete notifyHandlers[d.key];}});'
+    + 'function cvReq(m,u,b){return fetch(u,{method:m,headers:b?{"Content-Type":"application/json"}:undefined,body:b?JSON.stringify(b):undefined}).then(function(r){return r.json().catch(function(){return {};}).then(function(j){if(!r.ok)throw new Error((j&&j.error)||("HTTP "+r.status));return j;});});}'
+    + 'window.ore.canvas={create:function(o){return cvReq("POST","/api/canvas",o||{});},draw:function(id,ops){return cvReq("POST","/api/canvas/"+encodeURIComponent(id)+"/draw",{ops:Array.isArray(ops)?ops:[ops]});},get:function(id){return cvReq("GET","/api/canvas/"+encodeURIComponent(id));},list:function(){return cvReq("GET","/api/canvas").then(function(r){return (r&&r.canvases)||[];});},remove:function(id){return cvReq("DELETE","/api/canvas/"+encodeURIComponent(id)).then(function(r){return Boolean(r&&r.ok);});},imageUrl:function(id,v){return "/api/canvas/"+encodeURIComponent(id)+"/image"+(v?"?v="+encodeURIComponent(v):"");}};'
     + 'window.oreExt=window.ore;'
     + 'var twSent={},twT=null;function twAuto(){var list=[];document.querySelectorAll("[class]").forEach(function(el){String(el.className||"").split(/\\s+/).forEach(function(c){if(c&&!twSent[c]){twSent[c]=1;list.push(c);}});});if(list.length)window.ore.tailwind(list);}'
     + 'function twSched(){if(twT)clearTimeout(twT);twT=setTimeout(twAuto,150);}setTimeout(twSched,0);'

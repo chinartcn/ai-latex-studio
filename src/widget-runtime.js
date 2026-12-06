@@ -649,7 +649,7 @@
   ore.esc = esc;
 
   /* ============================ 1.2.0 新增 API ============================ */
-  var ORE_VERSION = '1.8.0';
+  var ORE_VERSION = '1.9.0';
   var destroyed = false;
   var visible = true;
   var destroyHandlers = [];
@@ -939,12 +939,35 @@
     try { if (chart) chart.destroy(); } catch (e) { /* ignore */ }
   };
 
+  /* 服务端画布：@napi-rs/canvas 渲染，默认 Minecraft 字体；返回的画布可反复追加绘制 */
+  ore.canvas = {
+    create: function (opts) { return fsRequest('POST', '/api/canvas', opts || {}); },
+    draw: function (id, ops) {
+      return fsRequest('POST', '/api/canvas/' + encodeURIComponent(id) + '/draw', {
+        ops: Array.isArray(ops) ? ops : [ops],
+      });
+    },
+    get: function (id) { return fsRequest('GET', '/api/canvas/' + encodeURIComponent(id)); },
+    list: function () {
+      return fsRequest('GET', '/api/canvas').then(function (r) { return (r && r.canvases) || []; });
+    },
+    remove: function (id) {
+      return fsRequest('DELETE', '/api/canvas/' + encodeURIComponent(id)).then(function (r) {
+        return Boolean(r && r.ok);
+      });
+    },
+    imageUrl: function (id, version) {
+      return '/api/canvas/' + encodeURIComponent(id) + '/image' +
+        (version ? '?v=' + encodeURIComponent(version) : '');
+    },
+  };
+
   /* 8. 版本 / 特性检测 */
   var FEATURES = {
     state: true, patch: true, onDestroy: true, onVisible: true,
     postMessage: true, onMessage: true, onPush: true,
     theme: true, themeVar: true, confirm: true, toast: true, form: true, store: true,
-    sharedStore: true, fs: true, log: true, chart: Boolean(window.Chart),
+    sharedStore: true, fs: true, log: true, chart: Boolean(window.Chart), canvas: true,
     icon: true, download: true, clipboard: true, drag: true, console: true,
     requestAI: true, openWindow: true, openLink: true, updateWidget: true, notify: true, pickFile: true,
     windows: true,
@@ -1281,7 +1304,7 @@
     get: function (target, prop) {
       if (prop in target) return target[prop];
       if (typeof prop === 'string') {
-        console.warn('[ore] 未知 API：ore.' + prop + '（可用：state/patch/onDestroy/onVisible/theme/themeVar/confirm/toast/form/store/sharedStore/log/chart/fs/icon/download/drag/console；text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/list/row/col/space/formValue/pageInfo/onPage/pageAction/mount/on/emit/status/config；windows/openWindow/requestAI/updateWidget/postMessage/onMessage/onPush）');
+        console.warn('[ore] 未知 API：ore.' + prop + '（可用：state/patch/onDestroy/onVisible/theme/themeVar/confirm/toast/form/store/sharedStore/log/chart/canvas/fs/icon/download/drag/console；text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/list/row/col/space/formValue/pageInfo/onPage/pageAction/mount/on/emit/status/config；windows/openWindow/requestAI/updateWidget/postMessage/onMessage/onPush）');
       }
       return function () { return ''; };
     },

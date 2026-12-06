@@ -36,6 +36,8 @@ function withExtBootstrap(extId, html) {
     + 'if(d.__ore_widget_msg)msgHandlers.slice().forEach(function(fn){try{fn({from:d.fromWidgetId,action:d.action,payload:d.payload});}catch(err){}});'
     + 'if(d.__ore_widget_push)pushHandlers.slice().forEach(function(fn){try{fn(d.data,d.widget);}catch(err){}});'
     + 'if(d.__ore_notify_click&&d.key&&notifyHandlers[d.key]){try{notifyHandlers[d.key]();}catch(err){}delete notifyHandlers[d.key];}});'
+    + 'function cvReq(m,u,b){return fetch(u,{method:m,headers:b?{"Content-Type":"application/json"}:undefined,body:b?JSON.stringify(b):undefined}).then(function(r){return r.json().catch(function(){return {};}).then(function(j){if(!r.ok)throw new Error((j&&j.error)||("HTTP "+r.status));return j;});});}'
+    + 'window.ore.canvas={create:function(o){return cvReq("POST","/api/canvas",o||{});},draw:function(id,ops){return cvReq("POST","/api/canvas/"+encodeURIComponent(id)+"/draw",{ops:Array.isArray(ops)?ops:[ops]});},get:function(id){return cvReq("GET","/api/canvas/"+encodeURIComponent(id));},list:function(){return cvReq("GET","/api/canvas").then(function(r){return (r&&r.canvases)||[];});},remove:function(id){return cvReq("DELETE","/api/canvas/"+encodeURIComponent(id)).then(function(r){return Boolean(r&&r.ok);});},imageUrl:function(id,v){return "/api/canvas/"+encodeURIComponent(id)+"/image"+(v?"?v="+encodeURIComponent(v):"");}};'
     + 'window.oreExt=window.ore;'
     + 'function pull(){window.ore.getStore().then(function(d){var s=(d&&d.store!==undefined)?d.store:d;window.__ORE_EXT_STORE__=s;'
     + 'try{window.dispatchEvent(new CustomEvent("ore:store",{detail:s}));}catch(e){}}).catch(function(){});}'

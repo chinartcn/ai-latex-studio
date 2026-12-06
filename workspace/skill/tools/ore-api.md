@@ -1,7 +1,7 @@
 # Widget 运行时 API 参考（`ore.*`）
 
 适用：`render_ui` 创建的内联界面 / 悬浮窗，以及扩展注入页面里的 iframe。
-运行时版本：**1.8.0**。所有 API 都挂在全局 `ore` 上；常用方法另有全局同名函数兜底，但**始终推荐写 `ore.xxx(...)`**（`title` 与 `window.title` 冲突，必须带前缀）。
+运行时版本：**1.9.0**。所有 API 都挂在全局 `ore` 上；常用方法另有全局同名函数兜底，但**始终推荐写 `ore.xxx(...)`**（`title` 与 `window.title` 冲突，必须带前缀）。
 
 > 一句话心智模型：`ore.xxx()` 分两类——
 > **返回 HTML 字符串**的组件构造函数（`button/card/katex/...`），和**执行动作 / 读写状态**的函数（`mount/state/pageAction/...`）。
@@ -24,6 +24,7 @@
 | 持久化 | `ore.store.set/get/remove/keys`（widget 私有）/ `ore.sharedStore`（跨 widget） |
 | 全局日志 | `ore.log(msg, {level, source, data})` / `ore.log.read(opts)` / `ore.log.clear()` |
 | 图表 | `ore.chart(canvas, config)` / `ore.Chart`（内置 Chart.js） |
+| 服务端画布 | `ore.canvas.create(opts)` / `ore.canvas.draw(id, ops)` / `ore.canvas.imageUrl(id)` |
 | 反馈 | `ore.toast` / `ore.confirm` / `ore.notify` |
 | 导出 | `ore.download` / `ore.clipboard.write` |
 | 样式 | 直接写 Tailwind class；`ore.tailwind(...)` 手动刷新 |
@@ -387,6 +388,34 @@ widget / 悬浮窗 / 扩展页面已内置 **Chart.js 4**（全局 `Chart`），
 ```
 
 > 需要按主题设置文字/网格颜色时，读取 `ore.themeVar('--ore-text')` 与 `ore.themeVar('--ore-border')` 写进 `options`。
+
+---
+
+## 8.7 服务端画布（@napi-rs/canvas）
+
+在服务端用 `@napi-rs/canvas` 绘制位图，默认字体为内置 Minecraft。画布以操作序列持久化，可先建空画布再反复追加。
+
+| API | 说明 |
+| --- | --- |
+| `ore.canvas.create({width,height,background})` | 新建画布，返回 `{ canvas: {id,width,height,...} }` |
+| `ore.canvas.draw(id, ops)` | 追加绘制；`ops` 为操作数组或单个操作，返回更新后的画布 |
+| `ore.canvas.get(id)` | 查询画布信息 |
+| `ore.canvas.list()` | 列出所有画布 |
+| `ore.canvas.remove(id)` | 删除画布 |
+| `ore.canvas.imageUrl(id, version?)` | PNG 地址，可直接作为 `<img src>`；`version` 用于刷新缓存 |
+
+```js
+const { canvas } = await ore.canvas.create({ width: 480, height: 240, background: '#111827' });
+await ore.canvas.draw(canvas.id, [
+  { op: 'rect', x: 24, y: 24, w: 180, h: 90, fill: '#374151', radius: 10 },
+  { op: 'text', text: 'Hello', x: 48, y: 80, size: 32, color: '#ffffff' },
+]);
+img.src = ore.canvas.imageUrl(canvas.id, Date.now());
+```
+
+操作类型与工具一致：`rect`、`circle`、`line`、`text`、`path`、`image`、`background`、`clear`，详见 [canvas.md](canvas.md)。
+
+对应 HTTP 接口：`POST /api/canvas`、`GET /api/canvas`、`GET /api/canvas/:id`、`POST /api/canvas/:id/draw`、`GET /api/canvas/:id/image`、`DELETE /api/canvas/:id`（已开放 CORS）。
 
 ---
 

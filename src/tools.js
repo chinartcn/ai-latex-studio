@@ -12,6 +12,7 @@ import { evaluateProgram, formatNumber } from './math.js';
 import { symbolicCompute } from './symbolic.js';
 import { runMathScript } from './mathdsl.js';
 import { chartFromFile, normalizeChart, CHART_TYPES } from './charts.js';
+import * as canvas from './canvas.js';
 import { webSearch, webFetch } from './search.js';
 import { runShell, isDangerousCommand } from './shell.js';
 import * as extensions from './extensions.js';
@@ -281,6 +282,31 @@ export const TOOL_DEFS = [
           placement: { type: 'string', enum: ['inline', 'float'], description: 'inline（默认，显示在对话里）或 float（页面悬浮窗）' },
           float: { type: 'object', description: 'placement=float 时的初始位置 {x,y,w,h}' },
         },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'canvas',
+      description: '用 @napi-rs/canvas 创建和绘制位图画布。先 action=create 创建空白画布，之后用 action=draw 传 canvas_id 和 ops 多次追加绘制，action=render 把当前画布输出为 PNG 并显示在对话中；默认字体为内置 Minecraft。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['create', 'draw', 'render', 'info', 'list', 'delete'], description: 'create 新建空白画布；draw 追加绘制；render 显示当前画布；info 查看信息；list 列出画布；delete 删除' },
+          canvas_id: { type: 'string', description: 'create 返回的画布 id（cv_xxx），draw/render/info/delete 时必填' },
+          width: { type: 'number', description: 'create：宽度，默认 800，32-2048' },
+          height: { type: 'number', description: 'create：高度，默认 480，32-2048' },
+          background: { type: 'string', description: 'create：背景色，默认 #ffffff；填 transparent 表示透明' },
+          ops: {
+            type: 'array',
+            items: { type: 'object' },
+            description: 'draw：操作数组。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}；颜色用 #rrggbb / rgba(...)，图片 path 为 workspace/ 内路径',
+          },
+          title: { type: 'string', description: '显示标题（render/draw 时可选）' },
+          show: { type: 'boolean', description: 'draw 后是否立即显示，默认 true' },
+        },
+        required: ['action'],
       },
     },
   },
@@ -1583,6 +1609,100 @@ function execChart(args, ctx) {
   return `图表已展示（widget_id=${w.id}，类型 ${type}，${datasetCount} 个数据系列${rel ? `，来源文件 ${rel}` : ''}）。可用 list_ui 找到它；修改时用 render_ui 传 widget_id，或重新调用 chart。`;
 }
 
+async function presentCanvas(doc, ctx, titleOverride) {
+  const title = String(titleOverride || `画布 ${doc.id}`).slice(0, 80);
+  await canvas.exportCanvasPng(doc.id);
+  const fresh = canvas.getCanvasDoc(doc.id) || doc;
+  const src = `/api/canvas/${fresh.id}/image?v=${encodeURIComponent(fresh.updatedAt || Date.now())}`;
+  const html = `<div style="padding:8px;text-align:center"><img src="${src}" alt="${escHtml(title)}" style="max-width:100%;height:auto;border-radius:8px;display:block;margin:0 auto"/></div>`;
+  const data = { canvas: canvas.publicCanvas(fresh) };
+  const existing = fresh.widgetId ? widgets.getWidget(fresh.widgetId) : null;
+  const w = existing
+    ? widgets.patchWidget(existing.id, { title, html, data })
+    : widgets.createWidget({
+      conversationId: ctx?.conversationId,
+      title,
+      template: 'custom',
+      html,
+      data,
+    });
+  if (!w) throw new Error('画布展示失败：无法创建界面');
+  canvas.setCanvasWidgetId(fresh.id, w.id);
+  const pub = widgets.publicWidget(w);
+  if (pub.placement === 'float') {
+    ctx?.send?.({ type: 'window', widget: pub });
+  } else if (existing) {
+    if (Array.isArray(ctx?.uiWidgets)) {
+      const idx = ctx.uiWidgets.findIndex((x) => x.id === pub.id);
+      if (idx >= 0) ctx.uiWidgets[idx] = pub;
+      else ctx.uiWidgets.push(pub);
+    }
+    ctx?.send?.({ type: 'ui_update', widget: pub });
+  } else {
+    ctx?.uiWidgets?.push(pub);
+    ctx?.send?.({ type: 'ui', widget: pub });
+  }
+  return pub;
+}
+
+async function execCanvas(args, ctx) {
+  const action = String(args?.action || '').toLowerCase();
+  const id = String(args?.canvas_id || '').trim();
+
+  if (action === 'create') {
+    const doc = canvas.createCanvasDoc({
+      width: args?.width,
+      height: args?.height,
+      background: args?.background,
+    });
+    return `已创建空白画布 canvas_id=${doc.id}（${doc.width}x${doc.height}，背景 ${doc.background}）。` +
+      '后续用 action=draw 传 canvas_id 和 ops 继续绘制，action=render 显示。';
+  }
+
+  if (action === 'draw') {
+    if (!id) throw new Error('draw 需要 canvas_id');
+    if (!Array.isArray(args?.ops) || !args.ops.length) throw new Error('draw 需要非空 ops 数组');
+    const doc = canvas.addCanvasOps(id, args.ops);
+    if (args?.show === false) {
+      return `已向 canvas_id=${doc.id} 追加 ${args.ops.length} 个操作，共 ${doc.ops.length} 个。`;
+    }
+    const pub = await presentCanvas(doc, ctx, args?.title);
+    return `已向 canvas_id=${doc.id} 追加 ${args.ops.length} 个操作，共 ${doc.ops.length} 个，并更新对话中的画布（widget_id=${pub.id}，PNG：canvas/${doc.id}.png）。`;
+  }
+
+  if (action === 'render' || action === 'show') {
+    if (!id) throw new Error('render 需要 canvas_id');
+    const doc = canvas.getCanvasDoc(id);
+    if (!doc) throw new Error(`画布不存在：${id}`);
+    const pub = await presentCanvas(doc, ctx, args?.title);
+    return `已显示画布 canvas_id=${doc.id}（widget_id=${pub.id}，PNG：canvas/${doc.id}.png）。`;
+  }
+
+  if (action === 'info') {
+    if (!id) throw new Error('info 需要 canvas_id');
+    const doc = canvas.getCanvasDoc(id);
+    if (!doc) throw new Error(`画布不存在：${id}`);
+    const info = canvas.publicCanvas(doc);
+    return `画布 ${info.id}：${info.width}x${info.height}，${info.ops} 个操作，背景 ${info.background}，更新于 ${info.updatedAt}；PNG：${info.path}。`;
+  }
+
+  if (action === 'list') {
+    const list = canvas.listCanvasDocs();
+    if (!list.length) return '还没有画布。用 action=create 创建。';
+    return `共 ${list.length} 个画布：\n` + list.map((doc) => {
+      const info = canvas.publicCanvas(doc);
+      return `- ${info.id}  ${info.width}x${info.height}  ${info.ops} 个操作  ${info.updatedAt}`;
+    }).join('\n');
+  }
+
+  if (action === 'delete') {
+    if (!id) throw new Error('delete 需要 canvas_id');
+    return canvas.deleteCanvasDoc(id) ? `已删除画布 ${id}。` : `画布不存在：${id}`;
+  }
+
+  throw new Error('action 必须是 create / draw / render / info / list / delete');
+}
+
 export async function executeTool(name, args, ctx = {}) {
   try {
     if (name === 'remember') {
@@ -1660,6 +1780,7 @@ export async function executeTool(name, args, ctx = {}) {
       return await execLatexRender(args, ctx);
     }
     if (name === 'chart') return execChart(args, ctx);
+    if (name === 'canvas') return await execCanvas(args, ctx);
     if (name === 'math_plot') {
       return await execMathPlot(args, ctx);
     }
