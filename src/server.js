@@ -43,6 +43,7 @@ extensions.setUiHooks({
     if (!conversationId) throw new Error('没有可用会话');
     const w = widgets.createWidget({
       conversationId,
+      extId: payload?.extId || '',
       title: payload?.title || '扩展窗口',
       html: payload?.html || '',
       js: payload?.js || '',
@@ -495,6 +496,7 @@ app.post('/api/widgets', (req, res) => {
   if (!store.getConversation(conversationId)) return res.status(404).json({ error: '会话不存在' });
   const w = widgets.createWidget({
     conversationId,
+    extId: req.body?.extId || '',
     title: req.body?.title || '扩展窗口',
     html: req.body?.html || '',
     js: req.body?.js || '',

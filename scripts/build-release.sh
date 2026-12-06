@@ -54,7 +54,7 @@ if [ -d cache/tex/Tectonic ]; then
 fi
 
 info "安装生产依赖（npm ci --omit=dev）…"
-npm ci --omit=dev --no-audit --no-fund --prefix "$OUT"
+( cd "$OUT" && npm ci --omit=dev --no-audit --no-fund )
 
 # 发布版的 package.json：start 指向打包后的服务端
 node -e '

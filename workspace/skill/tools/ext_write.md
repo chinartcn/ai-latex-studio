@@ -123,6 +123,8 @@ ctx.hooks.emit('ui:closeWindow', { widgetId: 'w_xxx' });
 
 `conversationId` 可省略，默认使用最近的会话。窗口会写入服务端组件存储，前端轮询后自动显示。
 
+> 扩展创建的悬浮窗带 `extId`，属于扩展本身，**在所有会话中都可见**；切换对话后仍能通过同一个 `widgetId` 打开、更新和关闭。只有扩展窗口拥有这种全局可见性，`render_ui` 创建的内联组件仍按会话隔离。
+
 ## 扩展入口
 
 入口文件（默认 `index.js`）是 ESM 模块，导出 `activate(ctx)`，可选返回清理函数：

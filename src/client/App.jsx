@@ -1599,7 +1599,9 @@ export default function App() {
             extId: d.extId || '', action: d.payload?.action, payload: d.payload?.payload,
           });
         } else if (d.method === 'pageAction') {
-          call = pageActionRef.current?.(d.payload?.action, d.payload?.payload);
+          const extPayload = { ...(d.payload?.payload || {}) };
+          if (d.extId && extPayload.extId == null) extPayload.extId = d.extId;
+          call = pageActionRef.current?.(d.payload?.action, extPayload);
         } else {
           call = pageActionRef.current?.(d.method, { ...(d.payload || {}), extId: d.extId || '' });
         }
@@ -2032,6 +2034,7 @@ export default function App() {
           ? await openWidgetWindow(widgetId)
           : await createFloatWindow({
             conversationId: currentId,
+            extId: payload?.extId || '',
             title: payload?.title || (payload?.extId ? `扩展 ${payload.extId}` : '扩展窗口'),
             html: payload?.html || '',
             js: payload?.js || '',

@@ -35,7 +35,8 @@ export function listWidgets(conversationId, { includeTrashed = false } = {}) {
     try {
       const w = JSON.parse(fs.readFileSync(path.join(PATHS.widgets, f), 'utf8'));
       if (!includeTrashed && w.trashed) continue;
-      if (!conversationId || w.conversationId === conversationId) out.push(w);
+      // 扩展创建的悬浮窗属于扩展本身，在所有会话中都可见；其它组件仍按会话隔离
+      if (!conversationId || w.conversationId === conversationId || w.extId) out.push(w);
     } catch { /* skip */ }
   }
   return out.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
@@ -466,12 +467,13 @@ function normalizeFloat(v) {
   return Object.keys(out).length ? out : null;
 }
 
-export function createWidget({ conversationId, title, mode = 'nonblocking', template = 'custom', html = '', js = '', data = {}, placement = 'inline', float = null }) {
+export function createWidget({ conversationId, extId = '', title, mode = 'nonblocking', template = 'custom', html = '', js = '', data = {}, placement = 'inline', float = null }) {
   const tpl = TEMPLATES[template];
   const split = tpl ? { html: '', js: '' } : splitHtmlScripts(html);
   const w = {
     id: uid(),
     conversationId: conversationId || '',
+    extId: String(extId || '').slice(0, 64),
     title: String(title || (tpl ? tpl.label : '交互界面')).slice(0, 80),
     mode: mode === 'blocking' ? 'blocking' : 'nonblocking',
     placement: placement === 'float' ? 'float' : 'inline',
@@ -544,6 +546,7 @@ export function publicWidget(w) {
     float: w.float || null,
     status: w.status,
     trashed: Boolean(w.trashed),
+    extId: w.extId || '',
     version: w.version,
     doc: w.doc,
     data: w.data,
