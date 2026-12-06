@@ -962,6 +962,50 @@
     },
   };
 
+  /* .math 模块：按需导入并调用其 export def，函数调用返回 Promise */
+  var mathNativeImport = ore.math && typeof ore.math.import === 'function' ? ore.math.import : null;
+  var mathModuleRegistry = {};
+  function mathModuleAlias(file) {
+    return String(file || '').split(/[\\/]/).pop().replace(/\.math$/i, '');
+  }
+  function callMathExport(file, name, args) {
+    return fsRequest('POST', '/api/math/call', {
+      file: file,
+      name: name,
+      args: Array.isArray(args) ? args : [],
+    }).then(function (r) {
+      return r && Object.prototype.hasOwnProperty.call(r, 'result') ? r.result : r;
+    });
+  }
+  function importMathModule(spec, alias) {
+    var file = String(spec || '').trim();
+    if (!file) return Promise.reject(new Error('ore.math.import 需要 .math 文件路径'));
+    return fsRequest('POST', '/api/math/import', { file: file }).then(function (r) {
+      var key = (r && r.file) || file;
+      var name = String(alias || (r && r.name) || mathModuleAlias(file)).trim();
+      if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new Error('别名必须是合法标识符：' + name);
+      var ns = {};
+      ((r && r.names) || []).forEach(function (fn) {
+        ns[fn] = function () {
+          return callMathExport(key, fn, Array.prototype.slice.call(arguments));
+        };
+      });
+      mathModuleRegistry[name] = ns;
+      if (ore.math) {
+        if (!(name in ore.math)) ore.math[name] = ns;
+      }
+      return ns;
+    });
+  }
+  if (ore.math) {
+    ore.math.modules = mathModuleRegistry;
+    ore.math.import = function (spec, alias) {
+      if (typeof spec === 'string' && /\.math$/i.test(spec.trim())) return importMathModule(spec, alias);
+      if (mathNativeImport) return mathNativeImport.apply(this, arguments);
+      throw new Error('ore.math.import 需要 .math 文件路径');
+    };
+  }
+
   /* 8. 版本 / 特性检测 */
   var FEATURES = {
     state: true, patch: true, onDestroy: true, onVisible: true,
@@ -974,6 +1018,7 @@
     pageInfo: true, pageAction: true, mount: true, append: true, svg: true, katex: true,
     lit: Boolean(window.Lit),
     mathjs: Boolean(window.math),
+    mathImport: Boolean(ore.math),
     nerdamer: Boolean(window.nerdamer),
     jszip: Boolean(window.JSZip),
     oreui: Boolean(window.OreUI),

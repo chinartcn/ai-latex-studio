@@ -733,6 +733,25 @@ const r = nerdamer.solve('x^2 - 5x + 6 = 0', 'x');   // 解方程
 
 > 可用 `ore.supports('mathjs')` / `ore.supports('nerdamer')` 检测。批量/重型符号计算仍优先用 `math_eval` / `math_symbolic` 工具。
 
+### 导入 .math 模块
+
+`ore.math.import(file, alias?)` 会加载 `workspace/` 内的 `.math` 文件，返回其 `export def` 组成的命名空间；函数调用返回 Promise（服务端计算）。不传 `alias` 时默认用文件名（去掉 `.math`）作为命名空间名。
+
+```js
+// 默认按文件名注册：ore.math.curves.g(2)
+await ore.math.import('math/lib/curves.math');
+
+// 指定别名：ore.math.c.curvePoints(60)
+const c = await ore.math.import('math/lib/curves.math', 'c');
+
+const y = await c.g(2);                 // 5
+const pts = await c.curvePoints(60);    // [[x, y], ...]
+```
+
+- 导入后可用 `ore.math.<文件名或别名>.<函数名>(...)`，也可直接使用 `import` 返回的对象。
+- 只允许 `workspace/` 内的 `.math` 文件；导入模块中的相对 `import` 以该文件目录为基准。
+- 非 `.math` 参数会回退到 mathjs 原生 `ore.math.import(...)`，不影响原有用法；可用 `ore.supports('mathImport')` 检测。
+
 ---
 
 ## 17. Lit（1.5+）

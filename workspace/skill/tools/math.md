@@ -191,6 +191,7 @@ print(p)
 - 有 `export def` 时只暴露这些函数；没有 `export def` 时，所有顶层 `def` 均可被导入。
 - 导入模块的顶层输出会被静默，不会混入当前脚本结果。
 - `.canvas` 也可以 `import "lib/curves.math"`，直接调用这些导出函数，见 [canvas.md](canvas.md)。
+- widget / 扩展里可用 `await ore.math.import("lib/curves.math", "别名")` 导入，再按文件名或别名调用，见 [ore-api.md](ore-api.md#导入-math-模块)。
 
 ## 符号命令
 

@@ -12,6 +12,7 @@ import * as widgets from './widgets.js';
 import * as logs from './logs.js';
 import * as mcp from './mcp.js';
 import * as canvas from './canvas.js';
+import * as mathdsl from './mathdsl.js';
 import { renderMessage, renderLatex, detectToolchain, parseBlocks } from './render.js';
 import * as jobs from './jobs.js';
 import * as agents from './agents.js';
@@ -565,6 +566,34 @@ app.post('/api/canvas/:id/draw', (req, res) => {
 app.delete('/api/canvas/:id', (req, res) => {
   const ok = canvas.deleteCanvasDoc(req.params.id);
   res.json({ ok, deleted: ok });
+});
+
+/* 服务端 .math 模块 API（widget / 扩展 import .math 并调用导出函数） */
+app.use('/api/math', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
+
+app.post('/api/math/import', (req, res) => {
+  try {
+    const info = mathdsl.listMathModuleExports(req.body?.file);
+    res.json({ ok: true, ...info });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.post('/api/math/call', (req, res) => {
+  try {
+    const body = req.body || {};
+    const result = mathdsl.callMathModuleFunction(body.file, body.name, body.args);
+    res.json({ ok: true, result });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
 });
 
 /* 测试 MCP 服务器：返回其工具列表 */

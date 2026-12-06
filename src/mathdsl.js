@@ -541,9 +541,35 @@ export function canvasMathImport(spec, fromFile) {
   return { file: abs, names, code };
 }
 
+/** 把 workspace 内的 .math 相对路径解析成绝对路径，并阻止越界访问 */
+export function resolveMathModulePath(file) {
+  const clean = String(file || '').trim();
+  if (!clean) throw new Error('需要 .math 文件路径');
+  const abs = path.isAbsolute(clean) ? path.normalize(clean) : path.resolve(PATHS.workspace, clean);
+  const rel = path.relative(PATHS.workspace, abs);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error('只能引用 workspace 内的 .math 文件');
+  }
+  return abs;
+}
+
+/** 列出 .math 模块导出的函数名，供 ore.math.import 等 JS 运行时使用 */
+export function listMathModuleExports(file) {
+  const abs = resolveMathModulePath(file);
+  if (!/\.math$/i.test(abs)) throw new Error(`只支持 .math 文件：${file}`);
+  const mod = loadMathModule(abs);
+  const names = Object.keys(mod.exports || {});
+  if (!names.length) throw new Error(`.math 文件没有 export def：${file}`);
+  return {
+    file: path.relative(PATHS.workspace, abs).replace(/\\/g, '/'),
+    name: path.basename(abs, path.extname(abs)),
+    names,
+  };
+}
+
 /** 画布运行时调用 .math 导出函数 */
 export function callMathModuleFunction(file, name, args) {
-  const abs = path.isAbsolute(String(file)) ? String(file) : path.join(PATHS.workspace, String(file));
+  const abs = resolveMathModulePath(file);
   const mod = loadMathModule(abs);
   const fn = mod.exports?.[name];
   if (!fn || typeof fn.call !== 'function') throw new Error(`.math 未导出函数：${name}`);
