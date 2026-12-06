@@ -385,7 +385,11 @@
         return ore.pageAction('closeWindow', { id: String(id || widget.id || '') });
       },
       resize: function (id, size) {
-        if (id && typeof id === 'object') { size = id; id = widget.id; }
+        // 支持 resize({w,h}) / resize(w,h) / resize(id,{w,h})
+        if (typeof id === 'number') {
+          size = typeof size === 'number' ? { w: id, h: size } : { w: id };
+          id = widget.id;
+        } else if (id && typeof id === 'object') { size = id; id = widget.id; }
         var p = { id: String(id || widget.id || '') };
         var o = size && typeof size === 'object' ? size : {};
         var map = { x: ['x', 'left'], y: ['y', 'top'], w: ['w', 'width'], h: ['h', 'height'] };
@@ -732,7 +736,7 @@
   var twQueue = {};
   var twTimer = null;
   var twReady = false;
-  var TW_ALWAYS = /^(flex|grid|block|inline|inline-block|inline-flex|hidden|contents|relative|absolute|fixed|sticky|static|italic|underline|truncate|uppercase|lowercase|capitalize|border|shadow|rounded|transition|transform|container|grow|shrink|sr-only)$/;
+  var TW_ALWAYS = /^(flex|grid|block|inline|inline-block|inline-flex|hidden|contents|relative|absolute|fixed|sticky|static|visible|invisible|collapse|table|inline-table|isolate|antialiased|subpixel-antialiased|italic|overline|line-through|underline|truncate|uppercase|lowercase|capitalize|border|shadow|rounded|transition|transform|transform-gpu|filter|backdrop-filter|container|grow|shrink|sr-only)$/;
   function twAdd(token) {
     var t = String(token || '').trim();
     if (!t || t.length > 100 || twLoaded[t] || twQueue[t]) return;
@@ -767,6 +771,7 @@
       while ((m = re.exec(text))) m[2].split(/\s+/).forEach(twAdd);
     }
   }
+  var twRetry = 0;
   function twFlush() {
     var list = Object.keys(twQueue);
     if (!list.length) return Promise.resolve('');
@@ -776,8 +781,9 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ classes: list }),
     }).then(function (r) {
-      return r.ok ? r.text() : '';
+      return r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status));
     }).then(function (css) {
+      twRetry = 0;
       list.forEach(function (c) { twLoaded[c] = 1; });
       if (!css) return '';
       var st = document.getElementById('ore-tailwind');
@@ -788,7 +794,15 @@
       }
       st.textContent += '\n' + css;
       return css;
-    }).catch(function () { return ''; });
+    }).catch(function () {
+      // 请求失败时放回队列，并按 0.8s / 1.6s / 2.4s 退避重试（最多 3 次）
+      list.forEach(function (c) { if (!twLoaded[c]) twQueue[c] = 1; });
+      if (twRetry < 3) {
+        twRetry += 1;
+        setTimeout(function () { twFlush(); }, 800 * twRetry);
+      }
+      return '';
+    });
   }
   function twSchedule() {
     if (twTimer) clearTimeout(twTimer);

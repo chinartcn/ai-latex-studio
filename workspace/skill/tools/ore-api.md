@@ -244,7 +244,7 @@ ore.on('save', function (payload) {
 | --- | --- | --- |
 | `ore.windows.open(opts)` | `Promise<{ok, widgetId, widget}>` | 新建悬浮窗，参数同 `ore.openWindow` / `openWindow` 页面操作 |
 | `ore.windows.close(id?)` | `Promise<{ok}>` | 关闭指定悬浮窗；不传 id 关闭当前窗口 |
-| `ore.windows.resize(id?, {w,h,x,y})` | `Promise<{ok, id, float}>` | 设置窗口尺寸/位置；不传 id 作用当前窗口，未指定项保持不变；尺寸下限 240×160 |
+| `ore.windows.resize(id?, {w,h,x,y})` | `Promise<{ok, id, float}>` | 设置窗口尺寸/位置；不传 id 作用当前窗口，未指定项保持不变；尺寸下限 240×160。也支持 `resize(w, h)` 或 `resize({w,h})` 直接改当前窗口 |
 | `ore.windows.list({all?})` | `Promise<Window[]>` | 返回本会话悬浮窗数组 `{id,title,status,placement,float,minimized}`；`all:true` 含已关闭窗口 |
 
 ```js
