@@ -521,6 +521,7 @@ export function WidgetCard({ widget, theme, onCallback }) {
   const [status, setStatus] = useState(widget.status || 'active');
   const [height, setHeight] = useState(200);
   const [collapsed, setCollapsed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const keepOpenRef = useRef(false);
 
   useEffect(() => { setStatus(widget.status || 'active'); }, [widget.status, widget.id]);
@@ -574,6 +575,9 @@ export function WidgetCard({ widget, theme, onCallback }) {
     frameRef.current?.contentWindow?.postMessage({ __ore_lifecycle: true, action: 'visible', visible: !collapsed }, '*');
   };
 
+  // 主题切换时同步给 iframe，避免必须手动点按钮
+  useEffect(() => { syncTheme(); }, [theme]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const statusText = status === 'answered' ? '已操作'
     : status === 'error' ? '脚本出错，已反馈 AI'
       : status === 'expired' ? '等待超时'
@@ -593,11 +597,12 @@ export function WidgetCard({ widget, theme, onCallback }) {
           <OreButton variant="default" color="secondary" onClick={() => setCollapsed((v) => !v)}>
             {collapsed ? '展开' : '收起'}
           </OreButton>
-          <OreButton variant="default" color="secondary" onClick={syncTheme}>↻ 主题</OreButton>
+          <OreButton variant="default" color="secondary" onClick={() => setReloadKey((v) => v + 1)}>↻ 刷新</OreButton>
         </div>
       </div>
       <div className={`widget-body${collapsed ? ' is-collapsed' : ''}`}>
         <iframe
+          key={reloadKey}
           ref={frameRef}
           className="widget-frame"
           data-widget-id={widget.id}
