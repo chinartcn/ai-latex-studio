@@ -16,6 +16,7 @@
 - `canvas` 工具 `create` 后立即在对话中显示画板，后续 `draw` / `script` 与外部 `ore.canvas` 修改都会实时刷新同一块画板；新增 `read` 直接从内存渲染并读取画布，不必先保存到本地，显示过程也不再写入 workspace（仅 `save` 落盘）。
 - `canvas` 工具支持 `script` 直接执行 JS 操作 `ctx` / `canvas`（提供 `ore.rect/circle/line/text/image` 等助手，作为 `script` 操作持久化并重放），并新增 `save` 按 png/jpg/webp 保存到任意 `workspace/` 路径。
 - `canvas` 工具新增基础图形 `bezier`（三次贝塞尔）、`spline` / `curve`（经过多点的平滑曲线）；同时新增画布变量：`action=vars` 定义后可在 `ops` 中用 `{{名称}}` / `$名称` 引用，脚本中可用 `vars` / `setVar` / `getVar`。
+- `.math` 支持代码块函数 `def` / `export def` / `return` 与 `import "other.math"`，新增 `point` / `linspace` / `sample` 点集计算；`.canvas` 可 `import` `.math` 并直接调用其导出函数，把计算结果用于绘图。
 - `canvas` 工具支持图形复用与 `.canvas` 绘图 DSL：`action=def` 可定义并持久化命名图形，之后用 `{op:"call",name,args}` 或脚本直接调用；`action=run` 可运行 workspace 内的 `.canvas` 文件，DSL 在 JS 基础上支持 `def`、`import "other.canvas"`、`if` / `for` / `while` 与计算。
 - `@napi-rs/canvas` 改为可选依赖并延迟加载，缺少平台原生模块时自动回退 `canvas`（node-canvas）/ `@irithell-js/canvas-termux`，支持 32 位 Termux；两者都不可用时服务仍可正常启动。内置 Minecraft 字体新增 TTF 版本供 node-canvas 注册。
 - `read_image` 与画布 `image`（含脚本 / `.canvas` DSL）支持导入外部图片：`http(s)` URL 与 `data:image` base64，远程下载 15 秒超时、单张最大 40MB，并在内存缓存 10 分钟避免重绘时重复下载。

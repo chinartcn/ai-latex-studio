@@ -111,6 +111,7 @@ apple(120, 160, 1);
 
 - `def name(参数) { ... }`：定义图形函数。
 - `import "other.canvas"`：引入另一个 `.canvas` 文件，路径相对当前文件，也可从 workspace 根目录查找；只允许 `.canvas`，重复导入会自动去重。被导入文件的顶层代码也会内联执行。
+- `import "lib/curves.math"`：引入 `.math` 文件导出的函数（优先使用 `export def`；没有 `export def` 时导出所有顶层 `def`），之后可直接按函数名调用，返回值可以是数字或点数组。
 - 其余是标准 JS：`let` / `const`、`if` / `for` / `while`、函数、数组、对象、算术与 `Math` 等。
 
 `workspace/canvas/shapes/fruit.canvas`：
@@ -144,6 +145,32 @@ for (let i = 0; i < colors.length; i++) {
 ```
 
 `run` 会把编译后的代码作为 `script` 操作写入画布，之后 `render` / `save` 都会重放。`.canvas` 里的 `def` 只在本次运行内有效；需要跨多次调用复用时，用 `action=def` 定义到画布中。
+
+### .canvas 调用 .math
+
+`workspace/math/lib/curves.math`：
+
+```text
+export def curvePoints(n) {
+  return sample("sin(x)", -3, 3, n)
+}
+
+export def g(x) {
+  return x^2 + 1
+}
+```
+
+`workspace/canvas/scene.canvas`：
+
+```js
+import "../../math/lib/curves.math";
+
+const pts = curvePoints(60).map(([x, y]) => [320 + x * 70, 200 - y * 70]);
+spline(pts, { stroke: '#2563eb', lineWidth: 3 });
+text('g(2) = ' + g(2), 20, 30, { size: 18 });
+```
+
+路径相对当前 `.canvas` 文件。`.math` 有 `export def` 时只暴露这些函数；没有 `export def` 时所有顶层 `def` 都可调用。`.math` 的 `sample` / `linspace` / `point` 可直接用来生成点集。导出函数名不能与画布内置函数（如 `rect`、`line`、`plot`、`text`）重名。
 
 ## 示例
 
@@ -234,7 +261,7 @@ text('Hello', 40, 190, { size: 32, color: '#fff' });
 ## 说明
 
 - 画布以操作序列持久化在 `data/canvases/<id>.json`，服务重启后仍可继续绘制；`script` 操作、`vars` 与 `def` 图形定义同样会保存并重放。
-- `.canvas` 文件与 `import` 只能读取 `workspace/` 内的文件，避免越界访问。
+- `.canvas` / `.math` 文件与 `import` 只能读取 `workspace/` 内的文件，避免越界访问。
 - `create` 后画板固定在对话中，`draw` / `script` / `read` 都会更新同一块画板；画板每 1.5 秒检查一次版本，因此 `ore.canvas.draw` 等外部修改也会自动刷新。
 - 显示与 `read` 不会写入 workspace；只有 `save` 才会保存图片文件。
 - 默认字体 `Minecraft`；`Minecraft Ten` 可用于标题类文字。中文字符会自动回退到系统字体。

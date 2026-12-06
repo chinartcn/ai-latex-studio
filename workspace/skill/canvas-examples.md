@@ -658,10 +658,39 @@ for (let i = 0; i < 4; i++) {
 { "action": "run", "canvas_id": "cv_xxx", "path": "canvas/garden.canvas" }
 ```
 
+## 18. .canvas 调用 .math 计算点
+
+`workspace/math/lib/curves.math`：
+
+```text
+export def f(x) {
+  return x^2 + 1
+}
+
+export def curvePoints(n) {
+  return sample("sin(x)", -3, 3, n)
+}
+```
+
+`workspace/canvas/math-scene.canvas`：
+
+```js
+import "../../math/lib/curves.math";
+
+const pts = curvePoints(60).map(([x, y]) => [320 + x * 70, 200 - y * 70]);
+spline(pts, { stroke: '#2563eb', lineWidth: 3 });
+text('f(2) = ' + f(2), 20, 30, { size: 18 });
+```
+
+```json
+{ "action": "run", "canvas_id": "cv_xxx", "path": "canvas/math-scene.canvas" }
+```
+
 ---
 
 # 三、推荐搭配
 
+- 点集计算、函数求值放到 `.math`，用 `export def` + `sample` / `linspace` / `point`；绘制放到 `.canvas`。
 - 简单折线用 `polyline`；需要平滑经过所有点时用 `spline` / `curve`；两段控制点曲线用 `bezier`。
 - 重复出现的图形用 `action=def` 定义一次，之后用 `{op:"call"}` 或脚本直接调用。
 - 多文件、带控制流的复杂画布写成 `.canvas`，用 `import` 拆分公共图形。

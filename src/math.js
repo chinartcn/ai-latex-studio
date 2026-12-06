@@ -72,6 +72,32 @@ export function evaluateExpression(expression, variables = {}) {
   return evalInScope(expression, { ...CONSTANTS, ...variables });
 }
 
+/** 把 mathjs 结果转成普通 JS 值（数组/矩阵转数组），供 .math 返回点集等使用 */
+function toPlainValue(value, depth = 0) {
+  if (depth > 20) throw new Error('结果嵌套过深');
+  if (math.isMatrix(value)) return value.toArray().map((v) => toPlainValue(v, depth + 1));
+  if (Array.isArray(value)) return value.map((v) => toPlainValue(v, depth + 1));
+  if (math.isBigNumber(value) || math.isFraction(value)) return Number(value);
+  if (math.isComplex(value)) throw new Error('结果是复数，目前只支持实数结果');
+  if (math.isUnit(value)) throw new Error('结果带有单位，目前只支持纯数值');
+  if (value === undefined || value === null) return value;
+  if (['number', 'string', 'boolean'].includes(typeof value)) return value;
+  return value;
+}
+
+/** 与 evaluateInScope 类似，但允许数组/矩阵结果（不强制转数值） */
+export function evaluateValueInScope(source, scope) {
+  const src = normalizeInput(source).trim();
+  if (!src) throw new Error('表达式为空');
+  let value;
+  try {
+    value = math.evaluate(src, scope);
+  } catch (e) {
+    throw new Error(friendlyError(e));
+  }
+  return toPlainValue(value);
+}
+
 /** 预编译表达式，返回可重复调用的求值函数（适合采样绘制曲线） */
 export function compileExpression(expression) {
   const src = normalizeInput(expression).trim();

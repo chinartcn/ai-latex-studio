@@ -8,7 +8,7 @@ import nerdamer from 'nerdamer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PATHS } from './config.js';
-import { createMathScope, evaluateInScope, formatNumber, mathEngine } from './math.js';
+import { createMathScope, evaluateInScope, evaluateValueInScope, formatNumber, mathEngine } from './math.js';
 import { symbolicCompute } from './symbolic.js';
 
 const SYMBOLIC_COMMANDS = new Set([
@@ -22,6 +22,9 @@ const MAX_SPILL_LINES = 200000;
 const MAX_MS = 30000;
 const BREAK = Symbol('break');
 const CONTINUE = Symbol('continue');
+const RETURN = Symbol('return');
+const MATH_FILE_MAX = 256 * 1024;
+const mathModuleCache = new Map();
 
 function stripComment(line) {
   return String(line)
@@ -59,6 +62,14 @@ function parseCall(statement) {
   const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*\(([\s\S]*)\)$/.exec(statement);
   if (!m) return null;
   return { name: m[1], args: splitTopLevel(m[2], ',') };
+}
+
+function formatValue(value) {
+  if (typeof value === 'number') return formatNumber(value);
+  if (Array.isArray(value)) {
+    return value.length > 12 ? `[数组 ${value.length} 项]` : JSON.stringify(value);
+  }
+  return String(value);
 }
 
 function applySubstitutions(expression, subs) {
@@ -205,6 +216,33 @@ function parseNodes(tokens, start, stopAtBrace) {
       const r = parseIf(tokens, i, text.replace(/^if\b/, '').trim(), t.line);
       nodes.push(r.node);
       i = r.next;
+      continue;
+    }
+    const defMatch = /^(export\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)$/.exec(text);
+    if (defMatch) {
+      if (tokens[i + 1]?.type !== 'lbrace') throw new Error(`第 ${t.line} 行：def 后需要 {`);
+      const body = parseNodes(tokens, i + 2, true);
+      nodes.push({
+        type: 'def',
+        name: defMatch[2],
+        params: splitTopLevel(defMatch[3], ','),
+        exported: Boolean(defMatch[1]),
+        body: body.nodes,
+        line: t.line,
+      });
+      i = body.next;
+      continue;
+    }
+    if (/^import\b/.test(text)) {
+      const m = /^import\s+(['"])([^'"]+)\1$/.exec(text);
+      if (!m) throw new Error(`第 ${t.line} 行：import 用法为 import "other.math"`);
+      nodes.push({ type: 'import', spec: m[2], line: t.line });
+      i += 1;
+      continue;
+    }
+    if (/^return\b/.test(text)) {
+      nodes.push({ type: 'return', expr: text.slice(6).trim(), line: t.line });
+      i += 1;
       continue;
     }
     if (/^for\b/.test(text)) {
@@ -423,15 +461,142 @@ function tryJitForLoop(node, spec, start, end, stepValue, scope) {
   return assigned;
 }
 
-/** 执行 .math 脚本，返回 { output, lastTex, lastLabel, variables, count } */
+/* ------------------------- 模块：import / export ------------------------- */
+
+function resolveMathImport(spec, fromFile) {
+  const clean = String(spec || '').trim();
+  if (!/\.math$/i.test(clean)) throw new Error(`import 只支持 .math 文件：${spec}`);
+  const base = fromFile && !String(fromFile).startsWith('<') ? path.dirname(fromFile) : PATHS.workspace;
+  const candidates = path.isAbsolute(clean)
+    ? [path.normalize(clean)]
+    : [path.resolve(base, clean), path.resolve(PATHS.workspace, clean)];
+  const abs = candidates.find((p) => fs.existsSync(p));
+  if (!abs) throw new Error(`找不到 .math 文件：${spec}`);
+  const rel = path.relative(PATHS.workspace, abs);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error(`import 只能引用 workspace 内的 .math 文件：${spec}`);
+  }
+  return abs;
+}
+
+/** 检查模块及其依赖是否仍与磁盘一致 */
+function mathModuleFresh(file, seen = new Set()) {
+  const abs = path.resolve(file);
+  if (seen.has(abs)) return true;
+  seen.add(abs);
+  const cached = mathModuleCache.get(abs);
+  if (!cached) return false;
+  let st;
+  try { st = fs.statSync(abs); } catch { return false; }
+  if (cached.mtimeMs !== st.mtimeMs || cached.size !== st.size) return false;
+  return (cached.deps || []).every((dep) => mathModuleFresh(dep, seen));
+}
+
+/** 加载 .math 模块，返回导出的函数（带 call 方法）；按文件与依赖 mtime/size 缓存 */
+export function loadMathModule(abs, stack = new Set()) {
+  const file = path.resolve(abs);
+  if (stack.has(file)) throw new Error(`.math import 出现循环引用：${path.relative(PATHS.workspace, file)}`);
+  let st;
+  try { st = fs.statSync(file); } catch { throw new Error(`找不到 .math 文件：${abs}`); }
+  const cached = mathModuleCache.get(file);
+  if (cached && mathModuleFresh(file)) return cached;
+  if (st.size > MATH_FILE_MAX) throw new Error(`.math 文件不能超过 256KB：${path.basename(file)}`);
+  const source = fs.readFileSync(file, 'utf8');
+  const res = runMathScript(source, {
+    filename: file,
+    silent: true,
+    importStack: new Set([...stack, file]),
+  });
+  const mod = {
+    file,
+    exports: res.exports || {},
+    deps: res.imports || [],
+    mtimeMs: st.mtimeMs,
+    size: st.size,
+  };
+  mathModuleCache.set(file, mod);
+  return mod;
+}
+
+/** 供 .canvas 使用：把 .math 的 export def 编译成可调用函数 */
+const CANVAS_RESERVED_NAMES = new Set([
+  'rect', 'circle', 'ellipse', 'line', 'bezier', 'spline', 'curve', 'polygon', 'polyline',
+  'arc', 'star', 'plot', 'implicit', 'text', 'path', 'image', 'clear', 'background', 'call',
+  'draw', 'loadImage', 'width', 'height', 'ctx', 'canvas', 'vars', 'setVar', 'getVar', '__mathCall',
+]);
+
+export function canvasMathImport(spec, fromFile) {
+  const abs = resolveMathImport(spec, fromFile);
+  const mod = loadMathModule(abs);
+  const names = Object.keys(mod.exports);
+  if (!names.length) throw new Error(`.math 文件没有 export def：${spec}`);
+  const conflict = names.find((name) => CANVAS_RESERVED_NAMES.has(name));
+  if (conflict) {
+    throw new Error(`.math 导出的函数名与画布内置冲突：${conflict}（${spec}），请改名后再 import`);
+  }
+  const key = path.relative(PATHS.workspace, abs).replace(/\\/g, '/');
+  const code = names.map((name) => (
+    `function ${name}(...__args) { return __mathCall(${JSON.stringify(key)}, ${JSON.stringify(name)}, __args); }`
+  )).join('\n');
+  return { file: abs, names, code };
+}
+
+/** 画布运行时调用 .math 导出函数 */
+export function callMathModuleFunction(file, name, args) {
+  const abs = path.isAbsolute(String(file)) ? String(file) : path.join(PATHS.workspace, String(file));
+  const mod = loadMathModule(abs);
+  const fn = mod.exports?.[name];
+  if (!fn || typeof fn.call !== 'function') throw new Error(`.math 未导出函数：${name}`);
+  return fn.call(Array.isArray(args) ? args : []);
+}
+
+/** 执行 .math 脚本，返回 { output, lastTex, lastLabel, variables, count, exports } */
 export function runMathScript(source, options = {}) {
   const rawTimeout = Number(options.timeoutMs);
   const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0
     ? Math.min(600000, Math.max(500, rawTimeout))
     : MAX_MS;
-  const scope = createMathScope();
-  const numericNames = new Set();
-  const symbolicValues = {};
+  const filename = String(options.filename || '');
+  const silent = Boolean(options.silent);
+  const importStack = options.importStack instanceof Set ? new Set(options.importStack) : new Set();
+  if (filename && !String(filename).startsWith('<')) importStack.add(path.resolve(filename));
+  let scope = createMathScope();
+  if (typeof scope.point !== 'function') scope.point = (x, y) => [Number(x), Number(y)];
+  if (typeof scope.linspace !== 'function') {
+    scope.linspace = (a, b, n = 11) => {
+      const start = Number(a);
+      const end = Number(b);
+      const count = Math.max(2, Math.min(MAX_LOOP, Math.floor(Number(n) || 11)));
+      return Array.from({ length: count }, (_, i) => start + ((end - start) * i) / (count - 1));
+    };
+  }
+  if (typeof scope.sample !== 'function') {
+    scope.sample = (expr, a, b, n = 50, variable = 'x') => {
+      const start = Number(a);
+      const end = Number(b);
+      const count = Math.max(2, Math.min(5000, Math.floor(Number(n) || 50)));
+      const name = String(variable || 'x');
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`sample 的自变量名不合法：${variable}`);
+      const src = String(expr || '').trim().replace(/^\s*y\s*=\s*/i, '');
+      if (!src) throw new Error('sample 需要表达式，例如 sample("sin(x)", -3, 3, 50)');
+      const points = [];
+      for (let i = 0; i < count; i++) {
+        const xv = start + ((end - start) * i) / (count - 1);
+        let yv;
+        try { yv = evaluateInScope(src, { ...scope, [name]: xv }); } catch { continue; }
+        if (typeof yv === 'number' && Number.isFinite(yv)) points.push([xv, yv]);
+      }
+      return points;
+    };
+    scope.points = scope.sample;
+  }
+  let numericNames = new Set();
+  let symbolicValues = {};
+  const funcs = new Map();
+  const localDefs = new Set();
+  const localDefMap = new Map();
+  const importedFiles = new Set();
+  let lastValue;
   const output = [];
   const overflow = [];
   let overflowDropped = 0;
@@ -442,6 +607,7 @@ export function runMathScript(source, options = {}) {
   const startedAt = Date.now();
 
   const emit = (lineNo, text, explicit = false) => {
+    if (silent) return;
     // 循环体内不逐条输出：只保留显式 print，避免 1 万次迭代刷出 1 万行
     if (quiet > 0 && !explicit) return;
     const line = `L${lineNo}: ${text}`;
@@ -487,11 +653,29 @@ export function runMathScript(source, options = {}) {
       const parts = args.map((a) => {
         const quoted = /^(['"])([\s\S]*)\1$/.exec(a);
         if (quoted) return quoted[2];
-        const value = evaluateInScope(a, scope);
-        if (!hasText && /^[A-Za-z_][A-Za-z0-9_]*$/.test(a)) return `${a} = ${formatNumber(value)}`;
-        return formatNumber(value);
+        const value = evaluateValueInScope(a, scope);
+        if (!hasText && /^[A-Za-z_][A-Za-z0-9_]*$/.test(a)) return `${a} = ${formatValue(value)}`;
+        return formatValue(value);
       });
       emit(lineNo, parts.join(hasText ? ' ' : ', '), true);
+      return;
+    }
+
+    // 数组元素赋值：pts[i] = point(...)，值可以是标量或点数组（mathjs 只接受标量，这里自行处理）
+    const indexed = /^([A-Za-z_][A-Za-z0-9_]*)\s*\[([\s\S]+?)\]\s*=(?!=)\s*([\s\S]+)$/.exec(statement);
+    if (indexed) {
+      const arrName = indexed[1];
+      let arr = scope[arrName];
+      if (mathEngine.isMatrix(arr)) arr = arr.toArray();
+      if (!Array.isArray(arr)) throw new Error(`${arrName} 不是数组，无法按下标赋值`);
+      const rawIdx = Number(evaluateInScope(indexed[2].trim(), scope));
+      const idx = Math.trunc(rawIdx);
+      if (!Number.isInteger(idx) || idx < 1) throw new Error(`数组下标从 1 开始且必须是整数：${indexed[2].trim()}`);
+      const value = evaluateValueInScope(indexed[3].trim(), scope);
+      arr[idx - 1] = value;
+      scope[arrName] = arr;
+      lastValue = value;
+      emit(lineNo, `${arrName}[${idx}] = ${formatValue(value)}`);
       return;
     }
 
@@ -513,6 +697,7 @@ export function runMathScript(source, options = {}) {
       const res = symbolicCompute(opts);
       lastTex = res.tex;
       lastLabel = res.label;
+      lastValue = res.result;
       if (target) {
         if (res.operation === 'solve') throw new Error('solve 的结果不能赋值给变量');
         symbolicValues[target] = res.result;
@@ -527,17 +712,20 @@ export function runMathScript(source, options = {}) {
     const fn = /^([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*=\s*([\s\S]+)$/.exec(statement);
     if (fn) {
       mathEngine.evaluate(statement, scope);
+      lastValue = undefined;
       emit(lineNo, `定义函数 ${fn[1]}(${fn[2].trim()})`);
       return;
     }
 
-    const value = evaluateInScope(statement, scope);
+    const value = evaluateValueInScope(statement, scope);
+    lastValue = value;
     if (assign) {
-      numericNames.add(target);
+      if (typeof value === 'number') numericNames.add(target);
+      else numericNames.delete(target);
       delete symbolicValues[target];
-      emit(lineNo, `${target} = ${formatNumber(value)}`);
+      emit(lineNo, `${target} = ${formatValue(value)}`);
     } else {
-      emit(lineNo, `${statement} = ${formatNumber(value)}`);
+      emit(lineNo, `${statement} = ${formatValue(value)}`);
     }
   };
 
@@ -567,6 +755,29 @@ export function runMathScript(source, options = {}) {
   const executeNodes = (nodes) => {
     for (const node of nodes) {
       countStep(node.line);
+      if (node.type === 'import') {
+        executeImport(node);
+        continue;
+      }
+      if (node.type === 'def') {
+        const def = {
+          name: node.name,
+          params: node.params,
+          body: node.body,
+          exported: node.exported,
+          scope,
+        };
+        funcs.set(node.name, def);
+        localDefs.add(node.name);
+        localDefMap.set(node.name, def);
+        scope[node.name] = (...args) => callDef(def, args);
+        emit(node.line, `定义函数 ${node.name}(${node.params.join(', ')})`);
+        continue;
+      }
+      if (node.type === 'return') {
+        lastValue = node.expr ? evaluateValueInScope(node.expr, scope) : lastValue;
+        throw RETURN;
+      }
       if (node.type === 'stmt') {
         try {
           executeSimple(node.text, node.line);
@@ -645,6 +856,51 @@ export function runMathScript(source, options = {}) {
     }
   };
 
+  const executeImport = (node) => {
+    const abs = resolveMathImport(node.spec, filename);
+    importedFiles.add(abs);
+    const mod = loadMathModule(abs, importStack);
+    for (const [name, fn] of Object.entries(mod.exports || {})) {
+      funcs.set(name, fn);
+      scope[name] = (...args) => fn.call(args);
+    }
+  };
+
+  const callDef = (def, args) => {
+    const child = { ...(def.scope || scope) };
+    for (let i = 0; i < def.params.length; i++) {
+      const raw = String(def.params[i] || '').trim();
+      if (!raw) continue;
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([\s\S]+)$/.exec(raw);
+      const name = m ? m[1] : raw;
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+        throw new Error(`函数 ${def.name} 的参数不合法：${raw}`);
+      }
+      if (args[i] !== undefined) child[name] = args[i];
+      else if (m) child[name] = evaluateInScope(m[2], def.scope || scope);
+      else child[name] = 0;
+    }
+    const saved = { scope, numericNames, symbolicValues, quiet, lastValue };
+    scope = child;
+    numericNames = new Set(Object.keys(child).filter((k) => typeof child[k] === 'number'));
+    symbolicValues = {};
+    quiet += 1;
+    lastValue = undefined;
+    try {
+      executeNodes(def.body);
+      return lastValue;
+    } catch (e) {
+      if (e === RETURN) return lastValue;
+      throw e;
+    } finally {
+      scope = saved.scope;
+      numericNames = saved.numericNames;
+      symbolicValues = saved.symbolicValues;
+      quiet = saved.quiet;
+      lastValue = saved.lastValue;
+    }
+  };
+
   const cleaned = String(source ?? '')
     .split(/\r?\n/)
     .map(stripComment)
@@ -657,6 +913,7 @@ export function runMathScript(source, options = {}) {
   } catch (e) {
     if (e === BREAK) throw new Error('break 只能用在 for / while 循环内');
     if (e === CONTINUE) throw new Error('continue 只能用在 for / while 循环内');
+    if (e === RETURN) throw new Error('return 只能用在 def 函数内');
     throw e;
   }
 
@@ -674,12 +931,21 @@ export function runMathScript(source, options = {}) {
     }
   }
 
-  if (!output.length) throw new Error('脚本没有任何输出（可加 print 或表达式）');
+  if (!output.length && !silent) throw new Error('脚本没有任何输出（可加 print 或表达式）');
 
   const variables = {};
   for (const name of numericNames) {
     if (typeof scope[name] === 'number') variables[name] = scope[name];
   }
 
-  return { output: output.join('\n'), lastTex, lastLabel, variables, count: steps };
+  const exports = {};
+  const hasExplicitExports = [...localDefMap.values()].some((def) => def.exported);
+  for (const name of localDefs) {
+    const def = localDefMap.get(name);
+    if (!def) continue;
+    if (!def.exported && hasExplicitExports) continue;
+    exports[name] = { name, call: (args) => callDef(def, Array.isArray(args) ? args : []) };
+  }
+
+  return { output: output.join('\n'), lastTex, lastLabel, variables, count: steps, exports, imports: [...importedFiles] };
 }

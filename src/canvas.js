@@ -6,6 +6,7 @@ import { PATHS } from './config.js';
 import * as workspace from './workspace.js';
 import { createNumericEvaluator, solveForVariable } from './math.js';
 import { compileCanvasDsl } from './canvas-dsl.js';
+import { canvasMathImport, callMathModuleFunction } from './mathdsl.js';
 
 /* 服务端画布：优先 @napi-rs/canvas，缺少原生绑定时回退 node-canvas
    （Termux 可用 @irithell-js/canvas-termux 或 canvas）。画布以 JSON 操作序列持久化，
@@ -256,6 +257,7 @@ export function compileCanvasSource(source, { filename = '<script>' } = {}) {
   return compileCanvasDsl(source, {
     filename,
     resolveImport: resolveCanvasImport,
+    importMath: canvasMathImport,
     readFile: (file) => {
       const text = fs.readFileSync(file, 'utf8');
       if (text.length > MAX_CANVAS_FILE_CHARS) {
@@ -693,6 +695,7 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
     canvas: ctx.canvas,
     ore: helpers,
     canvasId: canvasId || '',
+    __mathCall: callMathModuleFunction,
     vars,
     setVar,
     getVar,

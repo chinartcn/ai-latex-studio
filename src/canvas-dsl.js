@@ -25,6 +25,7 @@ export function compileCanvasDsl(source, options = {}) {
     filename = '<canvas>',
     resolveImport,
     readFile,
+    importMath,
     state = { total: 0, depth: 0, seen: new Set() },
   } = options;
 
@@ -36,6 +37,14 @@ export function compileCanvasDsl(source, options = {}) {
   if (state.depth > MAX_DEPTH) throw new Error(`canvas import 嵌套过深（最多 ${MAX_DEPTH} 层）`);
 
   let out = src.replace(IMPORT_RE, (_line, _quote, spec) => {
+    if (/\.math$/i.test(spec)) {
+      if (typeof importMath !== 'function') throw new Error(`当前上下文不支持 import .math：${spec}`);
+      const mod = importMath(spec, filename);
+      const key = mod?.file || spec;
+      if (state.seen.has(key)) return `\n// [canvas] 已导入：${spec}\n`;
+      state.seen.add(key);
+      return `\n/* ==== import ${spec} ==== */\n${mod.code || ''}\n/* ==== end ${spec} ==== */\n`;
+    }
     if (typeof resolveImport !== 'function' || typeof readFile !== 'function') {
       throw new Error(`当前上下文不支持 import：${spec}`);
     }

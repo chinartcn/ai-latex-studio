@@ -15,11 +15,11 @@
 | --- | --- | --- |
 | `math_eval` | 普通数值计算（mathjs） | [math_eval.md](math_eval.md) |
 | `math_symbolic` | 符号运算：化简/求导/积分/解方程（nerdamer） | [math_symbolic.md](math_symbolic.md) |
-| `math` | 执行 .math 脚本：数值、符号与 if/for/while 混用 | [math.md](math.md) |
+| `math` | 执行 .math 脚本：数值、符号与 if/for/while 混用，支持 def/export/import 与点集计算 | [math.md](math.md) |
 | `latex_render` | 本地编译 LaTeX/TikZ 并显示 | [latex_render.md](latex_render.md) |
 | `math_plot` | 绘制一元函数图像 | [math_plot.md](math_plot.md) |
 | `chart` | 用 Chart.js 展示柱状/折线/饼图等 | [chart.md](chart.md) |
-| `canvas` | 用 @napi-rs/canvas 绘制位图并输出 PNG | [canvas.md](canvas.md) |
+| `canvas` | 用 @napi-rs/canvas 绘制位图并输出 PNG；支持 def 复用、.canvas DSL 与 .math 函数联动 | [canvas.md](canvas.md) |
 | `read_image` | 读取本地图片并显示在对话中 | [read_image.md](read_image.md) |
 | `save_svg` | 把编译好的 SVG 保存到 workspace | [save_svg.md](save_svg.md) |
 

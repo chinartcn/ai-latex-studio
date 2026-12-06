@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [LaTeX/](LaTeX/README.md) | LaTeX 语法、数学公式、TikZ/PGFPlots、宏包与排错技巧 | 需要写复杂公式、绘图、表格或完整文档时 |
 | [tools/](tools/README.md) | 每个内置工具的详细说明（参数、返回、示例、注意事项） | 不确定某个工具怎么用、参数含义或返回格式时 |
-| [canvas-examples.md](canvas-examples.md) | 27 个画布绘制示例 + 14 个画板 JS 函数调用示例，另含贝塞尔 / 样条、`def` 复用与 `.canvas` `import` 示例 | 需要画苹果、香蕉、几何体、图表、图标等画布内容时 |
+| [canvas-examples.md](canvas-examples.md) | 27 个画布绘制示例 + 14 个画板 JS 函数调用示例，另含贝塞尔 / 样条、`def` 复用、`.canvas` `import` 与 `.math` 联动示例 | 需要画苹果、香蕉、几何体、图表、图标等画布内容时 |
 
 ## 使用方式
 
@@ -22,7 +22,7 @@
 - 画流程图 / 神经网络 / 函数图 → `LaTeX/tikz.md`
 - 编译失败、中文乱码、宏包缺失 → `LaTeX/tips.md`
 - 符号化简 / 求导 / 积分 / 解方程 → `tools/math_symbolic.md`
-- 写 .math 脚本、数值与符号混用 → `tools/math.md`
+- 写 .math 脚本、数值与符号混用、`def` / `export` / `import`、点集计算 → `tools/math.md`
 - 普通数值计算 → `tools/math_eval.md`
 - 交互界面怎么做 → `tools/render_ui.md`
 - widget 运行时 API 速查（组件/状态/生命周期/主题/存储/通信）→ `tools/ore-api.md`

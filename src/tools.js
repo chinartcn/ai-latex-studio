@@ -218,12 +218,12 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'math',
-      description: '执行 .math 脚本（Math DSL）：低级支持数值表达式、变量、函数定义、print；高级支持 simplify/expand/factor/solve/diff/integrate/defint/limit/subst 符号命令；控制流支持 if/else if/else、for、while、break、continue。数值变量会自动代入符号命令，符号结果可赋值后继续使用。默认只求解不画图；render:true 时只渲染最后一个符号结果；timeout 可自定义执行超时（秒）。code 与 file 二选一。',
+      description: '执行 .math 脚本（Math DSL）：支持数值表达式、变量、简单函数 f(x)=...、代码块 def/export def/return、import 其他 .math；高级支持 simplify/expand/factor/solve/diff/integrate/defint/limit/subst 符号命令；控制流支持 if/else if/else、for、while、break、continue。内置 point/linspace/sample 可生成绘图像素点；数值变量会自动代入符号命令，符号结果可赋值后继续使用。默认只求解不画图；render:true 时只渲染最后一个符号结果；timeout 可自定义执行超时（秒）。code 与 file 二选一。',
       parameters: {
         type: 'object',
         properties: {
-          code: { type: 'string', description: '.math 脚本内容；与 file 二选一' },
-          file: { type: 'string', description: 'workspace/ 内的 .math 文件路径；与 code 二选一' },
+          code: { type: 'string', description: '.math 脚本内容；与 file 二选一。支持 def、export def、import "other.math"、return' },
+          file: { type: 'string', description: 'workspace/ 内的 .math 文件路径；与 code 二选一。文件内的相对 import 以该文件目录为基准' },
           render: { type: 'boolean', description: '默认 false（只求解不画图）；true 时编译并显示最后一个符号结果' },
           timeout: { type: 'number', description: '执行超时时间（秒），默认 30，范围 0.5-600' },
         },
@@ -766,6 +766,7 @@ function publishMath(ctx, { tex, title, svg }) {
 async function execMathScript(args, ctx) {
   let source = String(args?.code || '').trim();
   let fileName = '';
+  let filePath = '';
   if (!source) {
     const rel = String(args?.file || '').trim();
     if (!rel) return '请提供 code 或 file（.math 脚本）';
@@ -777,6 +778,7 @@ async function execMathScript(args, ctx) {
       if (st.size > 256 * 1024) return `脚本不能超过 256KB：${rel}`;
       source = fs.readFileSync(p, 'utf8');
       fileName = rel;
+      filePath = p;
     } catch (e) {
       return `读取脚本失败：${e?.message || e}`;
     }
@@ -786,7 +788,7 @@ async function execMathScript(args, ctx) {
   try {
     const timeoutSec = Number(args?.timeout);
     const timeoutMs = Number.isFinite(timeoutSec) && timeoutSec > 0 ? timeoutSec * 1000 : undefined;
-    res = runMathScript(source, { timeoutMs });
+    res = runMathScript(source, { timeoutMs, filename: filePath || '<math>' });
   } catch (e) {
     return `Math 脚本执行失败：${e?.message || e}`;
   }
