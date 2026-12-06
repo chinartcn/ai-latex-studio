@@ -236,6 +236,15 @@ text('Hello', 40, 190, { size: 32, color: '#fff' });
 
 脚本会作为 `script` 操作持久化，之后 `render` / `save` 时按顺序重放；单次脚本最多 200000 字符。
 
+#### 循环 JIT
+
+脚本（含 `.canvas` 里的 `for` / `while`、`.math` 点集调用）在首次渲染时会执行一次并**录制**生成的 op；之后变量（`vars`）与图形定义（`defs`）不变时，直接重放录制结果，不再重跑循环和 `.math` 计算，`render` / `save` 明显更快。
+
+- 修改画布变量或图形定义会自动失效并重新录制。
+- 脚本直接操作 `ctx` / `canvas`、调用 `setVar`、使用 `Math.random` / `Date.now` / `performance.now` 时不启用缓存，保持每次重放的实时行为。
+- 单次录制超过 20000 个 op 时只用于本次绘制，不长期缓存，避免占用过多内存。
+- 修改被 `import` 的 `.math` 文件后，需要重新 `run` 一次 `.canvas` 才能看到新结果。
+
 ### 4. 保存为图片
 
 ```json

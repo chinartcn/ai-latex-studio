@@ -87,6 +87,12 @@ const MAX_CANVAS_FILE_CHARS = 200000;
 export const DEFAULT_FONT = 'Minecraft';
 const PNG_REL_DIR = 'canvas';
 
+// 脚本“循环 JIT”缓存：首次渲染时执行一次脚本并录制生成的 op，
+// 之后变量/图形定义不变时直接重放录制结果，避免每次渲染都重跑循环。
+const scriptJitCache = new WeakMap();
+const JIT_MAX_OPS = 20000;
+const JIT_SKIP_RE = /\bctx\s*[.\[(]|\bcanvas\s*[.\[(]|\bsetVar\s*\(|\bMath\.random\b|\bDate\.now\b|\bnew\s+Date\b|\bperformance\.now\b/;
+
 let fontsReady = false;
 
 export function ensureFonts(n) {
@@ -600,10 +606,17 @@ function drawSeries(ctx, seriesList, { frame, xmin, xmax, ymin, ymax }) {
   ctx.restore();
 }
 
-/** 画布内可用的绘图助手，供 script 操作 / 直接 JS 使用 */
-export function createCanvasHelpers(ctx, n, vars = {}, defs = {}, canvasId = '') {
+/** 画布内可用的绘图助手，供 script 操作 / 直接 JS 使用。
+ *  record 不为空时进入“录制”模式：只收集原始 op，不真正绘制，用于把循环结果缓存成可重放的 op 列表。 */
+export function createCanvasHelpers(ctx, n, vars = {}, defs = {}, canvasId = '', record = null) {
   const canvas = ctx.canvas;
-  const draw = (op) => applyOp(ctx, op, n, vars, defs, canvasId);
+  const draw = (op) => {
+    if (record) {
+      record.push(op);
+      return undefined;
+    }
+    return applyOp(ctx, op, n, vars, defs, canvasId);
+  };
   const api = {
     ctx,
     canvas,
@@ -647,7 +660,7 @@ export function createCanvasHelpers(ctx, n, vars = {}, defs = {}, canvasId = '')
 }
 
 /** 执行画布 JS（可 await；ctx / canvas / ore 均可直接使用） */
-export async function runCanvasScript(ctx, code, { canvasId, native: nativeModule, compiled = false, scope = {} } = {}) {
+export async function runCanvasScript(ctx, code, { canvasId, native: nativeModule, compiled = false, scope = {}, record = null } = {}) {
   const n = nativeModule || await getBackend();
   ensureFonts(n);
   const src = String(code || '').trim();
@@ -667,7 +680,7 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
     return null;
   };
   const getVar = (name) => vars[String(name)];
-  const helpers = createCanvasHelpers(ctx, n, vars, defs, canvasId || '');
+  const helpers = createCanvasHelpers(ctx, n, vars, defs, canvasId || '', record);
   helpers.vars = vars;
   helpers.setVar = setVar;
   helpers.getVar = getVar;
@@ -1160,9 +1173,40 @@ async function applyOp(ctx, op, n, vars = {}, defs = {}, canvasId = '') {
       });
       break;
     }
-    case 'script':
-      await runCanvasScript(ctx, String(op.code || ''), { canvasId: op.canvasId || canvasId, native: n, compiled: true });
+    case 'script': {
+      const scriptId = op.canvasId || canvasId;
+      const source = String(op.code || '');
+      // 循环 JIT：录制一次，后续渲染直接重放；依赖 ctx/canvas 直绘、随机/时间的脚本保持原样重跑
+      if (!JIT_SKIP_RE.test(source)) {
+        const sig = `${JSON.stringify(vars)}\u0000${JSON.stringify(defs)}`;
+        let cached = scriptJitCache.get(op);
+        if (!cached || cached.sig !== sig) {
+          const rec = [];
+          await runCanvasScript(ctx, source, {
+            canvasId: scriptId,
+            native: n,
+            compiled: true,
+            record: rec,
+          });
+          if (rec.length > JIT_MAX_OPS) {
+            // 生成的操作过多：本次仍按录制结果绘制，但下次改为直接执行脚本，避免占用过多内存
+            scriptJitCache.set(op, { sig, big: true });
+            for (const sub of rec) await applyOp(ctx, sub, n, vars, defs, scriptId);
+            break;
+          }
+          cached = { sig, ops: rec };
+          scriptJitCache.set(op, cached);
+        }
+        if (cached.big) {
+          await runCanvasScript(ctx, source, { canvasId: scriptId, native: n, compiled: true });
+          break;
+        }
+        for (const sub of cached.ops) await applyOp(ctx, sub, n, vars, defs, scriptId);
+        break;
+      }
+      await runCanvasScript(ctx, source, { canvasId: scriptId, native: n, compiled: true });
       break;
+    }
     default:
       throw new Error(
         `不支持的操作：${op.op === undefined ? '（缺少 op 字段）' : op.op}。可用值：${CANVAS_OPS.join(' / ')}`,
