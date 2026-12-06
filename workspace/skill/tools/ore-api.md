@@ -27,6 +27,7 @@
 | 样式 | 直接写 Tailwind class；`ore.tailwind(...)` 手动刷新 |
 | 复杂交互 UI | `ore.lit`（`html / OreElement / repeat / classMap`），见 [lit.md](lit.md) |
 | 复用本地 JS | `ore.importJS('libs/x.js')`（相对 workspace） |
+| 读 workspace 文件 | `ore.readFile(path, {as})` / `ore.readText` / `ore.readJSON` |
 | 读写 zip | `new JSZip()` / `ore.JSZip`（内置，无需导入） |
 | 调试 | `ore.console.*` / `ore.debug(true)` / `ore.supports(name)` |
 
@@ -544,6 +545,33 @@ console.log(window.ChartHelper.hello());
 - 同一路径只加载一次；加载失败会 reject。
 - 用 `fs_write` / `fs_read` 管理 `workspace/` 里的脚本，路径支持 `workspace/xxx` 前缀。
 - Node 侧（`node_run`、扩展入口）也能复用：见 `node_run.md` 与 `ext_write.md`。
+
+---
+
+## 16.5 读取 workspace 文件
+
+widget / 悬浮窗里可直接读取 `workspace/` 下的文件，走宿主同源的 `/api/workspace/raw`，沙箱 iframe 内也能用：
+
+```js
+const text = await ore.readFile('notes/todo.md');                 // 默认按文本
+const json = await ore.readJSON('data/config.json');              // 自动 JSON.parse
+const buf  = await ore.readFile('assets/a.png', { as: 'arraybuffer' });
+const blob = await ore.readFile('assets/a.png', { as: 'blob' });
+const b64  = await ore.readFile('assets/a.png', { as: 'base64' });
+const data = await ore.readFile('assets/a.png', { as: 'dataurl' });
+```
+
+| API | 说明 |
+| --- | --- |
+| `ore.readFile(path, { as? })` | 读取文件；`as` 取 `text`（默认）/ `json` / `arraybuffer` / `blob` / `base64` / `dataurl` |
+| `ore.readText(path)` | 等价于 `{ as: 'text' }` |
+| `ore.readJSON(path)` | 等价于 `{ as: 'json' }`，解析失败会 reject |
+| `ore.loadSvg(path)` | 读取 SVG 源码（文本） |
+
+- `path` 是 workspace 相对路径，也可传 `workspace/xxx`；也接受完整 `https://` 地址。
+- 二进制用 `arraybuffer` / `blob` / `base64` / `dataurl`，不要按文本读。
+- 读取失败（不存在、越界路径）会 reject，请 `try/catch`。
+- 写文件不在 widget 侧提供；需要生成文件请让 agent 用 `fs_write` / `node_run`。
 
 ---
 

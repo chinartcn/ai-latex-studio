@@ -231,10 +231,49 @@
         '" src="' + esc(src) + '" alt="' + esc(o.alt || file || 'SVG') + '"' + attrs + ' />';
     },
 
+    // 读取 workspace 里的文件（Promise）。as: text(默认) / json / arraybuffer / blob / base64 / dataurl
+    readFile: function (file, options) {
+      var rel = String(file || '').trim();
+      if (!rel) return Promise.reject(new Error('readFile 需要 workspace 文件路径'));
+      var o = options || {};
+      var as = String(o.as || o.encoding || 'text').toLowerCase();
+      var url = /^https?:\/\//i.test(rel) ? rel : '/api/workspace/raw?path=' + encodeURIComponent(rel);
+      return fetch(url, { cache: o.cache === true ? 'default' : 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('读取文件失败：' + r.status + '（' + rel + '）');
+        if (as === 'json') {
+          return r.text().then(function (t) {
+            try { return JSON.parse(t); } catch (e) { throw new Error('JSON 解析失败：' + e.message); }
+          });
+        }
+        if (as === 'arraybuffer' || as === 'binary' || as === 'buffer') return r.arrayBuffer();
+        if (as === 'blob') return r.blob();
+        if (as === 'base64' || as === 'dataurl' || as === 'data-url') {
+          return r.arrayBuffer().then(function (buf) {
+            var bytes = new Uint8Array(buf);
+            var bin = '';
+            var step = 0x8000;
+            for (var i = 0; i < bytes.length; i += step) {
+              bin += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+            }
+            var b64 = btoa(bin);
+            return as === 'dataurl' || as === 'data-url'
+              ? 'data:' + (r.headers.get('content-type') || 'application/octet-stream') + ';base64,' + b64
+              : b64;
+          });
+        }
+        return r.text();
+      });
+    },
+    readText: function (file, options) {
+      var o = options || {};
+      return ore.readFile(file, { as: o.as || 'text', cache: o.cache });
+    },
+    readJSON: function (file, options) { return ore.readFile(file, { as: 'json', cache: (options || {}).cache }); },
+
     // 读取 workspace 里的 SVG 源码（Promise），便于自己内联或修改
     loadSvg: function (file) {
-      var src = '/api/workspace/svg?path=' + encodeURIComponent(String(file || ''));
-      return fetch(src).then(function (r) {
+      var src = '/api/workspace/raw?path=' + encodeURIComponent(String(file || ''));
+      return fetch(src, { cache: 'no-store' }).then(function (r) {
         if (!r.ok) throw new Error('读取 SVG 失败：' + r.status);
         return r.text();
       });
@@ -874,6 +913,7 @@
   }
   FEATURES.importJS = true;
   FEATURES.tailwind = true;
+  FEATURES.readFile = true;
 
   /* 9. 图标集 */
   var ICONS = {
@@ -1072,6 +1112,7 @@
   [
     'text', 'heading', 'label', 'select', 'button', 'input', 'textarea', 'checkbox',
     'radio', 'rating', 'tag', 'card', 'cardBody', 'katex', 'svg', 'loadSvg', 'inlineSvg',
+    'readFile', 'readText', 'readJSON',
     'list', 'row', 'col', 'space', 'formValue', 'pageInfo', 'onPage', 'offPage',
     'pageAction', 'mount', 'append', 'on', 'emit', 'config', 'muted', 'divider',
     'reportHeight', 'array', 'hook', 'page', 'state', 'patch', 'onDestroy', 'onVisible',
