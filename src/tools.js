@@ -14,7 +14,7 @@ import { runMathScript } from './mathdsl.js';
 import { webSearch, webFetch } from './search.js';
 import { runShell, isDangerousCommand } from './shell.js';
 import * as extensions from './extensions.js';
-import { PATHS, getSettings } from './config.js';
+import { PATHS, getSettings, UPLOAD_TTL_MS } from './config.js';
 
 export const TOOL_DEFS = [
   {
@@ -989,6 +989,44 @@ function mathArtifactKind(tex) {
   return 'formula';
 }
 
+/** 消息附件 → 统一产物对象；兼容旧消息没有 id 时合成的 msg-att-N */
+function fileArtifact(a, msg, index) {
+  const file = String(a?.file || '');
+  const id = String(a?.id || `${msg?.id || 'msg'}-att-${index}`);
+  const name = String(a?.name || file || '文件');
+  const mime = String(a?.type || '');
+  const url = String(a?.url || a?.path || (file ? `/uploads/${file}` : ''));
+  const workspacePath = String(a?.workspacePath || (file ? `upload/${file}` : ''));
+  let expiresAt = String(a?.expiresAt || '');
+  if (!expiresAt && file) {
+    try {
+      const st = fs.statSync(path.join(PATHS.uploads, path.basename(file)));
+      expiresAt = new Date(st.mtimeMs + UPLOAD_TTL_MS).toISOString();
+    } catch { /* 文件可能已过期 */ }
+  }
+  const isImage = /^image\//i.test(mime) || /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(name);
+  const size = Number(a?.size) || 0;
+  return {
+    id,
+    kind: 'file',
+    type: mime || 'file',
+    title: name,
+    at: msg?.createdAt,
+    status: 'ready',
+    preview: isImage && url ? { mime: mime || 'image', url } : null,
+    source: { url, name, mime, size, file, workspacePath, expiresAt },
+    meta: {
+      size,
+      mime,
+      ext: (name.split('.').pop() || '').toLowerCase(),
+      file,
+      workspacePath,
+      expiresAt,
+      downloadName: name,
+    },
+  };
+}
+
 /** 供「产物面板」使用的结构化列表：统一成可扩展的 JSON 结构，含预览与源码 */
 export function listArtifactsForUI(conversationId) {
   const conv = conversationId ? store.getConversation(conversationId) : null;
@@ -1027,30 +1065,10 @@ export function listArtifactsForUI(conversationId) {
     }
     // 用户上传的任意文件（图片 / zip / pdf / 表格…）
     (m.attachments || []).forEach((a, ai) => {
-      const id = a?.id || `${m.id || 'msg'}-att-${ai}`;
-      if (seen.has(id)) return;
-      seen.add(id);
-      const mime = String(a?.type || '');
-      const name = String(a?.name || a?.file || '文件');
-      const url = String(a?.url || a?.path || '');
-      const isImage = /^image\//i.test(mime) || /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(name);
-      out.push({
-        id,
-        kind: 'file',
-        type: mime || 'file',
-        title: name,
-        at: m.createdAt,
-        status: 'ready',
-        preview: isImage && url ? { mime: mime || 'image', url } : null,
-        source: { url, name, mime, size: Number(a?.size) || 0, file: a?.file || '' },
-        meta: {
-          size: Number(a?.size) || 0,
-          mime,
-          ext: (name.split('.').pop() || '').toLowerCase(),
-          file: a?.file || '',
-          downloadName: name,
-        },
-      });
+      const fa = fileArtifact(a, m, ai);
+      if (seen.has(fa.id)) return;
+      seen.add(fa.id);
+      out.push(fa);
     });
   }
   for (const w of widgets.listWidgets(conversationId)) {
@@ -1097,8 +1115,13 @@ function findArtifact(conversationId, id) {
   }
   const conv = conversationId ? store.getConversation(conversationId) : null;
   for (const m of conv?.messages || []) {
-    const att = (m.attachments || []).find((a) => a?.id === id);
-    if (att) return { kind: 'file', data: att };
+    const atts = m.attachments || [];
+    for (let ai = 0; ai < atts.length; ai += 1) {
+      const fa = fileArtifact(atts[ai], m, ai);
+      if (fa.id === id || fa.source.file === id || fa.source.workspacePath === id) {
+        return { kind: 'file', data: fa };
+      }
+    }
     if (String(id).startsWith('math_')) {
       const hit = (m.math || []).find((a) => a.id === id);
       if (hit) return { kind: 'latex', data: hit };
@@ -1573,8 +1596,11 @@ export async function executeTool(name, args, ctx = {}) {
       }
       if (hit.kind === 'file') {
         const d = hit.data;
-        return `file_id=${d.id}\n名称：${d.name || d.file || '(无)'}\n类型：${d.type || '未知'}\n` +
-          `大小：${d.size || 0} 字节\n路径：${d.url || d.path || d.absPath || '(无)'}`;
+        const s = d.source || {};
+        return `file_id=${d.id}\n名称：${d.title || s.name || '(无)'}\n类型：${d.type || s.mime || '未知'}\n` +
+          `大小：${s.size || 0} 字节\nURL：${s.url || '(无)'}\n` +
+          `workspace 路径：${s.workspacePath || '(无)'}\n` +
+          `过期时间：${s.expiresAt || '(无)'}${s.expiresAt ? '（被产物引用时不会清理）' : ''}`;
       }
       return '未知产物类型';
     }
@@ -1594,9 +1620,7 @@ export async function executeTool(name, args, ctx = {}) {
       const hit = findArtifact(ctx?.conversationId, id);
       if (!hit) return `未找到 id：${id}`;
       if (hit.kind === 'file') {
-        const d = hit.data;
-        return `文件 ${id} 不能重跑。名称：${d.name || d.file || ''}；路径：${d.url || d.path || ''}。` +
-          '如需展示给用户，调用 show_artifact({ id })。';
+        return await execShowArtifact({ id }, ctx);
       }
       if (hit.kind === 'latex') {
         return await execLatexRender({ latex: hit.data.tex, title: hit.data.title }, ctx);

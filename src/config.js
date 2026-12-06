@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(HERE, '..');
+/** 临时上传文件保留时长（1 小时） */
+export const UPLOAD_TTL_MS = 60 * 60 * 1000;
 export const PATHS = {
   root: ROOT,
   env: path.join(ROOT, '.env'),

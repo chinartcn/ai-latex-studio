@@ -344,7 +344,7 @@ AI 回复
 | GET | `/api/conversations/:id/trash` | 窗口回收站 |
 | POST | `/api/render` | 单段 LaTeX → `{kind:'svg', svg}` / `unavailable` / `error` |
 | POST | `/api/render-message` | 整条消息 → 渲染块数组 |
-| POST | `/api/upload` | 上传文件到 `workspace/upload`（1 小时后自动过期） |
+| POST | `/api/upload` | 上传文件到 `workspace/upload`（1 小时后过期；被对话或产物引用则保留） |
 | GET | `/api/workspace/raw` | 读取 `workspace/` 文件（带 CORS，widget 可直接 fetch） |
 | GET | `/api/workspace/svg` | 读取 `workspace/` 下的 SVG |
 | GET / POST | `/api/memories` | 长期记忆列表 / 新增 |

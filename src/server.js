@@ -2,7 +2,7 @@ import express from 'express';
 import compression from 'compression';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PATHS, getSettings, publicSettings, updateSettings, loadSkill } from './config.js';
+import { PATHS, getSettings, publicSettings, updateSettings, loadSkill, UPLOAD_TTL_MS } from './config.js';
 import * as store from './store.js';
 import * as memory from './memory.js';
 import { chat, buildMessages } from './ai.js';
@@ -36,13 +36,41 @@ workspace.ensureWorkspace();
 widgets.ensureWidgetsDir();
 jobs.markInterruptedJobs();
 
-/* 上传文件自动过期：workspace/upload 下超过 1 小时的文件会被清理 */
-const UPLOAD_TTL_MS = 60 * 60 * 1000;
+/* 上传文件自动过期：workspace/upload 下超过 1 小时且未被产物引用的文件会被清理 */
+function referencedUploadNames() {
+  const names = new Set();
+  const addFrom = (text) => {
+    for (const m of String(text || '').matchAll(/\/uploads\/([A-Za-z0-9._-]+)/g)) names.add(m[1]);
+  };
+  for (const { id } of store.listConversations()) {
+    const c = store.getConversation(id);
+    for (const msg of c?.messages || []) {
+      for (const a of msg.attachments || []) {
+        const file = path.basename(String(a?.file || ''));
+        if (file) names.add(file);
+        const wp = String(a?.workspacePath || '');
+        if (wp) names.add(path.basename(wp));
+      }
+      addFrom(msg.content);
+    }
+  }
+  // 产物卡片 / 悬浮窗里也可能引用上传文件
+  for (const w of widgets.listWidgets(null, { includeTrashed: true })) {
+    addFrom(w.doc);
+    addFrom(w.html);
+    addFrom(w.js);
+    try { addFrom(JSON.stringify(w.data || {})); } catch { /* ignore */ }
+  }
+  return names;
+}
+
 function cleanupUploads() {
   const now = Date.now();
   let names = [];
   try { names = fs.readdirSync(PATHS.uploads); } catch { return; }
+  const referenced = referencedUploadNames();
   for (const name of names) {
+    if (referenced.has(name)) continue;
     const f = path.join(PATHS.uploads, name);
     try {
       const st = fs.statSync(f);
@@ -269,7 +297,7 @@ app.get('/uploads/:file', (req, res) => {
   try {
     const st = fs.statSync(file);
     if (!st.isFile()) return res.status(404).end();
-    if (Date.now() - st.mtimeMs > UPLOAD_TTL_MS) {
+    if (Date.now() - st.mtimeMs > UPLOAD_TTL_MS && !referencedUploadNames().has(name)) {
       fs.unlinkSync(file);
       return res.status(404).json({ error: '文件已过期' });
     }
@@ -1008,13 +1036,21 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   const attachments = (Array.isArray(req.body?.attachments) ? req.body.attachments : [])
     .filter((a) => a && typeof a.file === 'string' && a.file === path.basename(a.file))
     .slice(0, 6)
-    .map((a) => ({
-      file: a.file,
-      name: String(a.name || a.file).slice(0, 120),
-      type: String(a.type || '').slice(0, 80),
-      size: Number(a.size) || 0,
-      url: `/uploads/${a.file}`,
-    }));
+    .map((a) => {
+      const out = {
+        file: a.file,
+        name: String(a.name || a.file).slice(0, 120),
+        type: String(a.type || '').slice(0, 80),
+        size: Number(a.size) || 0,
+        url: `/uploads/${a.file}`,
+        workspacePath: `upload/${a.file}`,
+      };
+      const id = String(a.id || '').trim().slice(0, 64);
+      if (id) out.id = id;
+      const expiresAt = String(a.expiresAt || '').trim().slice(0, 40);
+      if (expiresAt) out.expiresAt = expiresAt;
+      return out;
+    });
   if (!text && !attachments.length) return res.status(400).json({ error: '消息不能为空' });
   // 编辑重发：先删掉原提问及其后续消息，再按新内容写入一条用户消息
   const replaceMessageId = String(req.body?.replaceMessageId || '');
