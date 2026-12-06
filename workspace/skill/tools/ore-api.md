@@ -262,7 +262,7 @@ ore.on('save', function (payload) {
 | `updateWidget` | `{widgetId, data/html/js/title/status}` | 更新组件 |
 | `clipboard.write` | `{text}` | 写剪贴板（也可 `ore.clipboard.write`） |
 | `clipboard.read` | — | 读剪贴板 → `{text}` |
-| `pickFile` | `{accept, multiple?}` | 选择并上传文件 → `{ok, files:[{path,absPath,name,size}], path, absPath}` |
+| `pickFile` | `{accept, multiple?}` | 选择并上传文件 → `{ok, files:[{path, absPath, workspacePath, name, size}], path, absPath}`；上传文件在 `workspace/upload`，1 小时后过期 |
 | `requestAI` | `{text}` | 交给 AI |
 | `widgetStore` | `{op:'get'\|'set'\|'remove'\|'keys', key, value, scope?}` | `ore.store` / `ore.sharedStore` 的底层实现，通常不用直接调 |
 

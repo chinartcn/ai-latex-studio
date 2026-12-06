@@ -13,7 +13,7 @@ export const PATHS = {
   db: path.join(ROOT, 'data', 'db.json'),
   data: path.join(ROOT, 'data'),
   conversations: path.join(ROOT, 'data', 'conversations'),
-  uploads: path.join(ROOT, 'data', 'uploads'),
+  uploads: path.join(ROOT, 'workspace', 'upload'),
   memories: path.join(ROOT, 'data', 'memories.json'),
   widgets: path.join(ROOT, 'data', 'widgets'),
   extensions: path.join(ROOT, 'data', 'extensions'),

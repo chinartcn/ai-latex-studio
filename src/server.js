@@ -36,6 +36,23 @@ workspace.ensureWorkspace();
 widgets.ensureWidgetsDir();
 jobs.markInterruptedJobs();
 
+/* 上传文件自动过期：workspace/upload 下超过 1 小时的文件会被清理 */
+const UPLOAD_TTL_MS = 60 * 60 * 1000;
+function cleanupUploads() {
+  const now = Date.now();
+  let names = [];
+  try { names = fs.readdirSync(PATHS.uploads); } catch { return; }
+  for (const name of names) {
+    const f = path.join(PATHS.uploads, name);
+    try {
+      const st = fs.statSync(f);
+      if (st.isFile() && now - st.mtimeMs > UPLOAD_TTL_MS) fs.unlinkSync(f);
+    } catch { /* 文件可能已被删除 */ }
+  }
+}
+cleanupUploads();
+setInterval(cleanupUploads, 5 * 60 * 1000).unref?.();
+
 /* 扩展入口 emit('ui:openWindow' / 'ui:closeWindow') 的平台实现 */
 extensions.setUiHooks({
   openWindow: (payload) => {
@@ -244,7 +261,24 @@ if (distReady) {
   }));
   app.use(express.static(PATHS.dist, { index: false, maxAge: 0 }));
 }
-app.use('/uploads', express.static(PATHS.uploads, { index: false, maxAge: 0 }));
+// 上传文件：超过 1 小时直接 404 并删除，避免过期附件继续被访问
+app.get('/uploads/:file', (req, res) => {
+  const name = String(req.params.file || '');
+  if (!name || name !== path.basename(name)) return res.status(404).end();
+  const file = path.join(PATHS.uploads, name);
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile()) return res.status(404).end();
+    if (Date.now() - st.mtimeMs > UPLOAD_TTL_MS) {
+      fs.unlinkSync(file);
+      return res.status(404).json({ error: '文件已过期' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.sendFile(file, { dotfiles: 'deny' });
+  } catch {
+    return res.status(404).end();
+  }
+});
 app.use('/vendor/katex', express.static(path.join(PATHS.root, 'node_modules', 'katex', 'dist'), {
   index: false,
   maxAge: '7d',
@@ -424,6 +458,7 @@ app.get('/api/skill', (req, res) => res.type('text/markdown; charset=utf-8').sen
 
 /* ----------------------------- 上传 ----------------------------- */
 app.post('/api/upload', asyncRoute(async (req, res) => {
+  cleanupUploads();
   const name = String(req.body?.name || 'file').slice(0, 120);
   const type = String(req.body?.type || 'application/octet-stream').slice(0, 80);
   const raw = String(req.body?.data || '');
@@ -433,8 +468,20 @@ app.post('/api/upload', asyncRoute(async (req, res) => {
   if (buf.length > 20 * 1024 * 1024) return res.status(413).json({ error: '文件不能超过 20MB' });
   const ext = (path.extname(name) || '').slice(0, 12).replace(/[^.a-zA-Z0-9]/g, '');
   const file = `${store.uid()}${ext}`;
-  fs.writeFileSync(path.join(PATHS.uploads, file), buf);
-  res.status(201).json({ id: store.uid(), file, name, type, size: buf.length, url: `/uploads/${file}`, path: `/uploads/${file}`, absPath: path.join(PATHS.uploads, file) });
+  const absPath = path.join(PATHS.uploads, file);
+  fs.writeFileSync(absPath, buf);
+  res.status(201).json({
+    id: store.uid(),
+    file,
+    name,
+    type,
+    size: buf.length,
+    url: `/uploads/${file}`,
+    path: `/uploads/${file}`,
+    workspacePath: `upload/${file}`,
+    absPath,
+    expiresAt: new Date(Date.now() + UPLOAD_TTL_MS).toISOString(),
+  });
 }));
 
 /* ----------------------------- 记忆 ----------------------------- */

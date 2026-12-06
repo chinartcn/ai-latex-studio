@@ -181,7 +181,7 @@ ai-latex-studio/
 │   ├── tailwind.js          # Tailwind 子集编译（/api/tailwind）
 │   ├── update.js            # 检查更新：pull / build / 重启 + 日志
 │   └── server.js            # Express 路由 + 静态 dist + SPA fallback
-├── workspace/               # 可读写工作区：skill/tools 文档、ui 组件、用户文件
+├── workspace/               # 可读写工作区：skill/tools 文档、ui 组件、用户文件；workspace/upload 为临时上传（1 小时过期）
 ├── dist/                    # npm run build 产物（.gitignore 忽略）
 ├── tex/                     # neuralnetwork.sty、preamble.tex 与第三方许可
 ├── scripts/                 # 构建辅助脚本（如 build-lit）
@@ -344,7 +344,7 @@ AI 回复
 | GET | `/api/conversations/:id/trash` | 窗口回收站 |
 | POST | `/api/render` | 单段 LaTeX → `{kind:'svg', svg}` / `unavailable` / `error` |
 | POST | `/api/render-message` | 整条消息 → 渲染块数组 |
-| POST | `/api/upload` | 上传文件到 `data/uploads` |
+| POST | `/api/upload` | 上传文件到 `workspace/upload`（1 小时后自动过期） |
 | GET | `/api/workspace/raw` | 读取 `workspace/` 文件（带 CORS，widget 可直接 fetch） |
 | GET | `/api/workspace/svg` | 读取 `workspace/` 下的 SVG |
 | GET / POST | `/api/memories` | 长期记忆列表 / 新增 |
