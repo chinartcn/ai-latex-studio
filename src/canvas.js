@@ -307,6 +307,11 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
   if (!src) throw new Error('js 不能为空');
   if (src.length > MAX_SCRIPT_CHARS) throw new Error(`js 过长（最多 ${MAX_SCRIPT_CHARS} 字符）`);
   const helpers = createCanvasHelpers(ctx, n);
+  // draw 既可当函数调用 draw(op)，也可当命名空间使用 draw.line(...)
+  const draw = (op) => helpers.op(op);
+  for (const [key, value] of Object.entries(helpers)) {
+    if (typeof value === 'function') draw[key] = value;
+  }
   const sandbox = {
     console,
     Math,
@@ -339,7 +344,7 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
     image: helpers.image,
     clear: helpers.clear,
     background: helpers.background,
-    draw: helpers.op,
+    draw,
     loadImage: helpers.loadImage,
   };
   sandbox.globalThis = sandbox;

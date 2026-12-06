@@ -1687,6 +1687,23 @@ const CANVAS_BOARD_JS = `(function () {
   if (ore.onDestroy) ore.onDestroy(function () { clearInterval(timer); });
 })();`;
 
+/** 画布在其它会话被再次打开时，折叠旧会话里的画板 */
+function collapseCanvasWidget(widget) {
+  if (!widget) return;
+  widgets.patchWidget(widget.id, { collapsed: true });
+  const conversationId = String(widget.conversationId || '');
+  if (!conversationId) return;
+  const conversation = store.getConversation(conversationId);
+  if (!conversation) return;
+  let changed = false;
+  const messages = conversation.messages.map((m) => {
+    if (!Array.isArray(m.ui) || !m.ui.some((u) => u?.id === widget.id)) return m;
+    changed = true;
+    return { ...m, ui: m.ui.map((u) => (u?.id === widget.id ? { ...u, collapsed: true } : u)) };
+  });
+  if (changed) store.updateMessages(conversationId, () => messages);
+}
+
 async function presentCanvas(doc, ctx, titleOverride) {
   const title = String(titleOverride || `画布 ${doc.id}`).slice(0, 80);
   await canvas.renderCanvasPng(doc.id);
@@ -1700,9 +1717,15 @@ async function presentCanvas(doc, ctx, titleOverride) {
 </div>`;
   const data = { canvas: canvas.publicCanvas(fresh) };
   const existing = fresh.widgetId ? widgets.getWidget(fresh.widgetId) : null;
-  const w = existing
-    ? widgets.patchWidget(existing.id, { title, html, js: CANVAS_BOARD_JS, data })
-    : widgets.createWidget({
+  const sameConversation = existing &&
+    String(existing.conversationId || '') === String(ctx?.conversationId || '');
+  let w;
+  if (existing && sameConversation) {
+    w = widgets.patchWidget(existing.id, { title, html, js: CANVAS_BOARD_JS, data, collapsed: false });
+  } else {
+    // 跨会话再次调用画布：折叠旧画板，并在当前会话创建新画板
+    if (existing) collapseCanvasWidget(existing);
+    w = widgets.createWidget({
       conversationId: ctx?.conversationId,
       title,
       template: 'custom',
@@ -1710,6 +1733,7 @@ async function presentCanvas(doc, ctx, titleOverride) {
       js: CANVAS_BOARD_JS,
       data,
     });
+  }
   if (!w) throw new Error('画布展示失败：无法创建界面');
   canvas.setCanvasWidgetId(fresh.id, w.id);
   const pub = widgets.publicWidget(w);

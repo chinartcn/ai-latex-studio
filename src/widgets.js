@@ -496,6 +496,7 @@ export function createWidget({ conversationId, extId = '', title, mode = 'nonblo
     js: tpl ? tpl.js : [String(js || ''), split.js].filter(Boolean).join('\n;\n'),
     data: data && typeof data === 'object' ? data : {},
     status: 'active',
+    collapsed: false,
     version: 1,
     callbacks: [],
     createdAt: now(),
@@ -534,6 +535,7 @@ export function patchWidget(id, patch = {}) {
   if (patch.placement !== undefined) next.placement = patch.placement === 'float' ? 'float' : 'inline';
   if (patch.float !== undefined) next.float = normalizeFloat(patch.float);
   if (patch.status !== undefined) next.status = String(patch.status);
+  if (patch.collapsed !== undefined) next.collapsed = Boolean(patch.collapsed);
   // 只有内容变化才重建文档；纯 data 推送不递增版本，避免 iframe 反复重载
   const contentChanged = ['title', 'mode', 'template', 'html', 'js', 'placement', 'status']
     .some((k) => patch[k] !== undefined);
@@ -558,6 +560,7 @@ export function publicWidget(w) {
     placement: w.placement || 'inline',
     float: w.float || null,
     status: w.status,
+    collapsed: Boolean(w.collapsed),
     trashed: Boolean(w.trashed),
     extId: w.extId || '',
     version: w.version,

@@ -2,7 +2,7 @@
 
 用 `@napi-rs/canvas` 在服务端创建位图画布。`create` 会立即在对话中显示一块画板，后续 `draw` / `script` 会实时刷新同一块画板。默认字体是项目自带的 **Minecraft** 字体。
 
-核心用法：先 `action=create` 建画布并显示画板，记住 `canvas_id`；之后用 `action=draw` 多次追加图形，画布会保留之前的内容。显示过程不会写本地文件，只有 `action=save` 才保存图片。
+核心用法：先 `action=create` 建画布并显示画板，记住 `canvas_id`；之后用 `action=draw` 多次追加图形，画布会保留之前的内容。显示过程不会写本地文件，只有 `action=save` 才保存图片。在新会话中再次操作同一画布时，旧会话里的画板会自动折叠，并在当前会话显示新画板。
 
 ## 参数
 
@@ -75,6 +75,8 @@
 - `ore.plot(expression, opts)`：绘制 `y=f(x)`，例如 `ore.plot('sin(x)', { xmin: -Math.PI*2, xmax: Math.PI*2, stroke: '#2563eb' })`
 - `ore.text(text, x, y, opts)`、`ore.path(d, opts)`、`ore.image(path, x, y, w, h)`（支持 `await`）
 - `ore.clear()`、`ore.background(color)`、`ore.op(op)`、`ore.loadImage(path)`
+
+`draw` 是可调用的命名空间：`draw({ op:'rect', ... })` 和 `draw.rect(...)`、`draw.line(...)` 都可用。
 
 直接调用示例（`ore.` 前缀可省略）：
 

@@ -527,11 +527,12 @@ export function WidgetCard({ widget, theme, onCallback }) {
   const frameRef = useRef(null);
   const [status, setStatus] = useState(widget.status || 'active');
   const [height, setHeight] = useState(200);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(Boolean(widget.collapsed));
   const [reloadKey, setReloadKey] = useState(0);
   const keepOpenRef = useRef(false);
 
   useEffect(() => { setStatus(widget.status || 'active'); }, [widget.status, widget.id]);
+  useEffect(() => { setCollapsed(Boolean(widget.collapsed)); }, [widget.collapsed, widget.id]);
 
   // 生命周期：折叠时暂停、展开时恢复；卸载时通知 widget 清理定时器
   useEffect(() => {
