@@ -12,7 +12,7 @@
 | `canvas_id` | `create` 返回的画布 id（`cv_xxx`） |
 | `width` / `height` | `create` 时的尺寸，默认 800×480，范围 32–2048 |
 | `background` | `create` 时的背景色，默认 `#ffffff`；`transparent` 表示透明 |
-| `ops` | `draw` 的操作数组 |
+| `ops` | `draw` 的操作数组；也接受 JSON 字符串、`{rect:{...}}` 形式，需每个操作带 `op` |
 | `code` | `script` 的 JS 代码，可直接操作 `ctx` / `canvas` |
 | `path` | `save` 的目标路径，默认 `canvas/<canvas_id>.png`，按扩展名支持 png/jpg/webp |
 | `title` | 显示标题 |
@@ -24,6 +24,7 @@
 | --- | --- |
 | `rect` | `x,y,w,h`；`fill?` `stroke?` `lineWidth?` `radius?` |
 | `circle` | `x,y,r`；`fill?` `stroke?` `lineWidth?` |
+| `ellipse` | `x,y,w,h`（`x,y` 为左上角）或 `cx,cy,rx,ry`；`fill?` `stroke?` `lineWidth?` |
 | `line` | `x,y,x2,y2`；`stroke?` `lineWidth?` `dash?`（如 `[6,4]`） |
 | `text` | `text,x,y`；`size?`（默认 24）`font?`（默认 `Minecraft`）`color?` `align?` `baseline?` `maxWidth?` |
 | `path` | `d`（SVG path 字符串）；`fill?` `stroke?` `lineWidth?` |
@@ -110,5 +111,5 @@
 - 单次最多 200 个操作，单张画布最多 5000 个操作；保存路径限制在 `workspace/` 内。
 - `@napi-rs/canvas` 为可选依赖并延迟加载；缺少当前平台原生绑定时会自动尝试 `canvas`（node-canvas）或 `@irithell-js/canvas-termux`。都没有时服务仍可启动，仅画布工具返回安装提示。
 - Termux（含 32 位）可安装 `@irithell-js/canvas-termux`（会自动准备 cairo/pango 并隔离编译），或手动安装系统依赖后 `npm i canvas`。
-- 后端兼容 `rect` / `circle` / `line` / `text` / `image` / `path`；node-canvas 没有 Path2D 时会用内置 SVG path 解析器，椭圆/旋转 arc 会提示改用 C/Q 路径。
+- 后端兼容 `rect` / `circle` / `ellipse` / `line` / `text` / `image` / `path`；node-canvas 没有 Path2D 时会用内置 SVG path 解析器，path 内的椭圆/旋转 arc 会提示改用 C/Q 路径。
 - 也提供 HTTP API 与 `ore.canvas`，见 [ore-api.md](ore-api.md#87-服务端画布napi-rs-canvas)。

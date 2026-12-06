@@ -304,10 +304,10 @@ export const TOOL_DEFS = [
               type: 'object',
               required: ['op'],
               properties: {
-                op: { type: 'string', enum: ['rect', 'circle', 'line', 'text', 'path', 'image', 'background', 'clear', 'script'], description: '操作类型，必填' },
+                op: { type: 'string', enum: ['rect', 'circle', 'ellipse', 'line', 'text', 'path', 'image', 'background', 'clear', 'script'], description: '操作类型，必填' },
               },
             },
-            description: 'draw：操作数组，每个元素必须带 op 字段。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)，图片 path 支持 workspace 相对路径或绝对路径',
+            description: 'draw：操作数组，每个元素必须带 op 字段；也可以是 JSON 字符串。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、ellipse{x,y,w,h,fill?,stroke?}（以 x,y 为左上角）或 ellipse{cx,cy,rx,ry,fill?,stroke?}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)，图片 path 支持 workspace 相对路径或绝对路径',
           },
           code: { type: 'string', description: 'script：直接执行的 JS 代码。可用 ctx、canvas、width、height，以及 ore.rect/circle/line/text/path/image/clear/background/op；异步可用 await，例如 await ore.image("a.png", 10, 10, 80, 80)' },
           path: { type: 'string', description: 'save：保存到 workspace 的相对路径，默认 canvas/<canvas_id>.png；按扩展名支持 .png/.jpg/.webp' },
@@ -1729,6 +1729,132 @@ async function presentCanvas(doc, ctx, titleOverride) {
   return pub;
 }
 
+const CANVAS_OP_NAMES = ['rect', 'circle', 'ellipse', 'line', 'text', 'path', 'image', 'background', 'clear', 'script'];
+
+/** 宽松解析 ops：支持 JSON 字符串、JS 对象字面量（单引号 / 未加引号的键 / 尾逗号） */
+function parseCanvasOpsText(input) {
+  const text = String(input || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  if (!text) return [];
+  try {
+    return JSON.parse(text);
+  } catch { /* 尝试宽松解析 */ }
+
+  const out = [];
+  const stack = [];
+  let expectKey = false;
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      let raw = '';
+      i++;
+      while (i < text.length) {
+        const c = text[i];
+        if (c === '\\') { raw += c + (text[i + 1] ?? ''); i += 2; continue; }
+        if (c === quote) { i++; break; }
+        raw += c;
+        i++;
+      }
+      out.push(JSON.stringify(quote === "'" ? raw.replace(/\\'/g, "'") : raw));
+      expectKey = false;
+      continue;
+    }
+    if (ch === '{' || ch === '[') {
+      stack.push(ch);
+      out.push(ch);
+      i++;
+      expectKey = ch === '{';
+      continue;
+    }
+    if (ch === '}' || ch === ']') {
+      let k = out.length - 1;
+      while (k >= 0 && /\s/.test(out[k])) k--;
+      if (k >= 0 && out[k] === ',') out.splice(k, 1);
+      stack.pop();
+      out.push(ch);
+      i++;
+      expectKey = false;
+      continue;
+    }
+    if (ch === ',') {
+      out.push(ch);
+      i++;
+      expectKey = stack[stack.length - 1] === '{';
+      continue;
+    }
+    if (ch === ':') {
+      out.push(ch);
+      i++;
+      expectKey = false;
+      continue;
+    }
+    if (expectKey && /[A-Za-z_$]/.test(ch)) {
+      const m = /^[A-Za-z_$][\w$]*/.exec(text.slice(i));
+      let k = i + m[0].length;
+      while (k < text.length && /\s/.test(text[k])) k++;
+      if (text[k] === ':') {
+        out.push(JSON.stringify(m[0]));
+        i += m[0].length;
+        expectKey = false;
+        continue;
+      }
+    }
+    out.push(ch);
+    i++;
+  }
+  try {
+    return JSON.parse(out.join(''));
+  } catch (e) {
+    throw new Error(`ops 不是合法的 JSON：${e.message}。示例：[{"op":"rect","x":10,"y":10,"w":100,"h":50,"fill":"#f00"}]`);
+  }
+}
+
+/** 把 {op,...} / {type,...} / {rect:{...}} 等写法统一成 {op:'rect',...} */
+function normalizeCanvasOp(item, index) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) {
+    throw new Error(`第 ${index + 1} 个操作必须是对象，收到：${JSON.stringify(item)}`);
+  }
+  let name = '';
+  let body = item;
+  let extra = {};
+  if (typeof item.op === 'string') {
+    name = item.op;
+  } else if (typeof item.type === 'string') {
+    name = item.type;
+    extra = { ...item };
+    delete extra.type;
+    body = extra;
+  } else {
+    const keys = Object.keys(item).filter((k) => CANVAS_OP_NAMES.includes(k.toLowerCase()));
+    if (keys.length === 1) {
+      const key = keys[0];
+      const inner = item[key];
+      name = key;
+      if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+        body = inner;
+        extra = { ...item };
+        delete extra[key];
+      } else if (inner === undefined || inner === null || inner === true) {
+        body = {};
+        extra = {};
+      }
+    }
+  }
+  if (!name) return item;
+  return { ...extra, ...body, op: String(name).toLowerCase() };
+}
+
+function normalizeCanvasOps(input) {
+  let list;
+  if (typeof input === 'string') list = parseCanvasOpsText(input);
+  else if (Array.isArray(input)) list = input;
+  else if (input && typeof input === 'object') list = [input];
+  else list = [];
+  if (!Array.isArray(list)) list = [list];
+  return list.map((item, i) => normalizeCanvasOp(item, i));
+}
+
 async function execCanvas(args, ctx) {
   const action = String(args?.action || '').toLowerCase();
   const id = String(args?.canvas_id || '').trim();
@@ -1746,13 +1872,14 @@ async function execCanvas(args, ctx) {
 
   if (action === 'draw') {
     if (!id) throw new Error('draw 需要 canvas_id');
-    if (!Array.isArray(args?.ops) || !args.ops.length) throw new Error('draw 需要非空 ops 数组');
-    const doc = canvas.addCanvasOps(id, args.ops);
+    const ops = normalizeCanvasOps(args?.ops);
+    if (!ops.length) throw new Error('draw 需要非空 ops 数组');
+    const doc = canvas.addCanvasOps(id, ops);
     if (args?.show === false) {
-      return `已向 canvas_id=${doc.id} 追加 ${args.ops.length} 个操作，共 ${doc.ops.length} 个。`;
+      return `已向 canvas_id=${doc.id} 追加 ${ops.length} 个操作，共 ${doc.ops.length} 个。`;
     }
     const pub = await presentCanvas(doc, ctx, args?.title);
-    return `已向 canvas_id=${doc.id} 追加 ${args.ops.length} 个操作，共 ${doc.ops.length} 个，画板已刷新（widget_id=${pub.id}）。`;
+    return `已向 canvas_id=${doc.id} 追加 ${ops.length} 个操作，共 ${doc.ops.length} 个，画板已刷新（widget_id=${pub.id}）。`;
   }
 
   if (action === 'script') {

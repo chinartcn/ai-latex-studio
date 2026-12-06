@@ -15,7 +15,7 @@ let backendFailure = null;
 
 const BACKEND_CANDIDATES = ['@napi-rs/canvas', '@irithell-js/canvas-termux', 'canvas'];
 
-const CANVAS_OPS = ['rect', 'circle', 'line', 'text', 'path', 'image', 'background', 'clear', 'script'];
+const CANVAS_OPS = ['rect', 'circle', 'ellipse', 'line', 'text', 'path', 'image', 'background', 'clear', 'script'];
 
 function makeBackend(spec, mod) {
   const m = mod && typeof mod.createCanvas === 'function' ? mod : (mod?.default || {});
@@ -492,6 +492,20 @@ async function applyOp(ctx, op, n) {
     case 'circle': {
       ctx.beginPath();
       ctx.arc(x, y, Math.max(0, Number(op.r ?? op.radius) || 0), 0, Math.PI * 2);
+      fillOrStroke(ctx, op);
+      break;
+    }
+    case 'ellipse': {
+      const hasRadii = op.rx !== undefined || op.ry !== undefined;
+      const w = Number(op.w ?? op.width) || 0;
+      const h = Number(op.h ?? op.height) || 0;
+      const rx = Math.abs(Number(op.rx ?? (op.r !== undefined ? op.r : w / 2)) || 0);
+      const ry = Math.abs(Number(op.ry ?? (op.r !== undefined ? op.r : h / 2)) || 0);
+      const cx = Number(op.cx ?? (hasRadii ? x : x + w / 2)) || 0;
+      const cy = Number(op.cy ?? (hasRadii ? y : y + h / 2)) || 0;
+      if (!rx || !ry) throw new Error('ellipse 操作需要 w/h（或 rx/ry）大于 0');
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, Number(op.rotation) || 0, 0, Math.PI * 2);
       fillOrStroke(ctx, op);
       break;
     }
