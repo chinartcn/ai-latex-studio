@@ -304,12 +304,12 @@ export const TOOL_DEFS = [
               type: 'object',
               required: ['op'],
               properties: {
-                op: { type: 'string', enum: ['rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'arc', 'star', 'plot', 'text', 'path', 'image', 'background', 'clear', 'script'], description: '操作类型，必填' },
+                op: { type: 'string', enum: ['rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'arc', 'star', 'plot', 'implicit', 'text', 'path', 'image', 'background', 'clear', 'script'], description: '操作类型，必填' },
               },
             },
-            description: 'draw：操作数组，每个元素必须带 op 字段；也可以是 JSON 字符串。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、ellipse{x,y,w,h}（x,y 为左上角）或 ellipse{cx,cy,rx,ry}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、polygon/polyline{points:[[x,y],...],fill?,stroke?}、arc{x,y,r,start?,end?,pie?,fill?,stroke?}（弧度）、star{x,y,outerR,points?,innerR?,rotation?,fill?,stroke?}、plot{expression,xmin?,xmax?,ymin?,ymax?,samples?,x?,y?,w?,h?,stroke?,lineWidth?,dash?}（绘制 y=f(x) 函数曲线，自动确定纵轴范围）、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)，图片 path 支持 workspace 相对路径或绝对路径',
+            description: 'draw：操作数组，每个元素必须带 op 字段；也可以是 JSON 字符串。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、ellipse{x,y,w,h}（x,y 为左上角）或 ellipse{cx,cy,rx,ry}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、polygon/polyline{points:[[x,y],...],fill?,stroke?}、arc{x,y,r,start?,end?,pie?,fill?,stroke?}（弧度）、star{x,y,outerR,points?,innerR?,rotation?,fill?,stroke?}、plot{expression,xmin?,xmax?,ymin?,ymax?,samples?,x?,y?,w?,h?,stroke?/color?,lineWidth?,dash?}（绘制 y=f(x)，自动确定纵轴范围；也可用 curves:[{expression,color?},...] 画多条彩色曲线）、implicit{expression（如 x^2+y^2=1）,variable?,xmin?,xmax?,ymin?,ymax?,samples?,colors?,stroke?}（用 nerdamer 解出 y 分支绘制二维隐式曲线）、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)，图片 path 支持 workspace 相对路径或绝对路径',
           },
-          code: { type: 'string', description: 'script：直接执行的 JS 代码。可用 ctx、canvas、width、height；图形函数可直接调用 rect/circle/ellipse/polygon/polyline/arc/star/plot/line/text/path/image/clear/background/draw/loadImage，也可用 ore.* 等价写法；plot("sin(x)", {...}) 绘制函数曲线；异步可用 await，例如 await image("a.png", 10, 10, 80, 80)' },
+          code: { type: 'string', description: 'script：直接执行的 JS 代码。可用 ctx、canvas、width、height；图形函数可直接调用 rect/circle/ellipse/polygon/polyline/arc/star/plot/implicit/line/text/path/image/clear/background/draw/loadImage，也可用 ore.* 等价写法；plot("sin(x)", {...}) 绘制函数曲线，implicit("x^2+y^2=1", {...}) 绘制隐式曲线；异步可用 await，例如 await image("a.png", 10, 10, 80, 80)' },
           path: { type: 'string', description: 'save：保存到 workspace 的相对路径，默认 canvas/<canvas_id>.png；按扩展名支持 .png/.jpg/.webp' },
           title: { type: 'string', description: '显示标题（render/draw/script/read 时可选）' },
           show: { type: 'boolean', description: 'draw/script/read 后是否显示，默认 true；画板会自动刷新' },
@@ -1753,7 +1753,7 @@ async function presentCanvas(doc, ctx, titleOverride) {
   return pub;
 }
 
-const CANVAS_OP_NAMES = ['rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'arc', 'star', 'plot', 'text', 'path', 'image', 'background', 'clear', 'script'];
+const CANVAS_OP_NAMES = ['rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'arc', 'star', 'plot', 'implicit', 'text', 'path', 'image', 'background', 'clear', 'script'];
 
 /** 宽松解析 ops：支持 JSON 字符串、JS 对象字面量（单引号 / 未加引号的键 / 尾逗号） */
 function parseCanvasOpsText(input) {

@@ -2,6 +2,7 @@
    供 math_eval 工具使用。 */
 
 import { create, all } from 'mathjs';
+import nerdamer from 'nerdamer';
 
 const math = create(all, { number: 'number' });
 
@@ -92,6 +93,70 @@ export function compileExpression(expression) {
     if (Number.isNaN(num)) throw new Error('结果为 NaN');
     return num;
   };
+}
+
+function normalizeNumericInput(expression) {
+  return normalizeInput(expression)
+    .replace(/\\(sin|cos|tan|cot|sec|csc|log|ln|exp|sqrt|abs)\b/g, '$1')
+    .replace(/\bln\s*\(/g, 'log(');
+}
+
+/**
+ * 创建数值求值器：优先 mathjs；mathjs 无法解析的表达式回退 nerdamer。
+ * 返回 { engine, evaluate(variables) }。
+ */
+export function createNumericEvaluator(expression) {
+  const src = normalizeNumericInput(expression).trim();
+  if (!src) throw new Error('表达式为空');
+  try {
+    return { engine: 'mathjs', evaluate: compileExpression(src) };
+  } catch (mathError) {
+    let parsed;
+    try {
+      parsed = nerdamer(src);
+      parsed.toString();
+    } catch (nerdError) {
+      throw new Error(`${friendlyError(mathError)}；nerdamer: ${friendlyError(nerdError)}`);
+    }
+    return {
+      engine: 'nerdamer',
+      evaluate(variables = {}) {
+        let node = parsed;
+        for (const [key, value] of Object.entries(variables)) {
+          node = node.sub(key, String(value));
+        }
+        let text;
+        try {
+          text = node.evaluate().text();
+        } catch (e) {
+          throw new Error(friendlyError(e));
+        }
+        const num = Number(text);
+        if (!Number.isFinite(num)) throw new Error(`结果不是有效数字：${text}`);
+        return num;
+      },
+    };
+  }
+}
+
+/** 用 nerdamer 把方程解成 variable = f(x) 的若干分支 */
+export function solveForVariable(equation, variable = 'y') {
+  const src = normalizeNumericInput(equation).trim();
+  if (!src) throw new Error('方程为空');
+  const m = src.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([\s\S]+)$/);
+  const lhs = m ? m[1] : '';
+  const rhs = m ? m[2] : src;
+  const eq = `${rhs}-(${lhs || '0'})`;
+  let solution;
+  try {
+    solution = nerdamer.solve(eq, variable);
+  } catch (e) {
+    throw new Error(`无法解出 ${variable}：${friendlyError(e)}`);
+  }
+  const list = typeof solution?.toArray === 'function' ? solution.toArray() : [solution];
+  const branches = list.map((v) => String(v)).filter(Boolean);
+  if (!branches.length) throw new Error(`无法把方程解成 ${variable}=f(x) 的形式`);
+  return branches;
 }
 
 /** 创建带常量与扩展函数的持久作用域，供 .math 脚本复用 */
