@@ -86,7 +86,7 @@ npm run dev         # 终端 B：Vite :5173，/api 自动代理到 3000
 | 自定义导言 | 编辑 `tex/preamble.tex` 追加宏包、`\tikzset`、CJK 支持等，改动自动使缓存失效 |
 | 规范注入 | `skill.md` 自动作为 system prompt，模型无需额外提示就会用正确的包裹格式 |
 | 工具调用 | 模型可连续调用文件、数学、搜索、Shell、Widget、Agent 等工具；默认最多 120 轮，达到上限会询问用户是否继续 |
-| Workspace | `workspace/` 为可读写工作区；`fs_read/fs_write/fs_list`、`node_run`、`.math` 脚本都基于它 |
+| Workspace | `workspace/` 为可读写工作区；`fs_read/fs_write/fs_edit/fs_list`、`node_run`、`.math` 脚本都基于它 |
 | 交互界面 | `render_ui` 生成内联组件或悬浮窗；支持 Lit（`OreElement`）、ore 运行时 API、Tailwind 子集编译、JSZip |
 | 产物卡片 | `show_artifact` 展示单个产物，`show_artifacts` 汇总多个产物（支持 workspace 路径）；「查看文件」打开应用内文本 / Markdown / SVG / 图片查看面板 |
 | 子 Agent | `spawn_agent` 后台执行独立任务，`agent_send / agent_inbox / agent_list` 通信，子 agent 轮次上限默认 80 |
@@ -102,7 +102,7 @@ npm run dev         # 终端 B：Vite :5173，/api 自动代理到 3000
 | 类别 | 典型工具 |
 | --- | --- |
 | 对话与提问 | `ask_user`（阻塞式提问，回答后继续本轮） |
-| 文件与工作区 | `fs_read` `fs_write` `fs_list`、`node_run`（后台任务 `job_`） |
+| 文件与工作区 | `fs_read` `fs_write` `fs_edit` `fs_list`、`node_run`（后台任务 `job_`） |
 | 数学 | `math_eval` `math_symbolic` `math`（.math DSL）、`latex_render` `math_plot` |
 | 搜索 | `web_search` `web_fetch` |
 | 图形与产物 | `render_ui`、`show_artifact`、`show_artifacts`、`save_svg`、`list_artifacts` / `inspect_artifact` / `reuse_artifact` |

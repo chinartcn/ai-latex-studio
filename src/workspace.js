@@ -110,6 +110,24 @@ export function writeFileText(rel, content, { append = false } = {}) {
   return `${append ? '已追加' : '已写入'} ${path.relative(WS, p)}（${Buffer.byteLength(text, 'utf8')} 字节）`;
 }
 
+/** 精确文本替换；oldString 必须唯一，除非 replaceAll */
+export function editFileText(rel, oldString, newString, { replaceAll = false } = {}) {
+  const p = safePath(rel);
+  if (!fs.existsSync(p) || !fs.statSync(p).isFile()) throw new Error(`文件不存在：${rel}`);
+  const oldText = String(oldString ?? '');
+  if (!oldText) throw new Error('old_string 不能为空');
+  const text = fs.readFileSync(p, 'utf8');
+  const count = text.split(oldText).length - 1;
+  if (!count) throw new Error(`未找到要替换的内容（${rel}）`);
+  if (count > 1 && !replaceAll) {
+    throw new Error(`找到 ${count} 处匹配。请补充更多上下文使其唯一，或设置 replace_all: true`);
+  }
+  const next = text.split(oldText).join(String(newString ?? ''));
+  if (Buffer.byteLength(next, 'utf8') > 2 * 1024 * 1024) throw new Error('编辑后文件超过 2MB，请拆分处理');
+  fs.writeFileSync(p, next, 'utf8');
+  return `已编辑 ${path.relative(WS, p)}（替换 ${replaceAll ? count : 1} 处）`;
+}
+
 export function listDir(rel = '.', { recursive = false } = {}) {
   const p = safePath(rel);
   if (!fs.existsSync(p)) throw new Error(`路径不存在：${rel}`);

@@ -275,6 +275,7 @@ $$
 | `node_run` | 编写并运行 Node.js 代码，可后台运行 | `code`；`background?`；`timeout_ms?` | 输出或 `job_id` |
 | `fs_read` | 读取 `workspace/` 内文件 | `path`；`offset?`；`limit?` | 带行号文本 |
 | `fs_write` | 写入 / 追加 `workspace/` 内文件 | `path`；`content`；`append?` | 写入结果 |
+| `fs_edit` | 精确局部替换 `workspace/` 文件内容 | `path`；`old_string`；`new_string`；`replace_all?` | 编辑结果 |
 | `fs_list` | 列出 `workspace/` 目录 | `path?`；`recursive?` | 文件列表 |
 | `web_search` | 联网搜索最新信息 | `query`；`max_results?`；`site?`；`filetype?`；`time_range?`；`topic?`；`include_answer?` | 标题/链接/时间/摘要 |
 | `web_fetch` | 抓取公网网页并提取正文 | `url`；`max_chars?` | 标题 + 正文纯文本 |
@@ -316,7 +317,7 @@ $$
 ### 8.2 Node 与文件工具
 
 - `node_run({ code, timeout_ms })`：运行一段 Node.js 代码。子进程使用 Node 权限模型启动，**只能读写 `workspace/` 目录**；ESM 与 CommonJS 均可，cwd 就是 `workspace/`。适合计算、批处理、生成文件。
-- `fs_read({ path, offset?, limit? })`、`fs_write({ path, content, append? })`、`fs_list({ path?, recursive? })`：读写和列出 `workspace/` 内的文件。
+- `fs_read({ path, offset?, limit? })`、`fs_write({ path, content, append? })`、`fs_edit({ path, old_string, new_string, replace_all? })`、`fs_list({ path?, recursive? })`：读写、局部修改和列出 `workspace/` 内的文件。
 
 规则：
 
@@ -437,7 +438,7 @@ function render({ ore, data, widget }) {
   - 仅读取：只允许白名单读命令（ls/cat/grep/git status 等），不允许写文件或改变系统；
   - 工作区内修改：命令在 `workspace/` 内执行，允许常规构建/写入，但拒绝绝对路径、`..`、sudo；
   - 完全控制：不限制命令，确认方式由下方确认策略决定。
-  每个权限模式可单独设置确认策略：`all` 全部确认、`dangerous` 仅危险命令（rm/mv/sudo 等）确认、`none` 不拦截（选择时会弹危险提醒）。「仅读取」下 fs_write / node_run / save_svg 也会被禁止修改 workspace。
+  每个权限模式可单独设置确认策略：`all` 全部确认、`dangerous` 仅危险命令（rm/mv/sudo 等）确认、`none` 不拦截（选择时会弹危险提醒）。「仅读取」下 fs_write / fs_edit / node_run / save_svg 也会被禁止修改 workspace。
   失败时按返回原因调整，不要反复尝试同一条被拒绝的命令。
 - 扩展系统：`data/extensions/<id>/` 下有 `manifest.json` 与入口 ESM 模块。`ext_write` 可直接创建/更新扩展文件；`ext_manage` 启停、删除、导出 zip 到 `workspace/extensions/`，或从 workspace 内的 zip 安装。
 - 扩展入口导出 `activate(ctx)`，可用 `ctx.hooks.on(name, fn)` 订阅钩子（`chat:start`、`chat:done`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`history:compact`、`history:compacted`、`chat:error`、`conversation:create`），用 `ctx.hooks.emit(name, payload)` 触发自定义钩子，用 `ctx.store` 持久化少量数据。
