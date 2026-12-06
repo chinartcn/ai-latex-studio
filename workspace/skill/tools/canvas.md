@@ -40,7 +40,7 @@
 | `implicit` | `expression`（如 `x^2+y^2=1`）；`variable?`（固定 `y`）`xmin?` `xmax?` `ymin?` `ymax?` `samples?`（300）`colors?` `stroke?`；用 nerdamer 解出分支绘制二维隐式曲线 |
 | `text` | `text,x,y`；`size?`（默认 24）`font?`（默认 `Minecraft`）`color?` `align?` `baseline?` `maxWidth?` |
 | `path` | `d`（SVG path 字符串）；`fill?` `stroke?` `lineWidth?` |
-| `image` | `path`（`workspace/` 内图片）`x,y`；`w?` `h?` |
+| `image` | `path`（`workspace/` 内路径、本机绝对路径、`http(s)` 图片 URL 或 `data:image` base64）`x,y`；`w?` `h?` |
 | `background` | `color`，填充整张画布 |
 | `clear` | 清空画布 |
 | `script` | `code`，执行 JS / DSL（持久化，渲染时重放） |
@@ -238,7 +238,7 @@ text('Hello', 40, 190, { size: 32, color: '#fff' });
 - `create` 后画板固定在对话中，`draw` / `script` / `read` 都会更新同一块画板；画板每 1.5 秒检查一次版本，因此 `ore.canvas.draw` 等外部修改也会自动刷新。
 - 显示与 `read` 不会写入 workspace；只有 `save` 才会保存图片文件。
 - 默认字体 `Minecraft`；`Minecraft Ten` 可用于标题类文字。中文字符会自动回退到系统字体。
-- `image` 与 `ore.image` / `ore.loadImage` 支持 workspace 相对路径或本机绝对路径（最大 40MB）。
+- `image` 与 `ore.image` / `ore.loadImage` 支持 workspace 相对路径、本机绝对路径、`http(s)` 图片 URL 与 `data:image` base64（最大 40MB）；远程图片会在内存中缓存 10 分钟，避免每次重绘都重新下载。
 - 单次最多 200 个操作，单张画布最多 5000 个操作；保存路径限制在 `workspace/` 内。
 - `@napi-rs/canvas` 为可选依赖并延迟加载；缺少当前平台原生绑定时会自动尝试 `canvas`（node-canvas）或 `@irithell-js/canvas-termux`。都没有时服务仍可启动，仅画布工具返回安装提示。
 - Termux（含 32 位）可安装 `@irithell-js/canvas-termux`（会自动准备 cairo/pango 并隔离编译），或手动安装系统依赖后 `npm i canvas`。

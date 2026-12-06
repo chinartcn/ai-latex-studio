@@ -416,12 +416,105 @@ function resolveImagePath(p) {
   return path.isAbsolute(s) ? s : workspace.safePath(s.replace(/^workspace\//, ''));
 }
 
-function readImageBuffer(p) {
-  const abs = resolveImagePath(p);
+const MAX_IMAGE_BYTES = 40 * 1024 * 1024;
+const REMOTE_IMAGE_TTL = 10 * 60 * 1000;
+const remoteImageCache = new Map();
+const IMAGE_EXT_BY_TYPE = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/bmp': 'bmp',
+  'image/svg+xml': 'svg',
+  'image/avif': 'avif',
+};
+
+function imageExtFromType(type) {
+  return IMAGE_EXT_BY_TYPE[String(type || '').split(';')[0].trim().toLowerCase()] || '';
+}
+
+function imageNameFromUrl(url) {
+  try {
+    const u = new URL(url);
+    return decodeURIComponent(path.basename(u.pathname)) || 'image';
+  } catch {
+    return 'image';
+  }
+}
+
+function cacheRemoteImage(key, value) {
+  remoteImageCache.set(key, value);
+  if (remoteImageCache.size > 50) {
+    const oldest = remoteImageCache.keys().next().value;
+    remoteImageCache.delete(oldest);
+  }
+}
+
+async function fetchRemoteImage(url) {
+  const hit = remoteImageCache.get(url);
+  if (hit && Date.now() - hit.at < REMOTE_IMAGE_TTL) return hit;
+  if (typeof fetch !== 'function') throw new Error('当前 Node 不支持 https 图片下载，请升级到 Node 18+');
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 15000);
+  let res;
+  try {
+    res = await fetch(url, {
+      signal: ac.signal,
+      redirect: 'follow',
+      headers: { 'user-agent': 'ai-latex-studio' },
+    });
+  } catch (e) {
+    throw new Error(`下载图片失败：${url}（${e.name === 'AbortError' ? '超时' : e.message}）`);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) throw new Error(`下载图片失败：${url}（HTTP ${res.status}）`);
+  const type = res.headers.get('content-type') || '';
+  const length = Number(res.headers.get('content-length') || 0);
+  if (length > MAX_IMAGE_BYTES) throw new Error('外部图片超过 40MB 限制');
+  const buffer = Buffer.from(await res.arrayBuffer());
+  if (buffer.length > MAX_IMAGE_BYTES) throw new Error('外部图片超过 40MB 限制');
+  let urlExt = '';
+  try { urlExt = path.extname(new URL(url).pathname).slice(1).toLowerCase(); } catch { /* ignore */ }
+  const ext = imageExtFromType(type) || urlExt || 'png';
+  if (type && !type.startsWith('image/') && !imageExtFromType(type)) {
+    throw new Error(`链接不是图片：${url}（Content-Type: ${type}）`);
+  }
+  const value = { buffer, ext, size: buffer.length, at: Date.now(), name: imageNameFromUrl(url) };
+  cacheRemoteImage(url, value);
+  return value;
+}
+
+function readDataImage(dataUri) {
+  const m = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(dataUri);
+  if (!m) throw new Error('data URI 只支持 data:image/...;base64,...');
+  const key = `data:${crypto.createHash('sha1').update(dataUri).digest('hex')}`;
+  const hit = remoteImageCache.get(key);
+  if (hit && Date.now() - hit.at < REMOTE_IMAGE_TTL) return hit;
+  const buffer = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+  if (!buffer.length) throw new Error('data URI 图片为空');
+  if (buffer.length > MAX_IMAGE_BYTES) throw new Error('data URI 图片超过 40MB 限制');
+  const ext = imageExtFromType(m[1]) || 'png';
+  const value = { buffer, ext, size: buffer.length, at: Date.now(), name: `image.${ext}` };
+  cacheRemoteImage(key, value);
+  return value;
+}
+
+/** 读取图片：workspace 路径、本机绝对路径、http(s) URL 或 data URI */
+async function readImageBuffer(p) {
+  const s = String(p || '').trim();
+  if (!s) throw new Error('图片路径不能为空');
+  if (/^https?:\/\//i.test(s) || /^data:image\//i.test(s)) {
+    const remote = /^data:/i.test(s) ? readDataImage(s) : await fetchRemoteImage(s);
+    return { abs: s, buffer: remote.buffer, size: remote.size, ext: remote.ext, name: remote.name, remote: true };
+  }
+  const abs = resolveImagePath(s);
   if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`图片不存在：${p}`);
   const st = fs.statSync(abs);
-  if (st.size > 40 * 1024 * 1024) throw new Error('图片超过 40MB 限制');
-  return { abs, buffer: fs.readFileSync(abs), size: st.size };
+  if (st.size > MAX_IMAGE_BYTES) throw new Error('图片超过 40MB 限制');
+  const ext = (path.extname(abs).slice(1) || 'png').toLowerCase();
+  return { abs, buffer: fs.readFileSync(abs), size: st.size, ext, name: path.basename(abs), remote: false };
 }
 
 /** 解析 polygon / polyline 的 points：[[x,y],...] 或 [{x,y},...] */
@@ -544,7 +637,7 @@ export function createCanvasHelpers(ctx, n, vars = {}, defs = {}, canvasId = '')
     image: (p, x, y, w, h) => draw({ op: 'image', path: p, x, y, w, h }),
     call: (name, ...args) => draw({ op: 'call', name, args }),
     loadImage: async (p) => {
-      const { buffer } = readImageBuffer(p);
+      const { buffer } = await readImageBuffer(p);
       return n.loadImage(buffer);
     },
   };
@@ -1035,7 +1128,7 @@ async function applyOp(ctx, op, n, vars = {}, defs = {}, canvasId = '') {
       break;
     }
     case 'image': {
-      const { buffer } = readImageBuffer(op.path);
+      const { buffer } = await readImageBuffer(op.path);
       const img = await n.loadImage(buffer);
       const w = Number(op.w ?? op.width) || img.width;
       const h = Number(op.h ?? op.height) || img.height;
@@ -1115,12 +1208,12 @@ export async function saveCanvasImage(id, relPath) {
   };
 }
 
-/** 读取本地图片（workspace 相对路径或绝对路径），可选等比缩小 */
+/** 读取图片（workspace / 绝对路径 / http(s) / data URI），可选等比缩小 */
 export async function readLocalImage(p, { maxWidth } = {}) {
-  const { abs, buffer, size } = readImageBuffer(p);
-  const ext = (path.extname(abs).slice(1) || 'png').toLowerCase();
+  const { abs, buffer, size, ext: srcExt, name, remote } = await readImageBuffer(p);
+  const ext = (srcExt || path.extname(abs).slice(1) || 'png').toLowerCase();
   if (ext === 'svg' || buffer.slice(0, 400).toString('utf8').includes('<svg')) {
-    return { abs, ext: 'svg', size, width: 0, height: 0, buffer };
+    return { abs, ext: 'svg', size, width: 0, height: 0, buffer, name, remote };
   }
   const n = await getBackend();
   const img = await n.loadImage(buffer);
@@ -1137,7 +1230,7 @@ export async function readLocalImage(p, { maxWidth } = {}) {
     out = await n.encode(c, 'png');
     outExt = 'png';
   }
-  return { abs, ext: outExt, size: out.length, width, height, buffer: out };
+  return { abs, ext: outExt, size: out.length, width, height, buffer: out, name, remote };
 }
 
 export function publicCanvas(doc) {

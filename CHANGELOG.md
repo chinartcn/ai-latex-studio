@@ -18,6 +18,7 @@
 - `canvas` 工具新增基础图形 `bezier`（三次贝塞尔）、`spline` / `curve`（经过多点的平滑曲线）；同时新增画布变量：`action=vars` 定义后可在 `ops` 中用 `{{名称}}` / `$名称` 引用，脚本中可用 `vars` / `setVar` / `getVar`。
 - `canvas` 工具支持图形复用与 `.canvas` 绘图 DSL：`action=def` 可定义并持久化命名图形，之后用 `{op:"call",name,args}` 或脚本直接调用；`action=run` 可运行 workspace 内的 `.canvas` 文件，DSL 在 JS 基础上支持 `def`、`import "other.canvas"`、`if` / `for` / `while` 与计算。
 - `@napi-rs/canvas` 改为可选依赖并延迟加载，缺少平台原生模块时自动回退 `canvas`（node-canvas）/ `@irithell-js/canvas-termux`，支持 32 位 Termux；两者都不可用时服务仍可正常启动。内置 Minecraft 字体新增 TTF 版本供 node-canvas 注册。
+- `read_image` 与画布 `image`（含脚本 / `.canvas` DSL）支持导入外部图片：`http(s)` URL 与 `data:image` base64，远程下载 15 秒超时、单张最大 40MB，并在内存缓存 10 分钟避免重绘时重复下载。
 - 新增 `read_image` 工具：从 workspace 相对路径或本机绝对路径读取 PNG/JPEG/WebP/GIF/BMP/SVG，可等比缩放，外部图片自动复制到 `workspace/images/` 并显示在对话中。
 - Ore API 1.9.0：新增 `ore.canvas`（`create/draw/get/list/remove/imageUrl`）与 `/api/canvas/*` 接口，widget 与扩展可直接调用服务端画布。
 - 新增 `chart` 工具：用 Chart.js 在对话中直接展示柱状、折线、饼图、环形、雷达、极坐标、散点与气泡图；支持内联 `data`（记录数组 / `{labels,datasets}` / `{labels,series}`）或读取 `workspace/` 内的 `.json` / `.csv` / `.tsv`。

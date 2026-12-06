@@ -307,9 +307,9 @@ export const TOOL_DEFS = [
                 op: { type: 'string', enum: ['rect', 'circle', 'ellipse', 'line', 'bezier', 'spline', 'curve', 'polygon', 'polyline', 'arc', 'star', 'plot', 'implicit', 'text', 'path', 'image', 'background', 'clear', 'script', 'call', 'shape'], description: '操作类型，必填' },
               },
             },
-            description: 'draw：操作数组，每个元素必须带 op 字段；也可以是 JSON 字符串。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、ellipse{x,y,w,h}（x,y 为左上角）或 ellipse{cx,cy,rx,ry}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、bezier{points:[[x1,y1],[c1x,c1y],[c2x,c2y],[x2,y2]]} 或 bezier{x1,y1,c1x,c1y,c2x,c2y,x2,y2}（三次贝塞尔曲线）、spline/curve{points:[[x,y],...],closed?,tension?,stroke?}（经过所有点的平滑多点曲线）、polygon/polyline{points:[[x,y],...],fill?,stroke?}、arc{x,y,r,start?,end?,pie?,fill?,stroke?}（弧度）、star{x,y,outerR,points?,innerR?,rotation?,fill?,stroke?}、call/shape{name,args?:[...]}（调用 action=def 定义的图形）、plot{expression,variable?（默认 x）,xmin?,xmax?,ymin?,ymax?,samples?,x?,y?,w?,h?,stroke?/color?,lineWidth?,dash?}（绘制 y=f(x)，自动确定纵轴范围；也可用 curves:[{expression,color?},...] 画多条彩色曲线）、implicit{expression（如 x^2+y^2=1）,variable?,xmin?,xmax?,ymin?,ymax?,samples?,colors?,stroke?}（用 nerdamer 解出 y 分支绘制二维隐式曲线）、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)，图片 path 支持 workspace 相对路径或绝对路径',
+            description: 'draw：操作数组，每个元素必须带 op 字段；也可以是 JSON 字符串。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、ellipse{x,y,w,h}（x,y 为左上角）或 ellipse{cx,cy,rx,ry}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、bezier{points:[[x1,y1],[c1x,c1y],[c2x,c2y],[x2,y2]]} 或 bezier{x1,y1,c1x,c1y,c2x,c2y,x2,y2}（三次贝塞尔曲线）、spline/curve{points:[[x,y],...],closed?,tension?,stroke?}（经过所有点的平滑多点曲线）、polygon/polyline{points:[[x,y],...],fill?,stroke?}、arc{x,y,r,start?,end?,pie?,fill?,stroke?}（弧度）、star{x,y,outerR,points?,innerR?,rotation?,fill?,stroke?}、call/shape{name,args?:[...]}（调用 action=def 定义的图形）、plot{expression,variable?（默认 x）,xmin?,xmax?,ymin?,ymax?,samples?,x?,y?,w?,h?,stroke?/color?,lineWidth?,dash?}（绘制 y=f(x)，自动确定纵轴范围；也可用 curves:[{expression,color?},...] 画多条彩色曲线）、implicit{expression（如 x^2+y^2=1）,variable?,xmin?,xmax?,ymin?,ymax?,samples?,colors?,stroke?}（用 nerdamer 解出 y 分支绘制二维隐式曲线）、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}（path 支持 workspace 相对路径、本机绝对路径、http(s) URL 或 data:image base64）、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)',
           },
-          code: { type: 'string', description: 'script：执行的 JS/DSL 代码。可用 ctx、canvas、width、height；图形函数可直接调用 rect/circle/ellipse/line/bezier/spline/curve/polygon/polyline/arc/star/plot/implicit/text/path/image/clear/background/call/draw/loadImage，也可用 ore.* 等价写法；支持 def name(x,y){...} 定义图形、import "other.canvas" 引入其他画布文件，以及 if/for/while/let 等 JS 控制流与计算；异步可用 await，例如 await image("a.png", 10, 10, 80, 80)' },
+          code: { type: 'string', description: 'script：执行的 JS/DSL 代码。可用 ctx、canvas、width、height；图形函数可直接调用 rect/circle/ellipse/line/bezier/spline/curve/polygon/polyline/arc/star/plot/implicit/text/path/image/clear/background/call/draw/loadImage，也可用 ore.* 等价写法；支持 def name(x,y){...} 定义图形、import "other.canvas" 引入其他画布文件，以及 if/for/while/let 等 JS 控制流与计算；异步可用 await，例如 await image("https://example.com/a.png", 10, 10, 80, 80)（支持 URL / data URI / 本地路径）' },
           name: { type: 'string', description: 'def：图形名（如 apple）；call 操作里也用它引用' },
           params: { type: 'string', description: 'def：参数列表，如 "x, y, scale = 1"；也可传数组 ["x","y","scale = 1"]' },
           body: { type: 'string', description: 'def：图形绘制代码（JS/DSL），可调用其他图形函数；传 null 删除该定义' },
@@ -326,11 +326,11 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'read_image',
-      description: '读取本地图片并显示在对话中。path 可以是 workspace 相对路径或本机绝对路径，支持 png/jpg/webp/gif/bmp/svg；返回图片尺寸、格式与大小，外部图片会复制到 workspace/images/ 后展示。',
+      description: '读取图片并显示在对话中。path 支持 workspace 相对路径、本机绝对路径、http(s) 图片 URL 或 data:image base64；支持 png/jpg/webp/gif/bmp/svg；返回图片尺寸、格式与大小，外部图片会复制到 workspace/images/ 后展示。',
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: '图片路径：workspace 相对路径（如 images/a.png）或绝对路径（如 /Users/me/a.png）' },
+          path: { type: 'string', description: '图片路径：workspace 相对路径、本机绝对路径、http(s) 图片 URL 或 data:image base64' },
           title: { type: 'string', description: '显示标题，默认使用文件名' },
           max_width: { type: 'number', description: '可选：宽度超过该值时等比缩小（输出 PNG）' },
           show: { type: 'boolean', description: '是否显示在对话中，默认 true' },
@@ -2046,19 +2046,22 @@ async function execReadImage(args, ctx) {
   if (!src) throw new Error('请提供图片路径');
   const maxWidth = Math.max(0, Number(args?.max_width) || 0);
   const info = await canvas.readLocalImage(src, { maxWidth });
-  const title = String(args?.title || path.basename(info.abs) || '图片').slice(0, 80);
+  const title = String(args?.title || info.name || path.basename(info.abs) || '图片').slice(0, 80);
 
   let rel = '';
-  if (!path.isAbsolute(src) && !maxWidth) {
+  if (!path.isAbsolute(src) && !maxWidth && !info.remote) {
     const maybe = src.replace(/^workspace\//, '');
     try {
       if (workspace.safePath(maybe) === info.abs) rel = maybe;
     } catch { /* 复制到 workspace */ }
   }
   if (!rel) {
-    const base = path.basename(info.abs, path.extname(info.abs)).replace(/[^\w.-]+/g, '_').slice(0, 40) || 'image';
+    const nameForFile = info.name || path.basename(info.abs);
+    const base = path.basename(nameForFile, path.extname(nameForFile)).replace(/[^\w.-]+/g, '_').slice(0, 40) || 'image';
     let mtime = 0;
-    try { mtime = fs.statSync(info.abs).mtimeMs; } catch { /* ignore */ }
+    if (!info.remote) {
+      try { mtime = fs.statSync(info.abs).mtimeMs; } catch { /* ignore */ }
+    }
     const hash = crypto.createHash('sha1').update(`${info.abs}|${mtime}|${maxWidth}`).digest('hex').slice(0, 8);
     const ext = info.ext === 'jpeg' ? 'jpg' : info.ext;
     rel = `images/${base}-${hash}.${ext}`;
