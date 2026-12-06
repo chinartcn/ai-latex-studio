@@ -1,0 +1,57 @@
+# 更新日志
+
+本项目的重要变更记录在此文件中。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
+
+## 发版策略
+
+- **不逐提交、不逐版本发布**：日常修复与功能先合入 `main`，通过 `./update.sh` 或设置页「检查更新」拉取。
+- 积累约 **3–5 个功能版本**，或出现需要明确告知用户的破坏性变更 / 重要修复时，再统一打 tag、发布 GitHub Release 与离线运行包。
+- 发布时同步更新本文件的版本段落，并把 `[Unreleased]` 中已完成的内容归入新版本。
+
+## [Unreleased]
+
+暂无。
+
+## [1.1.2] - 2026-12-06
+
+### 修复
+
+- 扩展创建的悬浮窗现在属于扩展本身，在**所有会话**中可见；切换对话后，扩展按钮仍能打开、更新和关闭同一个窗口。
+- `ore.pageAction('openWindow', …)` 与 `ctx.hooks.emit('ui:openWindow', …)` 创建的窗口会记录 `extId`，不再被当前会话的窗口列表过滤。
+- 普通 `render_ui` 组件仍按会话隔离，不受影响。
+
+### 构建
+
+- 修复 `scripts/build-release.sh` 使用 `npm ci --prefix` 可能误删根目录 `node_modules` 的问题，改为在输出目录内执行。
+
+## [1.1.1] - 2026-12-06
+
+### 新增
+
+- **离线运行包**：`npm run release:zip` 生成 `ai-latex-studio-<version>-runtime.zip`，包含构建后的前端、打包后的服务端、生产依赖与 Tectonic 宏包缓存，解压即用、无需 `npm install`。
+- **一键安装**：`install.sh` 自动检查并安装 git / Node，克隆源码后执行 `setup.sh`；支持 Gitee 镜像回退。
+- **应用内更新**：设置页「检查更新 / 关于」面板，支持拉取代码、按需构建并重启，实时显示更新日志。
+- **工具历史自动压缩**：默认每 15 轮清理一次工具调用明细，保留最近 10 轮；支持设置开关与扩展 `history:compact` 钩子自定义，也可手动压缩。
+- **产物集合卡片** `show_artifacts`：在对话内集中展示多个产物，支持应用内查看文本、Markdown、SVG 与图片。
+- Widget 运行时新增 `ore.readFile` / `ore.readText` / `ore.readJSON`，可直接读取 workspace 文件。
+- 窗口面板支持批量删除、回收站与恢复。
+- 命令面板改为聊天栏上方内联面板，支持关闭与移动端退出。
+- 工具调用参数流式展示；长对话折叠更早轮次；编辑重发替换原提问。
+
+### 修复
+
+- 修复沙箱 iframe 内无法下载的问题，`ore.download` 改由宿主页面触发。
+- 修复悬浮窗尺寸/位置可能超出屏幕、关闭按钮不可见的问题，窗口缩放时自动重算。
+- 修复产物卡片 workspace 文件、Lit 模板挂载、窗口 resize 参数兼容等问题。
+- 修复 Tailwind 子集编译在无 utility 时误报警告、`zip.file is not a function` 等问题。
+- 界面脚本报错后自动回传给 AI 修复。
+- 修复会话列表折叠后当前旧会话导致显示异常。
+
+### 安全与许可
+
+- 新增 MIT `LICENSE` 与 `NOTICE`，补充第三方组件、字体与 GPL 聚合说明。
+- `update.json` 支持 `disabled: true`，离线运行包写死禁用在线更新，并在前端与 `update.sh` 中拦截。
+
+## [1.1.0]
+
+初始公开版本：React + Showdown + Ore UI 前端、Node.js/Express 后端，支持 TikZ / neuralnetwork 编译为 SVG、多轮对话持久化、OpenAI 兼容网关。Widget / 悬浮窗、扩展系统、命令面板等能力在 1.1.0 周期内陆续加入。

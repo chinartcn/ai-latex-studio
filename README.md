@@ -427,6 +427,10 @@ macOS Apple Silicon 用 `node-tectonic-darwin-arm64`，Windows x64 用 `node-tec
 
 ---
 
+## 更新日志
+
+版本变更、发版策略与历史记录见 [CHANGELOG.md](CHANGELOG.md)。项目不逐版本发布，通常积累若干功能版本后再统一打 tag 并发布 Release。
+
 ## 许可
 
 本项目原创代码以 **MIT License** 发布，完整文本见 [LICENSE](LICENSE)；第三方组件、字体与商标声明汇总在 [NOTICE](NOTICE)。
