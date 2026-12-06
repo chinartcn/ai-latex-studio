@@ -899,7 +899,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   if (replaceMessageId && !store.truncateFrom(c.id, replaceMessageId)) {
     return res.status(404).json({ error: '要替换的消息不存在' });
   }
-  const history = c.messages.map(({ role, content, attachments: att, ask }) => ({ role, content, attachments: att, ask }));
+  const historyMessages = c.messages.map(({ role, content, attachments: att, ask }) => ({ role, content, attachments: att, ask }));
   const userMsg = store.appendMessage(c.id, 'user', text, attachments.length ? { attachments } : {});
   // 上一轮非阻塞 UI 的回调，以及本会话已有组件，注入给模型
   const uiContext = {
@@ -909,7 +909,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       placement: w.placement || 'inline',
     })),
   };
-  const messages = buildMessages(history, text, s.EXTRA_SYSTEM_PROMPT, attachments, uiContext);
+  const messages = buildMessages(historyMessages, text, s.EXTRA_SYSTEM_PROMPT, attachments, uiContext);
   // 上一轮结束后子 agent 发回的消息，在下一次对话开始时补进上下文
   const pendingAgent = agents.takeMessages(c.id, 'main');
   if (pendingAgent.length) messages.push({ role: 'user', content: agents.formatMessages(pendingAgent) });
