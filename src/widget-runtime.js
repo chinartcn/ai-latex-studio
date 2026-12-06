@@ -529,6 +529,8 @@
   ore.page = ore.pageAction;
   // 常用兜底：避免 data 缺字段时 x.map 直接抛错
   ore.array = function (v) { return Array.isArray(v) ? v : []; };
+  // HTML 转义（survey/todo 模板等内部脚本也会用到）
+  ore.esc = esc;
 
   /* ============================ 1.2.0 新增 API ============================ */
   var ORE_VERSION = '1.5.0';

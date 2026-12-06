@@ -19,7 +19,7 @@
 每个组件一行：
 
 ```
-- widget_id=ui_xxx 标题「满意度调查」模板=survey 模式=blocking 状态=answered 版本=2 更新=2026-...；最近回调：submit(已交付)
+- widget_id=3f2a9c1b4d5e6f70 标题「满意度调查」模板=survey 模式=blocking 状态=answered 版本=2 更新=2026-...；最近回调：submit(已交付)
 ```
 
 末尾提示：需要修改或再次展示时，用 `render_ui` 并传对应的 `widget_id`。

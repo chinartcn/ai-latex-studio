@@ -341,3 +341,13 @@ var mode = await ore.store.get('mode');
 - 文件只能读 workspace 内相对路径，大小上限 256KB。
 - `html` 中的 `<script>` 会延迟到运行环境之后执行；更推荐把逻辑写在 `js` 里。
 - 不要依赖未列出的组件名；只用上面的 API。
+
+## 常见错误
+
+- **漏传 `mode`**：`title` / `mode` 都是必填；`blocking` 会一直等到用户操作或 10 分钟超时。
+- **`mount` 之前查 DOM**：`document.getElementById(...)` 拿到 `null`；先 `ore.mount(...)`，再绑定/查询。
+- **直接对 `data` 字段 `.map`**：字段缺失会报错；先用 `ore.array()` 兜底。
+- **没定义 `render` 函数**：`js` 里必须是 `function render({ore, data, widget}) {...}`（或 `window.render = ...`），否则界面空白。
+- **使用未内置的前端框架/图表库**：运行时只内置 Lit、JSZip、KaTeX、Ore UI、Tailwind；需要其它库先用 `ore.importJS()` 加载 workspace 里的脚本。
+- **修改界面忘记传 `widget_id`**：会新建重复组件；修改前先 `list_ui`。
+- **在悬浮窗里自己实现整窗拖动**：与平台拖动冲突；只对内层元素用 `ore.drag`。

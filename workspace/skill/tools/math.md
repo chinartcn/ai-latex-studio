@@ -11,6 +11,7 @@
 | `code` | string | 二选一 | `.math` 脚本内容 |
 | `file` | string | 二选一 | `workspace/` 内的 `.math` 文件路径 |
 | `render` | boolean | 否 | 默认 `false`，只求解不画图；`true` 时只渲染最后一个符号结果 |
+| `timeout` | number | 否 | 执行超时（秒），默认 30，范围 0.5–600 |
 
 `code` 与 `file` 同时提供时使用 `code`。
 

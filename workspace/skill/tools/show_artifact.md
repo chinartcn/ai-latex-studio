@@ -58,6 +58,14 @@ id 不存在时返回：`未找到产物：...。可先调用 list_artifacts 查
 - 只是展示，不修改产物本身；要重新编译或再次运行用 `reuse_artifact`。
 - 与 `render_ui` 的区别：`show_artifact` 是**只读展示卡**；`render_ui` 用于可交互界面。
 
+## 常见错误
+
+- **不支持 http(s) URL**：`id` 只能是会话产物 id、workspace 相对路径或 `file:路径`；网盘/网页链接请先下载到 workspace。
+- **路径写成绝对路径**：`/home/...`、`C:\...` 会被拒绝；写相对 workspace 的路径，如 `figures/a.svg`。
+- **换会话后找不到旧产物**：产物按会话隔离，需要回到原会话或用 workspace 文件路径。
+- **对不存在/拼错的 id 反复重试**：先 `list_artifacts` 或 `fs_list` 确认。
+- **把 `show_artifacts` 当成 `show_artifact` 传单个 id**：集合卡片必须传 `items` 数组。
+
 ## 集合卡片：`show_artifacts`
 
 把多个产物汇总到一张「产物集合卡片」，每项可单独查看 / 下载，支持混用会话产物与 workspace 文件路径。

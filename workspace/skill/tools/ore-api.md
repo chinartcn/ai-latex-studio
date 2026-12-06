@@ -373,8 +373,9 @@ var text = await zip2.file('readme.txt').async('string');
 | `ore.features` | 特性对象 |
 | `ore.supports(name)` | `boolean`，如 `supports('state')` `supports('store')` `supports('oreui')` |
 | `ore.array(v)` | `Array.isArray(v) ? v : []`，防止 `.map` 抛错 |
-| `ore.widget` / `ore.data` | 当前 widget 元信息 / 渲染传入的 `data` |
-| `ore.esc(v)` | HTML 转义 |
+| `ore.esc(v)` | HTML 转义，返回安全字符串 |
+
+> 注意：`ore.widget` / `ore.data` **不存在**。渲染函数参数里直接取 `widget` / `data`。
 
 ---
 

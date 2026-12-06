@@ -21,11 +21,11 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'list_artifacts',
-      description: '列出当前对话里所有带 id 的产物：后台任务（job_）、LaTeX/数学图（math_）、SVG（svg_）、交互界面（widget id）、提问（ask_）。',
+      description: '列出当前对话里所有带 id 的产物：后台任务（job_）、LaTeX/数学图（math_）、SVG（svg_）、交互界面（widget id）、上传文件、提问（ask_）。',
       parameters: {
         type: 'object',
         properties: {
-          kind: { type: 'string', enum: ['job', 'latex', 'svg', 'ui', 'ask'], description: '可选：只看某一类' },
+          kind: { type: 'string', enum: ['job', 'latex', 'svg', 'ui', 'ask', 'file'], description: '可选：只看某一类' },
           limit: { type: 'number', description: '最多列出多少个，默认 60' },
         },
       },
@@ -445,7 +445,6 @@ export const TOOL_DEFS = [
           widget_id: { type: 'string', description: '要关闭的组件 id（也可写成 ui_id）' },
           ui_id: { type: 'string', description: 'widget_id 的别名' },
         },
-        required: ['widget_id'],
       },
     },
   },
@@ -508,7 +507,7 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'ext_list',
-      description: '列出已安装的扩展（插件）及其启用状态、钩子和 UI 注入位置。编写或管理扩展前先调用。',
+      description: '列出已安装的扩展（插件）及其启用状态与 UI 注入位置。编写或管理扩展前先调用。',
       parameters: { type: 'object', properties: {} },
     },
   },

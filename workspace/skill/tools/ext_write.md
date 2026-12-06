@@ -88,6 +88,7 @@
 - `ore.clipboard.write(text)` / `ore.clipboard.read()`：读写剪贴板。
 - `ore.pickFile({ accept, multiple })`：选择文件并上传，返回 `{ files, path, absPath }`；
 - `ore.openLink(url)`：在宿主新标签页打开 http/https 链接（沙箱内 `window.open` 会被拦截，请用这个）；
+- `ore.download(filename, contentOrBlob, mime?)`：触发下载（扩展页面也可用，Blob / ArrayBuffer / 文本均可）。
 - `ore.importJS(path, { module })`：加载 `workspace/` 里写好的本地 JS（页面与 workspace 同源）；
 - `ore.tailwind(classes?)`：手动刷新 Tailwind；扩展页面的 class 也会自动增量编译；
 - `ore.lit` / `window.Lit`：Lit 运行时（`html` / `OreElement` / `repeat` …），可在扩展页面直接写自定义元素组件，见 [lit.md](lit.md)。
@@ -99,9 +100,9 @@ await ore.updateWidget('w_xxx', { data: { progress: 42 } });
 await ore.notify({ title: '任务完成', body: '导出成功' });
 ```
 
-> 扩展页面只提供上面这些 `ore` 方法（`requestAI/openWindow/openLink/importJS/tailwind/lit/pageAction/emit/getInfo/getStore/updateWidget/notify/postMessage/onMessage/onPush/pickFile/clipboard`）。
+> 扩展页面只提供上面这些 `ore` 方法（`requestAI/openWindow/openLink/importJS/tailwind/lit/pageAction/emit/getInfo/getStore/updateWidget/notify/postMessage/onMessage/onPush/pickFile/clipboard/download`）。
 > 扩展页面可直接使用 Tailwind class，平台会自动按需编译，无需引入 CSS 文件。
-> `ore.state/form/toast/confirm/store/theme/icon/download/debug` 等完整运行时 API **只在内联 widget / 悬浮窗里可用**。
+> `ore.state/form/toast/confirm/store/theme/icon/debug` 等完整运行时 API **只在内联 widget / 悬浮窗里可用**（`download` 在扩展页面由宿主转发，可用）。
 > 需要复杂交互时，用 `ore.openWindow({ title, html, js })` 创建一个 widget，在 widget 内使用完整 API（见 [ore-api.md](ore-api.md)）。
 > 扩展自己的数据请用 `ctx.store`（入口）或 `ore.getStore()` / `ore:store`（页面），不要用 `ore.store`。
 
@@ -155,7 +156,7 @@ export function activate(ctx) {
 }
 ```
 
-内置观察钩子：`chat:start`、`chat:done`、`chat:error`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`history:compacted`、`conversation:create`。
+内置观察钩子：`chat:start`、`chat:done`、`chat:error`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`history:compacted`、`conversation:create`；另有可改写钩子 `history:compact`（见下）。
 
 ### 自定义工具历史压缩（`history:compact`）
 
@@ -180,3 +181,12 @@ export function activate(ctx) {
 ## 返回
 
 保存结果、扩展状态与文件列表。启用时会立即加载，并在页面槽位中出现 UI。
+
+## 常见错误
+
+- **id 不合法**：只能字母数字开头，包含字母数字、点、下划线、短横线，最长 64；不要用中文或空格。
+- **`enabled:true` 但没写入口文件**：默认入口是 `index.js` 且必须导出 `activate(ctx)`；缺失时状态会显示「入口文件不存在：index.js」。
+- **`files[].path` 越界**：只能是扩展目录内的相对路径，禁止 `../` 或绝对路径。
+- **manifest.ui 的 `page` 写错**：必须是扩展内 HTML 相对路径（如 `ui/panel.html`），且文件要在 `files` 里同时写入。
+- **面板里用 `ore.store`**：扩展页面没有 widget 的 `ore.store`；读扩展数据用 `ore.getStore()` / `window.__ORE_EXT_STORE__`，写数据在入口里用 `ctx.store`。
+- **钩子里做重活**：`tool:after`、`message:assistant` 等钩子会等待完成；耗时任务用 `ctx.setTimeout` 延后执行，避免拖慢对话。

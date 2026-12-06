@@ -279,7 +279,7 @@ $$
 | `web_search` | 联网搜索最新信息 | `query`；`max_results?`；`site?`；`filetype?`；`time_range?`；`topic?`；`include_answer?` | 标题/链接/时间/摘要 |
 | `web_fetch` | 抓取公网网页并提取正文 | `url`；`max_chars?` | 标题 + 正文纯文本 |
 | `shell` | 在权限范围内执行 shell 命令（需用户在聊天栏下方开启） | `command`；`timeout_ms?`；`cwd?` | stdout/stderr 与退出码 |
-| `ext_list` | 列出已安装扩展及其钩子/UI | 无 | 扩展列表 |
+| `ext_list` | 列出已安装扩展及其启用状态/UI | 无 | 扩展列表 |
 | `ext_write` | 创建或更新扩展（manifest + 文件） | `id`；`name?` `description?` `version?` `enabled?` `manifest?` `files?` | 扩展状态 |
 | `ext_manage` | 启停/删除/导出/安装扩展 | `action`；`id?`；`zip_path?` | 操作结果 |
 | `math_eval` | 用 mathjs 做普通数值计算 | `expression`；`variables?` | 数值结果 |
@@ -297,7 +297,7 @@ $$
 | `agent_send` | 给主 agent 或其它子 agent 发消息 | `to`（`main`/agent_id/名称）；`message` | 发送结果 |
 | `agent_inbox` | 读取发给自己的 agent 消息 | `wait_ms?` | 消息列表 |
 | `agent_list` | 列出本会话子 agent 状态 | 无 | 子 agent 列表 |
-| `list_artifacts` | 列出本会话所有带 id 的产物 | `kind?`；`limit?` | 后台任务/LaTeX/SVG/界面/提问 |
+| `list_artifacts` | 列出本会话所有带 id 的产物 | `kind?`；`limit?` | 后台任务/LaTeX/SVG/界面/文件/提问 |
 | `inspect_artifact` | 按 id 查看产物详情 | `id` | 任务进度/源码/问答 |
 | `reuse_artifact` | 按 id 再次调用产物 | `id`；`background?`；`timeout_ms?` | 重跑/重新编译/重新展示 |
 | `remember` | 写入长期记忆 | `title`（必填）；`content`；`tags?` | 确认信息 |

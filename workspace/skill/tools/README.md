@@ -45,7 +45,7 @@
 
 | 工具 | 一句话说明 | 文档 |
 | --- | --- | --- |
-| `ext_list` | 列出已安装扩展、钩子与 UI 槽位 | [ext_list.md](ext_list.md) |
+| `ext_list` | 列出已安装扩展、启用状态与 UI 槽位 | [ext_list.md](ext_list.md) |
 | `ext_write` | 创建或更新扩展（manifest + 文件） | [ext_write.md](ext_write.md) |
 | `ext_manage` | 启停 / 删除 / 导出 / 安装扩展 | [ext_manage.md](ext_manage.md) |
 
@@ -74,7 +74,8 @@
 | `math_` | `latex_render` / `math_plot` / `math_symbolic` / `math` 的编译结果 |
 | `svg_` | 消息中的 SVG 代码块 |
 | `ask_` | `ask_user` 提问 |
-| 其他（如 `ui_`） | `render_ui` 创建的组件 |
+| 上传文件 id（无固定前缀） | 用户上传的图片 / 文档 / zip 等，出现在 `list_artifacts` 的 `file` 类别 |
+| 16 位十六进制（如 `3f2a9c1b4d5e6f70`） | `render_ui` 创建的组件 |
 
 ## 通用建议
 

@@ -97,3 +97,11 @@ sum = 15
 - 后台任务状态：`running`、`done`、`error`、`timeout`、`interrupted`。
 - 用 `inspect_artifact` 查看进度，`reuse_artifact` 重跑，`list_artifacts` 列出所有任务。
 - 避免在代码里写死大段输出；用文件保存结果再用 `fs_read` 读取。
+
+## 常见错误
+
+- **误以为 `cwd` 是 `.runtime`**：进程工作目录是 `workspace/`，`fs.writeFileSync('out/x.json')` 会写到 `workspace/out/x.json`；脚本文件本身在 `.runtime/`，所以 `import '../libs/helper.js'` 才能引用 workspace 根目录。
+- **ESM 里用 `__dirname`**：`__dirname` 是 `.runtime/` 而不是 workspace；需要工作区路径时用 `process.cwd()`。
+- **忘了 `allow_child_process`**：`python` / `ffmpeg` / `git` 等子进程默认被权限模型拒绝，需要显式传 `true` 并等待用户确认。
+- **长任务放前台**：超过前台超时会被杀；用 `background:true`，再 `inspect_artifact` 或让用户看底部任务栏。
+- **输出过多**：stdout 只保留前约 20000 字符；大结果写入文件。

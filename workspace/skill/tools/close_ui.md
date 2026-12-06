@@ -6,7 +6,7 @@
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `widget_id` | string | 是 | 要关闭的组件 id（别名 `ui_id`） |
+| `widget_id` | string | 是（或用 `ui_id` 代替） | 要关闭的组件 id（别名 `ui_id`） |
 
 ## 返回
 
