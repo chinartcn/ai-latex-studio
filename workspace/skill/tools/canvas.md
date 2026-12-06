@@ -108,4 +108,5 @@
 - 默认字体 `Minecraft`；`Minecraft Ten` 可用于标题类文字。中文字符会自动回退到系统字体。
 - `image` 与 `ore.image` / `ore.loadImage` 支持 workspace 相对路径或本机绝对路径（最大 40MB）。
 - 单次最多 200 个操作，单张画布最多 5000 个操作；保存路径限制在 `workspace/` 内。
+- `@napi-rs/canvas` 为可选依赖并延迟加载：缺少当前平台原生绑定时服务仍可启动，仅画布工具返回安装提示（Android arm64 可安装 `@napi-rs/canvas-android-arm64`；32 位 arm 暂无官方绑定）。
 - 也提供 HTTP API 与 `ore.canvas`，见 [ore-api.md](ore-api.md#87-服务端画布napi-rs-canvas)。

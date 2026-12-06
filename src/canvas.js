@@ -2,12 +2,32 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import vm from 'node:vm';
-import { createCanvas, GlobalFonts, loadImage, Path2D } from '@napi-rs/canvas';
 import { PATHS } from './config.js';
 import * as workspace from './workspace.js';
 
 /* 服务端画布：@napi-rs/canvas 渲染，画布以 JSON 操作序列持久化，
-   可先创建空画布，之后多次追加绘制，最后输出 PNG。默认字体为内置 Minecraft。 */
+   可先创建空画布，之后多次追加绘制，最后输出 PNG。默认字体为内置 Minecraft。
+   原生模块延迟加载：缺少当前平台的原生绑定时，服务仍可启动，仅画布工具报错。 */
+
+let native = null;
+let nativeFailure = null;
+
+async function getNative() {
+  if (native) return native;
+  if (nativeFailure) throw nativeFailure;
+  try {
+    native = await import('@napi-rs/canvas');
+    return native;
+  } catch (e) {
+    nativeFailure = new Error(
+      `服务端画布不可用：${process.platform}-${process.arch} 缺少 @napi-rs/canvas 原生模块。` +
+      '请安装对应平台的可选依赖（Android arm64 为 @napi-rs/canvas-android-arm64；' +
+      '当前若为 32 位 arm，则没有官方绑定，需改用 64 位 Node）。' +
+      `原始错误：${e.message}`,
+    );
+    throw nativeFailure;
+  }
+}
 
 const DIR = path.join(PATHS.data, 'canvases');
 const MAX_SIZE = 2048;
@@ -20,7 +40,7 @@ const PNG_REL_DIR = 'canvas';
 
 let fontsReady = false;
 
-export function ensureFonts() {
+export function ensureFonts(n) {
   if (fontsReady) return;
   const dir = path.join(PATHS.root, 'vendor', 'oreui', 'assets', 'fonts');
   const list = [
@@ -28,7 +48,7 @@ export function ensureFonts() {
     ['minecraft-ten.woff2', 'Minecraft Ten'],
   ];
   for (const [file, family] of list) {
-    try { GlobalFonts.registerFromPath(path.join(dir, file), family); } catch { /* 字体缺失时用系统字体 */ }
+    try { n.GlobalFonts.registerFromPath(path.join(dir, file), family); } catch { /* 字体缺失时用系统字体 */ }
   }
   fontsReady = true;
 }
@@ -115,7 +135,6 @@ export function setCanvasWidgetId(id, widgetId) {
 }
 
 export function addCanvasOps(id, ops) {
-  ensureFonts();
   const doc = getCanvasDoc(id);
   if (!doc) throw new Error(`画布不存在：${id}`);
   const list = Array.isArray(ops) ? ops : [ops];
@@ -173,38 +192,40 @@ function readImageBuffer(p) {
 }
 
 /** 画布内可用的绘图助手，供 script 操作 / 直接 JS 使用 */
-export function createCanvasHelpers(ctx) {
+export function createCanvasHelpers(ctx, n) {
   const canvas = ctx.canvas;
+  const draw = (op) => applyOp(ctx, op, n);
   const api = {
     ctx,
     canvas,
     width: canvas.width,
     height: canvas.height,
     font: DEFAULT_FONT,
-    op: (op) => applyOp(ctx, op),
-    clear: () => applyOp(ctx, { op: 'clear' }),
-    background: (color) => applyOp(ctx, { op: 'background', color }),
-    rect: (x, y, w, h, opts) => applyOp(ctx, { op: 'rect', x, y, w, h, ...(opts || {}) }),
-    circle: (x, y, r, opts) => applyOp(ctx, { op: 'circle', x, y, r, ...(opts || {}) }),
-    line: (x1, y1, x2, y2, opts) => applyOp(ctx, { op: 'line', x: x1, y: y1, x2, y2, ...(opts || {}) }),
-    text: (text, x, y, opts) => applyOp(ctx, { op: 'text', text, x, y, ...(opts || {}) }),
-    path: (d, opts) => applyOp(ctx, { op: 'path', d, ...(opts || {}) }),
-    image: (p, x, y, w, h) => applyOp(ctx, { op: 'image', path: p, x, y, w, h }),
+    op: draw,
+    clear: () => draw({ op: 'clear' }),
+    background: (color) => draw({ op: 'background', color }),
+    rect: (x, y, w, h, opts) => draw({ op: 'rect', x, y, w, h, ...(opts || {}) }),
+    circle: (x, y, r, opts) => draw({ op: 'circle', x, y, r, ...(opts || {}) }),
+    line: (x1, y1, x2, y2, opts) => draw({ op: 'line', x: x1, y: y1, x2, y2, ...(opts || {}) }),
+    text: (text, x, y, opts) => draw({ op: 'text', text, x, y, ...(opts || {}) }),
+    path: (d, opts) => draw({ op: 'path', d, ...(opts || {}) }),
+    image: (p, x, y, w, h) => draw({ op: 'image', path: p, x, y, w, h }),
     loadImage: async (p) => {
       const { buffer } = readImageBuffer(p);
-      return loadImage(buffer);
+      return n.loadImage(buffer);
     },
   };
   return api;
 }
 
 /** 执行画布 JS（可 await；ctx / canvas / ore 均可直接使用） */
-export async function runCanvasScript(ctx, code, { canvasId } = {}) {
-  ensureFonts();
+export async function runCanvasScript(ctx, code, { canvasId, native: nativeModule } = {}) {
+  const n = nativeModule || await getNative();
+  ensureFonts(n);
   const src = String(code || '').trim();
   if (!src) throw new Error('js 不能为空');
   if (src.length > MAX_SCRIPT_CHARS) throw new Error(`js 过长（最多 ${MAX_SCRIPT_CHARS} 字符）`);
-  const helpers = createCanvasHelpers(ctx);
+  const helpers = createCanvasHelpers(ctx, n);
   const sandbox = {
     console,
     Math,
@@ -233,7 +254,7 @@ export async function runCanvasScript(ctx, code, { canvasId } = {}) {
   return fn(ctx, ctx.canvas, helpers, ctx.canvas.width, ctx.canvas.height);
 }
 
-async function applyOp(ctx, op) {
+async function applyOp(ctx, op, n) {
   const alpha = op.alpha === undefined ? 1 : Math.max(0, Math.min(1, Number(op.alpha) || 0));
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -273,7 +294,7 @@ async function applyOp(ctx, op) {
     }
     case 'path': {
       if (!op.d) throw new Error('path 操作需要 d');
-      const p = new Path2D(String(op.d));
+      const p = new n.Path2D(String(op.d));
       if (op.fill) { ctx.fillStyle = String(op.fill); ctx.fill(p); }
       if (op.stroke) {
         ctx.strokeStyle = String(op.stroke);
@@ -296,14 +317,14 @@ async function applyOp(ctx, op) {
     }
     case 'image': {
       const { buffer } = readImageBuffer(op.path);
-      const img = await loadImage(buffer);
+      const img = await n.loadImage(buffer);
       const w = Number(op.w ?? op.width) || img.width;
       const h = Number(op.h ?? op.height) || img.height;
       ctx.drawImage(img, x, y, w, h);
       break;
     }
     case 'script':
-      await runCanvasScript(ctx, String(op.code || ''), { canvasId: op.canvasId });
+      await runCanvasScript(ctx, String(op.code || ''), { canvasId: op.canvasId, native: n });
       break;
     default:
       throw new Error(`不支持的操作：${op.op}`);
@@ -313,16 +334,17 @@ async function applyOp(ctx, op) {
 
 /** 渲染画布为 PNG / JPEG / WebP buffer */
 export async function renderCanvasPng(id, { format = 'png' } = {}) {
-  ensureFonts();
+  const n = await getNative();
+  ensureFonts(n);
   const doc = getCanvasDoc(id);
   if (!doc) throw new Error(`画布不存在：${id}`);
-  const canvas = createCanvas(doc.width, doc.height);
+  const canvas = n.createCanvas(doc.width, doc.height);
   const ctx = canvas.getContext('2d');
   if (doc.background && String(doc.background) !== 'transparent') {
     ctx.fillStyle = String(doc.background);
     ctx.fillRect(0, 0, doc.width, doc.height);
   }
-  for (const op of doc.ops) await applyOp(ctx, op);
+  for (const op of doc.ops) await applyOp(ctx, op, n);
   const fmt = ['png', 'jpeg', 'webp', 'avif'].includes(String(format).toLowerCase())
     ? String(format).toLowerCase()
     : 'png';
@@ -357,7 +379,8 @@ export async function readLocalImage(p, { maxWidth } = {}) {
   if (ext === 'svg' || buffer.slice(0, 400).toString('utf8').includes('<svg')) {
     return { abs, ext: 'svg', size, width: 0, height: 0, buffer };
   }
-  const img = await loadImage(buffer);
+  const n = await getNative();
+  const img = await n.loadImage(buffer);
   let out = buffer;
   let outExt = ext;
   let width = img.width;
@@ -366,7 +389,7 @@ export async function readLocalImage(p, { maxWidth } = {}) {
   if (limit > 0 && width > limit) {
     width = Math.max(1, Math.round(limit));
     height = Math.max(1, Math.round((img.height * width) / img.width));
-    const c = createCanvas(width, height);
+    const c = n.createCanvas(width, height);
     c.getContext('2d').drawImage(img, 0, 0, width, height);
     out = await c.encode('png');
     outExt = 'png';
