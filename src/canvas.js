@@ -15,6 +15,8 @@ let backendFailure = null;
 
 const BACKEND_CANDIDATES = ['@napi-rs/canvas', '@irithell-js/canvas-termux', 'canvas'];
 
+const CANVAS_OPS = ['rect', 'circle', 'line', 'text', 'path', 'image', 'background', 'clear', 'script'];
+
 function makeBackend(spec, mod) {
   const m = mod && typeof mod.createCanvas === 'function' ? mod : (mod?.default || {});
   if (typeof m.createCanvas !== 'function') throw new Error('缺少 createCanvas');
@@ -183,9 +185,22 @@ export function addCanvasOps(id, ops) {
   if (!list.length) throw new Error('ops 不能为空');
   if (list.length > MAX_OPS_PER_CALL) throw new Error(`单次最多 ${MAX_OPS_PER_CALL} 个操作`);
   if (doc.ops.length + list.length > MAX_OPS_TOTAL) throw new Error('画布操作过多，请新建画布');
-  for (const op of list) {
-    if (!op || typeof op !== 'object' || Array.isArray(op)) throw new Error('每个操作必须是对象');
-    doc.ops.push(op);
+  for (let i = 0; i < list.length; i++) {
+    const op = list[i];
+    if (!op || typeof op !== 'object' || Array.isArray(op)) {
+      throw new Error(`第 ${i + 1} 个操作必须是对象，收到：${JSON.stringify(op)}`);
+    }
+    const name = typeof op.op === 'string' ? op.op.toLowerCase() : '';
+    if (!name) {
+      throw new Error(
+        `第 ${i + 1} 个操作缺少 op 字段。每个操作必须包含 op，可用值：${CANVAS_OPS.join(' / ')}。` +
+        `收到：${JSON.stringify(op).slice(0, 300)}`,
+      );
+    }
+    if (!CANVAS_OPS.includes(name)) {
+      throw new Error(`第 ${i + 1} 个操作不支持：${op.op}。可用值：${CANVAS_OPS.join(' / ')}`);
+    }
+    doc.ops.push({ ...op, op: name });
   }
   saveDoc(doc);
   return doc;
@@ -530,7 +545,9 @@ async function applyOp(ctx, op, n) {
       await runCanvasScript(ctx, String(op.code || ''), { canvasId: op.canvasId, native: n });
       break;
     default:
-      throw new Error(`不支持的操作：${op.op}`);
+      throw new Error(
+        `不支持的操作：${op.op === undefined ? '（缺少 op 字段）' : op.op}。可用值：${CANVAS_OPS.join(' / ')}`,
+      );
   }
   ctx.restore();
 }

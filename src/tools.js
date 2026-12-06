@@ -300,8 +300,14 @@ export const TOOL_DEFS = [
           background: { type: 'string', description: 'create：背景色，默认 #ffffff；填 transparent 表示透明' },
           ops: {
             type: 'array',
-            items: { type: 'object' },
-            description: 'draw：操作数组。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)，图片 path 支持 workspace 相对路径或绝对路径',
+            items: {
+              type: 'object',
+              required: ['op'],
+              properties: {
+                op: { type: 'string', enum: ['rect', 'circle', 'line', 'text', 'path', 'image', 'background', 'clear', 'script'], description: '操作类型，必填' },
+              },
+            },
+            description: 'draw：操作数组，每个元素必须带 op 字段。rect{x,y,w,h,fill?,stroke?,lineWidth?,radius?}、circle{x,y,r,fill?,stroke?}、line{x,y,x2,y2,stroke?,lineWidth?,dash?}、text{text,x,y,size?,font?,color?,align?,baseline?,maxWidth?}、path{d,fill?,stroke?}、image{path,x,y,w?,h?}、background{color}、clear{}、script{code}；颜色用 #rrggbb / rgba(...)，图片 path 支持 workspace 相对路径或绝对路径',
           },
           code: { type: 'string', description: 'script：直接执行的 JS 代码。可用 ctx、canvas、width、height，以及 ore.rect/circle/line/text/path/image/clear/background/op；异步可用 await，例如 await ore.image("a.png", 10, 10, 80, 80)' },
           path: { type: 'string', description: 'save：保存到 workspace 的相对路径，默认 canvas/<canvas_id>.png；按扩展名支持 .png/.jpg/.webp' },
