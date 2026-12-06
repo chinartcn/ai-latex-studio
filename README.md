@@ -26,6 +26,16 @@ bash -c "$(curl -fsSL https://gitee.com/gitrtcn/ai-latex-studio/raw/main/install
 
 脚本会检查并自动安装 git / Node，克隆源码到 `~/ai-latex-studio`，随后直接运行 `./setup.sh`。克隆失败会自动尝试 Gitee 镜像与 GitHub 加速镜像。
 
+### 离线运行包（兜底方式）
+
+如果无法使用安装脚本（例如目标机器没有 git、不能构建前端），可以下载 Release 里的 `ai-latex-studio-<version>-runtime.zip`：
+
+1. 解压到任意目录（需要 Node.js >= 18）；
+2. 运行 `./start.sh`（Windows 可用 `node src/server.mjs`）；
+3. 打开 http://localhost:3000 。
+
+该 zip 是 `npm run build` 后的运行产物，已包含生产依赖与 TeX 宏包缓存，**解压即用、无需 npm install**。它**不包含前端源码、`.git` 与构建工具**，因此**无法在线更新**（包内 `update.json` 已写死 `"disabled": true`，设置里的「检查更新」会提示）；需要新版本时请重新下载 zip。日常使用仍建议优先用上面的安装指令，这样可以通过设置页或 `./update.sh` 更新。
+
 ### 手动安装
 
 ```bash

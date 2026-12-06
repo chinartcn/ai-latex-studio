@@ -149,10 +149,20 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
 
   const checkForUpdate = async () => {
     if (checking) return;
+    if (about?.updateDisabled) {
+      const reason = about.updateDisabledReason || '当前版本为离线发行版，不支持在线更新。';
+      setUpdateInfo({ disabled: true, reason });
+      toast(reason);
+      return;
+    }
     setChecking(true);
     try {
       const info = await checkUpdate();
       setUpdateInfo(info);
+      if (info.disabled) {
+        toast(info.reason || '当前版本不支持在线更新');
+        return;
+      }
       if (!info.available) {
         toast(`已是最新版本 v${info.version || '—'}`);
         return;
@@ -347,15 +357,26 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
           <div className="panel-kicker">UPDATE · 检查更新</div>
           <div className="update-row">
             <span className="update-version">当前版本 v{about?.version || '—'}</span>
-            <OreButton color="secondary" disabled={checking} loading={checking} onClick={checkForUpdate}>
+            <OreButton
+              color="secondary"
+              disabled={checking || Boolean(about?.updateDisabled)}
+              loading={checking}
+              onClick={checkForUpdate}
+            >
               检查更新
             </OreButton>
           </div>
-          {updateInfo && (
+          {about?.updateDisabled ? (
             <small className="update-note">
-              {updateInfo.available
-                ? `发现 ${updateInfo.behind} 个新提交，正在更新…`
-                : `已是最新版本（${updateInfo.current}）`}
+              {about.updateDisabledReason || '当前版本为离线发行版，不支持在线更新。'}
+            </small>
+          ) : updateInfo && (
+            <small className="update-note">
+              {updateInfo.disabled
+                ? (updateInfo.reason || '当前版本不支持在线更新')
+                : updateInfo.available
+                  ? `发现 ${updateInfo.behind} 个新提交，正在更新…`
+                  : `已是最新版本（${updateInfo.current}）`}
             </small>
           )}
 

@@ -42,6 +42,21 @@ function readUpdateMeta() {
   }
 }
 
+/** 离线发行版（zip 包）通过 update.json 的 disabled 字段禁止在线更新 */
+function updateDisabled(meta) {
+  return Boolean(meta && (meta.disabled === true || meta.update === false));
+}
+
+export function getUpdateDisabled() {
+  const meta = readUpdateMeta();
+  if (!updateDisabled(meta)) return null;
+  return {
+    reason: meta.reason || '当前版本为离线发行版，不支持在线更新。',
+  };
+}
+
+export function isUpdateDisabled() { return Boolean(getUpdateDisabled()); }
+
 function pickVersion() {
   try {
     return JSON.parse(fs.readFileSync(path.join(PATHS.root, 'package.json'), 'utf8')).version || '';
@@ -69,6 +84,21 @@ async function branchInfo() {
 }
 
 export async function checkUpdate() {
+  const lock = getUpdateDisabled();
+  if (lock) {
+    return {
+      ok: true,
+      disabled: true,
+      reason: lock.reason,
+      version: pickVersion(),
+      available: false,
+      behind: 0,
+      commits: [],
+      current: '',
+      branch: '',
+      upstream: '',
+    };
+  }
   const { branch, upstream } = await branchInfo();
   const current = (await git(['rev-parse', '--short', 'HEAD'])).stdout.trim();
   await git(['fetch', '--prune', 'origin'], { timeout: 90000 });
@@ -134,6 +164,8 @@ function runBuild() {
 
 export function startUpdate() {
   if (running) return { ok: false, error: '正在更新中' };
+  const lock = getUpdateDisabled();
+  if (lock) return { ok: false, disabled: true, error: lock.reason };
   running = true;
   setState({ phase: 'pulling', message: '正在拉取最新代码…', error: '', startedAt: Date.now(), finishedAt: 0, uiChanged: false, logs: [] });
   pushLog('开始更新');

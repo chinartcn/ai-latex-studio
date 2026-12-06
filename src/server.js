@@ -291,10 +291,13 @@ const pkgInfo = (() => {
 })();
 
 app.get('/api/about', (req, res) => {
+  const updateLock = updater.getUpdateDisabled();
   res.json({
     name: 'AI LaTeX Studio',
     version: pkgInfo.version || '',
     description: pkgInfo.description || 'AI 驱动的 LaTeX 展示引擎',
+    updateDisabled: Boolean(updateLock),
+    updateDisabledReason: updateLock ? updateLock.reason : '',
     author: { name: 'rtcn', github: 'chinartcn', gitee: 'gitrtcn' },
     links: {
       github: 'https://github.com/chinartcn/ai-latex-studio',

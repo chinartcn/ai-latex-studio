@@ -27,6 +27,21 @@ if ! has git || ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   exit 1
 fi
 
+META_DISABLED="$(node -e '
+try {
+  const m = JSON.parse(require("fs").readFileSync("update.json","utf8"));
+  process.stdout.write((m.disabled === true || m.update === false) ? "1" : "0");
+} catch {}' 2>/dev/null || true)"
+if [ "$META_DISABLED" = "1" ]; then
+  REASON="$(node -e '
+try {
+  const m = JSON.parse(require("fs").readFileSync("update.json","utf8"));
+  process.stdout.write(m.reason || "");
+} catch {}' 2>/dev/null || true)"
+  err "${REASON:-当前版本为离线发行版，不支持在线更新。}"
+  exit 1
+fi
+
 health() { curl -fsS --max-time 2 "$BASE/api/health" >/dev/null 2>&1; }
 
 json_field() {
