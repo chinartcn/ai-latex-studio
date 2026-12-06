@@ -1931,10 +1931,12 @@ export default function App() {
   const menuActions = topActions.filter((a) => !pinnedIds.has(a.id));
   const runTopAction = (action) => { setTopMenuOpen(false); action.run?.(); };
 
-  // 会话列表默认只显示最近 10 条；当前会话始终可见
+  // 会话列表默认只显示最近 10 条；当前会话若在更早的位置，用它在末尾替换第 10 条
   const visibleConversations = (() => {
     if (showAllConversations || conversations.length <= 10) return conversations;
-    return conversations.filter((c, i) => i < 10 || c.id === currentId);
+    const idx = conversations.findIndex((c) => c.id === currentId);
+    if (idx < 10) return conversations.slice(0, 10);
+    return [...conversations.slice(0, 9), conversations[idx]];
   })();
   const hiddenConvCount = conversations.length - visibleConversations.length;
 
