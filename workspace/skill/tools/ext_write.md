@@ -28,6 +28,21 @@
 
 `slot` 可选 `topbar.actions`、`sidebar.tools`、`chat.belowComposer`、`statusbar`。`page` 指向扩展内 HTML，以 iframe 沙箱运行。
 
+## manifest.topbar（自定义顶栏显示）
+
+顶栏默认只固定「同步 / 编辑器 / ⌘K」，其余动作收在「⋯ 菜单」。扩展可以调整显示哪些内置动作：
+
+```json
+{ "topbar": { "pinned": ["windows", "artifacts"], "hide": ["skill", "memory"] } }
+```
+
+- `pinned`：额外固定到顶栏的动作 id。
+- `hide`：从顶栏和菜单中隐藏的动作 id（对默认固定项也生效）。
+- 也可简写为数组 `"topbar": ["windows"]`，等价于只设置 `pinned`。
+
+可用动作 id：`sync`、`editor`、`palette`、`windows`、`artifacts`、`theme`、`memory`、`skill`、`extensions`、`settings`。
+`manifest.ui` 中 `slot="topbar.actions"` 的扩展按钮始终显示在顶栏；不需要时不要声明该槽位。
+
 扩展页面与宿主同源，可使用 `localStorage` / `IndexedDB` 保存本地状态，也可用 `<a download>` 或 `URL.createObjectURL` 触发下载（iframe 已允许 downloads）。
 
 ## 面板读取扩展数据（重要）
@@ -71,7 +86,11 @@
 - `ore.onMessage(fn)`：接收其它 widget/扩展发来的消息 `{ from, action, payload }`。
 - `ore.notify({ title, body, onClick })`：浏览器通知（首次会请求权限）；`onClick` 可为函数，点击通知时在本页面触发。
 - `ore.clipboard.write(text)` / `ore.clipboard.read()`：读写剪贴板。
-- `ore.pickFile({ accept, multiple })`：选择文件并上传，返回 `{ files, path, absPath }`。
+- `ore.pickFile({ accept, multiple })`：选择文件并上传，返回 `{ files, path, absPath }`；
+- `ore.openLink(url)`：在宿主新标签页打开 http/https 链接（沙箱内 `window.open` 会被拦截，请用这个）；
+- `ore.importJS(path, { module })`：加载 `workspace/` 里写好的本地 JS（页面与 workspace 同源）；
+- `ore.tailwind(classes?)`：手动刷新 Tailwind；扩展页面的 class 也会自动增量编译；
+- `ore.lit` / `window.Lit`：Lit 运行时（`html` / `OreElement` / `repeat` …），可在扩展页面直接写自定义元素组件，见 [lit.md](lit.md)。
 
 ```js
 ore.onPush((data) => { document.getElementById('log').textContent = data.text; });
@@ -79,6 +98,12 @@ ore.postMessage('w_target', { action: 'setTime', payload: { tz: 'UTC' } });
 await ore.updateWidget('w_xxx', { data: { progress: 42 } });
 await ore.notify({ title: '任务完成', body: '导出成功' });
 ```
+
+> 扩展页面只提供上面这些 `ore` 方法（`requestAI/openWindow/openLink/importJS/tailwind/lit/pageAction/emit/getInfo/getStore/updateWidget/notify/postMessage/onMessage/onPush/pickFile/clipboard`）。
+> 扩展页面可直接使用 Tailwind class，平台会自动按需编译，无需引入 CSS 文件。
+> `ore.state/form/toast/confirm/store/theme/icon/download/debug` 等完整运行时 API **只在内联 widget / 悬浮窗里可用**。
+> 需要复杂交互时，用 `ore.openWindow({ title, html, js })` 创建一个 widget，在 widget 内使用完整 API（见 [ore-api.md](ore-api.md)）。
+> 扩展自己的数据请用 `ctx.store`（入口）或 `ore.getStore()` / `ore:store`（页面），不要用 `ore.store`。
 
 ```js
 await ore.openWindow({ title: '时钟', html: '<div id="clock"></div>', js: '...', float: { x: 120, y: 80, w: 320, h: 220 } });
@@ -116,8 +141,19 @@ export function activate(ctx) {
 - `ctx.setInterval(fn, ms)` / `ctx.setTimeout(fn, ms)`：宿主管理生命周期，扩展禁用/卸载时自动清理；
 - `ctx.clearInterval(handle)` / `ctx.clearTimeout(handle)`；
 - `ctx.updateWidget(widgetId, { data, html, js, title })`：推送组件更新；
+- `ctx.libs`：内置库，直接使用 `ctx.libs.showdown`、`ctx.libs.jszip` / `ctx.libs.JSZip`、`ctx.libs.katex`、`ctx.libs.mathjs`、`ctx.libs.nerdamer`；
+- `ctx.lib(name)`：按名称取内置库，未开放的名字会抛错；
+- `ctx.importJS(relPath)`：从 `workspace/` 导入本地 ESM 模块（返回 `import()` 结果），适合放可复用的工具函数；
 - `ctx.workspace`：workspace 绝对路径；
 - `ctx.log(...)`。
+
+```js
+export function activate(ctx) {
+  const zip = new ctx.libs.JSZip();
+  const html = new ctx.libs.showdown.Converter().makeHtml('# 标题');
+  ctx.store.set('last', { html, at: Date.now() });
+}
+```
 
 内置观察钩子：`chat:start`、`chat:done`、`chat:error`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`conversation:create`。
 

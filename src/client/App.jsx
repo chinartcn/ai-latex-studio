@@ -216,9 +216,13 @@ function FloatWindow({ widget, theme, onClose, onMoved, onMinimize, minimized = 
     x: start.x ?? (80 + (String(widget.id).charCodeAt(0) % 6) * 36),
     y: start.y ?? 96,
   }));
-  const [size] = useState(() => ({ w: start.w || 380, h: start.h || 340 }));
+  const [size, setSize] = useState(() => ({ w: start.w || 380, h: start.h || 340 }));
   const posRef = useRef(pos);
+  const sizeRef = useRef(size);
   const dragRef = useRef(null);
+  const dragCleanupRef = useRef(null);
+  const resizeRef = useRef(null);
+  const resizeCleanupRef = useRef(null);
   const frameRef = useRef(null);
 
   const syncTheme = () => {
@@ -247,13 +251,26 @@ function FloatWindow({ widget, theme, onClose, onMoved, onMinimize, minimized = 
     };
   }, []);
 
+  const detachDrag = () => {
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerUp);
+    dragCleanupRef.current = null;
+  };
   const onPointerDown = (e) => {
-    e.preventDefault();
+    if (dragRef.current) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     dragRef.current = { dx: e.clientX - posRef.current.x, dy: e.clientY - posRef.current.y };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    // 用 window 级监听：指针移出标题栏或划过 iframe 时也能继续拖动
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    dragCleanupRef.current = detachDrag;
+    e.preventDefault();
   };
   const onPointerMove = (e) => {
     if (!dragRef.current) return;
+    if (e.cancelable) e.preventDefault();
     const next = {
       x: Math.max(0, Math.min(window.innerWidth - 120, e.clientX - dragRef.current.dx)),
       y: Math.max(0, Math.min(window.innerHeight - 44, e.clientY - dragRef.current.dy)),
@@ -264,12 +281,13 @@ function FloatWindow({ widget, theme, onClose, onMoved, onMinimize, minimized = 
   const onPointerUp = () => {
     if (!dragRef.current) return;
     dragRef.current = null;
+    detachDrag();
     // 边缘吸附：靠近左右边缘时贴合，避免窗口停在被裁切的位置
     const snap = 28;
     const maxX = Math.max(0, window.innerWidth - size.w);
     let x = posRef.current.x;
     if (x < snap) x = 0;
-    else if (x > maxX - snap) x = Math.max(0, window.innerWidth - size.w);
+    else if (x > maxX - snap) x = maxX;
     if (x !== posRef.current.x) {
       posRef.current = { ...posRef.current, x };
       setPos((p) => ({ ...p, x }));
@@ -279,12 +297,57 @@ function FloatWindow({ widget, theme, onClose, onMoved, onMinimize, minimized = 
     onMoved?.(widget.id, geo);
   };
 
+  /* 右下角拖拽调整窗口大小，结束后与位置一起持久化 */
+  const detachResize = () => {
+    window.removeEventListener('pointermove', onResizeMove);
+    window.removeEventListener('pointerup', onResizeUp);
+    window.removeEventListener('pointercancel', onResizeUp);
+    resizeCleanupRef.current = null;
+  };
+  const onResizeDown = (e) => {
+    if (resizeRef.current) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    resizeRef.current = { startX: e.clientX, startY: e.clientY, w: sizeRef.current.w, h: sizeRef.current.h };
+    window.addEventListener('pointermove', onResizeMove, { passive: false });
+    window.addEventListener('pointerup', onResizeUp);
+    window.addEventListener('pointercancel', onResizeUp);
+    resizeCleanupRef.current = detachResize;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const onResizeMove = (e) => {
+    if (!resizeRef.current) return;
+    if (e.cancelable) e.preventDefault();
+    const minW = 240;
+    const minH = 160;
+    const maxW = Math.max(minW, window.innerWidth - posRef.current.x - 8);
+    const maxH = Math.max(minH, window.innerHeight - posRef.current.y - 8);
+    const next = {
+      w: Math.round(Math.max(minW, Math.min(maxW, resizeRef.current.w + (e.clientX - resizeRef.current.startX)))),
+      h: Math.round(Math.max(minH, Math.min(maxH, resizeRef.current.h + (e.clientY - resizeRef.current.startY)))),
+    };
+    sizeRef.current = next;
+    setSize(next);
+  };
+  const onResizeUp = () => {
+    if (!resizeRef.current) return;
+    resizeRef.current = null;
+    detachResize();
+    const geo = { ...posRef.current, ...sizeRef.current };
+    try { localStorage.setItem(`ailatex-float:${widget.id}`, JSON.stringify(geo)); } catch { /* ignore */ }
+    onMoved?.(widget.id, geo);
+  };
+  useEffect(() => () => {
+    dragCleanupRef.current?.();
+    resizeCleanupRef.current?.();
+  }, []);
+
   return (
     <div className="float-window" style={{
       left: `${pos.x}px`, top: `${pos.y}px`, width: `${size.w}px`, height: `${size.h}px`,
       ...(minimized ? { display: 'none' } : {}),
     }}>
-      <div className="float-head" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+      <div className="float-head" onPointerDown={onPointerDown}>
         <span className="float-dot" />
         <span className="float-title" title={widget.title}>{widget.title}</span>
         <span className="float-id">#{String(widget.id || '').slice(0, 6)}</span>
@@ -300,6 +363,7 @@ function FloatWindow({ widget, theme, onClose, onMoved, onMinimize, minimized = 
         srcDoc={widget.doc || ''}
         onLoad={syncTheme}
       />
+      <div className="float-resize" onPointerDown={onResizeDown} title="拖拽调整大小" aria-label="拖拽调整大小" />
     </div>
   );
 }
@@ -468,8 +532,12 @@ export default function App() {
   const [allWins, setAllWins] = useState([]);
   const [minimizedIds, setMinimizedIds] = useState([]);
   const [sidebarTab, setSidebarTab] = useState('chats');
+  const [artifactsFullscreen, setArtifactsFullscreen] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
+  const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [extCommands, setExtCommands] = useState([]);
+  const [extTopbar, setExtTopbar] = useState({ pinned: [], hide: [] });
+  const [showAllConversations, setShowAllConversations] = useState(false);
   const [editorSource, setEditorSource] = useState('');
   const [editorSplit, setEditorSplit] = useState(false);
   const [shellAsk, setShellAsk] = useState(null);
@@ -582,8 +650,25 @@ export default function App() {
       const arr = Array.isArray(list) ? list : [];
       setExtUi(arr.flatMap((e) => e.ui || []));
       setExtCommands(arr.flatMap((e) => (e.commands || []).map((c) => ({ ...c, extId: e.id, extName: e.name }))));
+      const pinned = new Set();
+      const hide = new Set();
+      for (const e of arr) {
+        for (const id of e.topbar?.pinned || []) pinned.add(id);
+        for (const id of e.topbar?.hide || []) hide.add(id);
+      }
+      setExtTopbar({ pinned: [...pinned], hide: [...hide] });
     } catch { /* 扩展不影响主流程 */ }
   }, []);
+
+  // 点击顶栏菜单外部时收起
+  useEffect(() => {
+    if (!topMenuOpen) return undefined;
+    const onDown = (e) => {
+      if (!e.target?.closest?.('.top-menu')) setTopMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [topMenuOpen]);
 
   /* 刷新后重新接上正在生成的流：先渲染 resume 快照，再消费后续事件 */
   const attachStream = useCallback(async (id) => {
@@ -1042,7 +1127,7 @@ export default function App() {
     const base = [
       { id: 'new-chat', title: '新建对话', group: '会话', hint: 'N', run: () => { void newChat(); } },
       { id: 'toggle-theme', title: '切换白日 / 黑夜主题', group: '外观', run: toggleTheme },
-      { id: 'open-artifacts', title: '打开产物面板', group: '面板', run: () => { setSidebarTab('artifacts'); setSidebarOpen(true); } },
+      { id: 'open-artifacts', title: '打开产物面板（全屏）', group: '面板', run: () => { setSidebarTab('artifacts'); setSidebarOpen(true); setArtifactsFullscreen(true); } },
       { id: 'open-windows', title: '打开窗口管理', group: '面板', run: () => { setSidebarTab('windows'); setSidebarOpen(true); } },
       { id: 'open-editor', title: '打开 LaTeX 编辑器', group: '面板', run: () => { setEditorSplit(false); setShowEditor(true); } },
       { id: 'split-editor', title: '编辑器分屏（聊天 + 实时预览）', group: '面板', run: () => { setEditorSplit(true); setShowEditor(true); } },
@@ -1476,6 +1561,26 @@ export default function App() {
       case 'openSkill':
         setShowSkill(true);
         return { ok: true };
+      case 'openLink': {
+        const raw = String(payload?.url || '').trim();
+        let target = '';
+        try {
+          const u = new URL(raw, window.location.href);
+          if (!/^https?:$/.test(u.protocol)) return { ok: false, error: '仅支持 http/https 链接' };
+          target = u.href;
+        } catch {
+          return { ok: false, error: '链接无效' };
+        }
+        // 用 <a> 触发比 window.open 更不容易被弹窗拦截（调用来自 iframe 的 postMessage）
+        const a = document.createElement('a');
+        a.href = target;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return { ok: true, url: target };
+      }
       case 'openWindow': {
         const widgetId = String(payload?.widgetId || payload?.id || '');
         const w = widgetId
@@ -1651,6 +1756,42 @@ export default function App() {
     : { text: '⚠ TeX 未安装', variant: 'warning' };
   const texTitle = health?.tex?.hint || '检测中…';
 
+  // 顶栏动作：默认固定 同步 / 编辑器 / 命令面板，其余收进「菜单」；扩展可通过 manifest.topbar 调整
+  const topActions = [
+    { id: 'sync', label: '⟳ 同步', title: '从服务端重新载入消息、子 agent 与悬浮窗', run: () => { void syncLive(); } },
+    { id: 'editor', label: '✎ 编辑器', title: '手动编辑 LaTeX 并编译预览', run: () => setShowEditor(true) },
+    { id: 'palette', label: '⌘K', title: '命令面板 (Ctrl/⌘ + K)', run: () => setShowPalette(true) },
+    { id: 'windows', label: '▭ 窗口', title: '查看和管理所有悬浮窗', run: () => { setSidebarTab('windows'); setSidebarOpen(true); } },
+    { id: 'artifacts', label: '▦ 产物', title: '查看本会话产物', run: () => { setSidebarTab('artifacts'); setSidebarOpen(true); setArtifactsFullscreen(false); } },
+    { id: 'theme', label: theme === 'dark' ? '☀ 白日' : '☾ 黑夜', title: '切换白日/黑夜', run: toggleTheme },
+    { id: 'memory', label: '🧠 记忆', title: '长期记忆', run: () => setShowMemory(true) },
+    { id: 'skill', label: 'skill.md', title: '查看 AI 写作规范', run: () => setShowSkill(true) },
+    { id: 'extensions', label: '🧩 扩展', title: '管理扩展与钩子', run: () => setShowExtensions(true) },
+    { id: 'settings', label: '⚙ 设置', title: '打开设置', run: () => setShowSettings(true) },
+  ];
+  const pinnedIds = new Set(['sync', 'editor', 'palette', ...(extTopbar.pinned || [])]);
+  for (const id of extTopbar.hide || []) pinnedIds.delete(id);
+  const pinnedActions = topActions.filter((a) => pinnedIds.has(a.id));
+  const menuActions = topActions.filter((a) => !pinnedIds.has(a.id));
+  const runTopAction = (action) => { setTopMenuOpen(false); action.run?.(); };
+
+  // 会话列表默认只显示最近 10 条；当前会话始终可见
+  const visibleConversations = (() => {
+    if (showAllConversations || conversations.length <= 10) return conversations;
+    return conversations.filter((c, i) => i < 10 || c.id === currentId);
+  })();
+  const hiddenConvCount = conversations.length - visibleConversations.length;
+
+  const insertArtifact = (item) => {
+    setSidebarOpen(false);
+    if (!item) return;
+    if (item.kind === 'file') {
+      void send(`请查看我刚上传的文件：${item.title}（${item.source?.url || ''}）`);
+    } else {
+      void send(`请使用 reuse_artifact 重新展示产物 ${item.id}`);
+    }
+  };
+
   return (
     <div className="app">
       <header className="topbar">
@@ -1667,15 +1808,25 @@ export default function App() {
           <OreTag variant={texBadge.variant} outlined className="tex-badge">
             <span title={texTitle}>{texBadge.text}</span>
           </OreTag>
-          <OreButton color="secondary"
-                    onClick={() => { setSidebarTab('windows'); setSidebarOpen(true); }}
-                    title="查看和管理所有悬浮窗">▭ 窗口</OreButton>
-          <OreButton color="secondary" onClick={() => setShowPalette(true)} title="命令面板 (Ctrl/⌘ + K)">⌘K</OreButton>
-          <OreButton color="secondary" onClick={() => { void syncLive(); }} title="从服务端重新载入消息、子 agent 与悬浮窗">⟳ 同步</OreButton>
-          <OreButton color="secondary" onClick={() => setShowEditor(true)} title="手动编辑 LaTeX 并编译预览">✎ 编辑器</OreButton>
-          <OreButton color="secondary" onClick={toggleTheme} ariaLabel="切换白日/黑夜">
-            {theme === 'dark' ? '☀ 白日' : '☾ 黑夜'}
-          </OreButton>
+          {pinnedActions.map((a) => (
+            <OreButton key={a.id} color="secondary" onClick={() => runTopAction(a)} title={a.title}>{a.label}</OreButton>
+          ))}
+          <div className="top-menu">
+            <OreButton color="secondary" onClick={() => setTopMenuOpen((v) => !v)}
+                       title="更多操作" ariaLabel="更多操作">⋯ 菜单</OreButton>
+            {topMenuOpen && (
+              <div className="top-menu-panel">
+                {menuActions.length === 0 ? (
+                  <div className="top-menu-empty">没有更多操作</div>
+                ) : menuActions.map((a) => (
+                  <button key={a.id} className="top-menu-item" onClick={() => runTopAction(a)} title={a.title}>
+                    <span>{a.label}</span>
+                    {a.title && <span className="top-menu-desc">{a.title}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -1685,7 +1836,8 @@ export default function App() {
           <OreButton variant="hero" onClick={newChat}>＋ 新建对话</OreButton>
           <div className="side-tabs">
             <button className={sidebarTab === 'chats' ? 'active' : ''} onClick={() => setSidebarTab('chats')}>会话</button>
-            <button className={sidebarTab === 'artifacts' ? 'active' : ''} onClick={() => setSidebarTab('artifacts')}>产物</button>
+            <button className={sidebarTab === 'artifacts' ? 'active' : ''}
+                    onClick={() => { setSidebarTab('artifacts'); setArtifactsFullscreen(false); }}>产物</button>
             <button className={sidebarTab === 'windows' ? 'active' : ''} onClick={() => setSidebarTab('windows')}>
               窗口{floatWins.length ? ` ${floatWins.length}` : ''}
             </button>
@@ -1694,7 +1846,14 @@ export default function App() {
             <>
               <div className="sidebar-label">会话 <span className="muted">{conversations.length}</span></div>
               <div className="conv-list">
-                {conversations.map((c) => (
+                {conversations.length > 10 && (
+                  <button className="conv-more" onClick={() => setShowAllConversations((v) => !v)}>
+                    {showAllConversations
+                      ? '收起更早的会话'
+                      : `查看更多（还有 ${hiddenConvCount} 条更早的会话）`}
+                  </button>
+                )}
+                {visibleConversations.map((c) => (
                   <div key={c.id} className={`conv-item ${c.id === currentId ? 'active' : ''}`}
                        onClick={() => openConversation(c.id)}>
                     <span className="conv-title">{c.title}</span>
@@ -1721,9 +1880,11 @@ export default function App() {
               <ExtensionSlot slot="sidebar.tools" items={extUi} />
             </>
           )}
-          {sidebarTab === 'artifacts' && (
+          {sidebarTab === 'artifacts' && !artifactsFullscreen && (
             <ArtifactsPanel conversationId={currentId}
-                            onInsert={(id) => { setSidebarOpen(false); void send(`请使用 reuse_artifact 重新展示产物 ${id}`); }}
+                            fullscreen={false}
+                            onToggleFullscreen={() => setArtifactsFullscreen(true)}
+                            onInsert={insertArtifact}
                             onSendToEditor={sendToEditor} toast={toast} />
           )}
           {sidebarTab === 'windows' && (
@@ -1737,6 +1898,14 @@ export default function App() {
             <div>会话 <code>data/db.json</code> · 图形缓存 <code>cache/</code></div>
           </div>
         </aside>
+
+        {sidebarTab === 'artifacts' && artifactsFullscreen && (
+          <ArtifactsPanel conversationId={currentId}
+                          fullscreen
+                          onToggleFullscreen={() => { setArtifactsFullscreen(false); setSidebarOpen(true); }}
+                          onInsert={insertArtifact}
+                          onSendToEditor={sendToEditor} toast={toast} />
+        )}
 
         <main className="chat">
           <div className="messages" ref={messagesRef} onScroll={onMessagesScroll}>

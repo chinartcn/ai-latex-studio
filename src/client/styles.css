@@ -200,6 +200,29 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 .conv-menu { opacity: 0; border: 0; background: transparent; color: var(--ui-muted); cursor: pointer; padding: 2px 4px; border-radius: 4px; }
 .conv-item:hover .conv-menu { opacity: 1; }
 .conv-menu:hover { background: var(--ui-bg); color: var(--ui-ink); }
+.conv-more {
+  position: sticky; top: 0; z-index: 1; padding: 6px 8px; margin-bottom: 2px;
+  border: 1px dashed var(--ui-line-strong); border-radius: 6px; background: var(--ui-panel);
+  color: var(--ui-muted); font: inherit; font-size: 11.5px; cursor: pointer; text-align: center;
+}
+.conv-more:hover { color: var(--ui-ink); border-color: var(--ui-accent); }
+
+/* 顶栏「更多」菜单 */
+.top-menu { position: relative; }
+.top-menu-panel {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; min-width: 180px;
+  padding: 6px; display: flex; flex-direction: column; gap: 2px;
+  background: var(--ui-panel); border: 2px solid var(--ui-line); border-radius: 8px;
+  box-shadow: var(--ui-shadow);
+}
+.top-menu-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%;
+  padding: 7px 9px; border: 0; border-radius: 5px; background: transparent;
+  color: var(--ui-ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.top-menu-item:hover { background: var(--ui-panel-2); }
+.top-menu-desc { font-size: 10.5px; color: var(--ui-muted); }
+.top-menu-empty { padding: 10px; font-size: 11.5px; color: var(--ui-muted); }
 .sidebar-tools { display: flex; flex-direction: column; gap: 6px; }
 .sidebar-tools ore-button { width: 100%; }
 .sidebar-foot { padding-top: 10px; font-size: 11px; color: var(--ui-muted); line-height: 1.8; }
@@ -743,6 +766,15 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 }
 .float-close:hover { color: var(--ui-ink); }
 .float-frame { flex: 1; width: 100%; border: 0; background: transparent; }
+.float-resize {
+  position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; z-index: 2;
+  cursor: nwse-resize; touch-action: none;
+  background:
+    linear-gradient(135deg, transparent 0 45%, var(--ui-muted) 45% 52%, transparent 52% 63%, var(--ui-muted) 63% 70%, transparent 70%);
+  opacity: .65;
+}
+.float-resize:hover { opacity: 1; }
+@media (pointer: coarse) { .float-resize { width: 28px; height: 28px; } }
 
 /* ----------------------------- 渲染错误兜底 ----------------------------- */
 .render-error {
@@ -822,6 +854,15 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
   .editor-history { max-height: 140px; }
   .editor-output { padding: 12px; }
 
+  .artifacts-panel.is-fullscreen { inset: 0; border-radius: 0; padding: 8px; }
+  .artifacts-panel.is-fullscreen .artifacts-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+  .artifacts-toolbar { flex-wrap: wrap; gap: 4px; }
+  .artifact-icon-btn { min-width: 26px; height: 24px; padding: 0 5px; font-size: 10px; }
+  .artifact-filter { padding: 2px 6px; font-size: 10px; }
+  .side-tabs button { min-height: 30px; padding: 4px 6px; font-size: 11px; }
+  .top-menu-panel { right: 0; min-width: 160px; }
+  .msg-actions button { height: 18px; font-size: 10px; }
+
   .toast { bottom: 14px; max-width: 92vw; text-align: center; }
 }
 
@@ -881,7 +922,20 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
   background: var(--ui-panel-2); color: var(--ui-muted); font: inherit; font-size: 12px; cursor: pointer;
 }
 .side-tabs button.active { background: var(--ui-accent); color: var(--ui-accent-ink); border-color: var(--ui-accent); font-weight: 650; }
-.artifacts-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.artifacts-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; margin-top: 6px; position: relative; }
+.artifacts-panel.is-fullscreen {
+  position: fixed; inset: 10px; z-index: 78; margin: 0; padding: 14px;
+  background: var(--ui-panel); border: 2px solid var(--ui-line); border-radius: 12px;
+  box-shadow: var(--ui-shadow);
+}
+.artifacts-panel.is-fullscreen::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; background: rgba(0, 0, 0, .5);
+}
+.artifacts-panel.is-fullscreen .artifacts-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.artifacts-panel.is-fullscreen .artifact-thumb { height: 108px; }
+@media (min-width: 1100px) {
+  .artifacts-panel.is-fullscreen { inset: 12px; }
+}
 .artifacts-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .artifacts-filters { display: flex; flex-wrap: wrap; gap: 4px; }
 .artifact-filter {
@@ -906,13 +960,30 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 }
 .artifact-thumb-img { max-width: 100%; max-height: 68px; object-fit: contain; background: #fff; }
 .artifact-thumb-ph { color: var(--ui-muted); font-size: 12px; }
+.artifact-file-thumb { flex-direction: column; gap: 2px; }
+.artifact-file-ext { font-size: 15px; font-weight: 800; letter-spacing: .5px; color: var(--ui-blue); }
+.artifact-file-size { font-size: 10px; color: var(--ui-muted); }
 .artifact-card-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .artifact-kind { font-size: 10px; color: var(--ui-blue); letter-spacing: .3px; }
 .artifact-card-title { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-card-sub { font-size: 10px; color: var(--ui-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-file-info {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--ui-line);
+  border-radius: 8px; background: var(--ui-panel-2);
+}
+.artifact-file-head { display: flex; align-items: center; gap: 10px; }
+.artifact-file-title { font-size: 13px; font-weight: 650; word-break: break-all; }
+.artifact-file-sub { font-size: 11px; color: var(--ui-muted); font-weight: 400; margin-top: 2px; }
+.artifact-file-path { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.artifact-file-path code { font-size: 11px; color: var(--ui-muted); word-break: break-all; }
+.artifact-copy-path {
+  padding: 3px 8px; border: 1px solid var(--ui-line); border-radius: 5px; background: var(--ui-panel);
+  color: var(--ui-ink); font: inherit; font-size: 11px; cursor: pointer;
+}
 .artifacts-empty { padding: 20px 8px; text-align: center; color: var(--ui-muted); font-size: 12px; display: flex; gap: 8px; align-items: center; justify-content: center; }
 .artifacts-foot { font-size: 10px; color: var(--ui-muted); padding-top: 4px; }
 .artifacts-foot code { color: var(--ui-blue); }
-.artifact-mask { display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; z-index: 70; }
+.artifact-mask { display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; z-index: 90; }
 .artifact-detail {
   width: min(880px, 94vw); max-height: 92vh; display: flex; flex-direction: column; gap: 10px;
   background: var(--ui-panel); border: 2px solid var(--ui-line); border-radius: 10px; padding: 14px; overflow: auto;
@@ -1037,17 +1108,17 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 .code-block pre.code { margin: 0; border-radius: 0; }
 
 /* ============================ 消息操作 ============================ */
-.msg-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; opacity: 0; transition: opacity .15s; }
+.msg-actions { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; opacity: 0; transition: opacity .15s; }
 .msg-row:hover .msg-actions, .msg-actions:focus-within { opacity: 1; }
 .msg-actions button {
-  padding: 2px 9px; border-radius: 999px; border: 1px solid var(--ui-line);
-  background: var(--ui-panel-2); color: var(--ui-muted); font: inherit; font-size: 11px; cursor: pointer;
+  padding: 0 7px; height: 20px; line-height: 1; border-radius: 999px; border: 1px solid var(--ui-line);
+  background: var(--ui-panel-2); color: var(--ui-muted); font: inherit; font-size: 10.5px; cursor: pointer;
 }
 .msg-actions button:hover { color: var(--ui-ink); border-color: var(--ui-accent); }
 .msg-row.user .msg-actions button { background: rgba(255,255,255,.14); color: #eaf1ff; border-color: rgba(255,255,255,.3); }
 .collapse-summary {
-  margin-top: 6px; padding: 4px 10px; border-radius: 6px; border: 1px dashed var(--ui-line-strong);
-  background: var(--ui-panel-2); color: var(--ui-muted); font: inherit; font-size: 11.5px; cursor: pointer;
+  margin-top: 5px; padding: 2px 9px; height: 22px; border-radius: 6px; border: 1px dashed var(--ui-line-strong);
+  background: var(--ui-panel-2); color: var(--ui-muted); font: inherit; font-size: 11px; cursor: pointer;
 }
 .collapse-summary:hover { color: var(--ui-ink); border-color: var(--ui-accent); }
 
@@ -1088,14 +1159,14 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 body.kb-open .window-dock { display: none; }
 @media (pointer: coarse) {
   .msg-actions { opacity: 1; }
-  ore-button { min-height: 44px; }
+  ore-button { min-height: 34px; }
   .float-close, .float-min, .conv-menu, .attach-remove, .artifact-close, .dock-close,
-  .window-row-actions button, .job-inline-cancel, .job-inline-open, .code-copy, .msg-actions button,
-  .bar-close, .job-close, .artifact-icon-btn, .side-tabs button {
-    min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center;
+  .window-row-actions button, .job-inline-cancel, .job-inline-open, .code-copy,
+  .bar-close, .job-close, .artifact-icon-btn, .side-tabs button, .artifact-filter {
+    min-height: 34px; min-width: 34px; display: inline-flex; align-items: center; justify-content: center;
   }
-  .float-head { padding: 10px; }
-  .artifact-thumb { height: 96px; }
+  .float-head { padding: 9px 10px; }
+  .artifact-thumb { height: 88px; }
 }
 @media (max-width: 720px) {
   .jobs-inline-list { padding: 0 10px 10px; }
@@ -1103,5 +1174,17 @@ body.kb-open .window-dock { display: none; }
   .palette-mask { padding: 8vh 8px 8px; }
   .window-dock { right: 8px; bottom: 76px; }
   .artifacts-panel { min-height: 0; }
+
+  /* 移动端压缩控件尺寸 */
+  ore-button { min-height: 30px; }
+  .topbar-actions ore-button { padding: 2px 6px; font-size: 10.5px; min-height: 28px; }
+  .artifacts-panel.is-fullscreen { inset: 0; border-radius: 0; padding: 8px; }
+  .artifacts-panel.is-fullscreen .artifacts-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+  .artifacts-toolbar { flex-wrap: wrap; gap: 4px; }
+  .artifact-icon-btn { min-width: 26px; height: 24px; padding: 0 5px; font-size: 10px; }
+  .artifact-filter { padding: 2px 6px; font-size: 10px; min-width: 0; min-height: 28px; }
+  .side-tabs button { min-height: 30px; padding: 4px 6px; font-size: 11px; }
+  .top-menu-panel { min-width: 160px; }
+  .msg-actions button { height: 18px; font-size: 10px; }
 }
 

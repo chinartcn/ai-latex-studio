@@ -377,6 +377,12 @@
     },
 
     openWindow: function (opts) { return ore.pageAction('openWindow', opts || {}); },
+    // 打开新标签页（由宿主执行，避免沙箱 iframe 的弹窗限制）
+    openLink: function (url) {
+      var href = String(url || '');
+      if (!/^https?:\/\//i.test(href)) return Promise.resolve({ ok: false, error: '仅支持 http/https 链接' });
+      return ore.pageAction('openLink', { url: href });
+    },
     requestAI: function (text) { return ore.pageAction('requestAI', { text: String(text || '') }); },
     notify: function (opts) {
       var o = {}; for (var k in (opts || {})) o[k] = opts[k];
@@ -417,7 +423,7 @@
   ore.array = function (v) { return Array.isArray(v) ? v : []; };
 
   /* ============================ 1.2.0 新增 API ============================ */
-  var ORE_VERSION = '1.2.0';
+  var ORE_VERSION = '1.5.0';
   var destroyed = false;
   var visible = true;
   var destroyHandlers = [];
@@ -649,13 +655,140 @@
     postMessage: true, onMessage: true, onPush: true,
     theme: true, themeVar: true, confirm: true, toast: true, form: true, store: true,
     icon: true, download: true, clipboard: true, drag: true, console: true,
-    requestAI: true, openWindow: true, updateWidget: true, notify: true, pickFile: true,
+    requestAI: true, openWindow: true, openLink: true, updateWidget: true, notify: true, pickFile: true,
     pageInfo: true, pageAction: true, mount: true, append: true, svg: true, katex: true,
+    lit: Boolean(window.Lit),
     oreui: Boolean(window.OreUI),
   };
   ore.version = ORE_VERSION;
   ore.features = FEATURES;
   ore.supports = function (name) { return Boolean(FEATURES[String(name || '')]); };
+  /* Lit 运行时（含 LitElement / html / render / 常用指令）；组件默认 light DOM，Tailwind 直接生效 */
+  ore.lit = window.Lit || null;
+
+  /* 14. 从 workspace 导入 JS（可复用的本地脚本/模块） */
+  var importedScripts = {};
+  ore.importJS = function (file, options) {
+    var src = String(file || '').trim();
+    if (!src) return Promise.reject(new Error('importJS 需要文件路径'));
+    var o = options || {};
+    var url = /^https?:\/\//i.test(src) ? src : '/api/workspace/raw?path=' + encodeURIComponent(src);
+    if (o.module) {
+      return import(/* @vite-ignore */ url).catch(function (err) {
+        throw new Error('模块导入失败：' + ((err && err.message) || err));
+      });
+    }
+    if (importedScripts[url]) return importedScripts[url];
+    importedScripts[url] = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = url;
+      s.async = true;
+      s.onload = function () { resolve(window); };
+      s.onerror = function () { delete importedScripts[url]; reject(new Error('脚本加载失败：' + src)); };
+      document.head.appendChild(s);
+    });
+    return importedScripts[url];
+  };
+  ore.importScript = ore.importJS;
+
+  /* 15. Tailwind 子集：自动收集 class，按需向后端索取对应 utilities */
+  var twLoaded = {};
+  var twQueue = {};
+  var twTimer = null;
+  var twReady = false;
+  var TW_ALWAYS = /^(flex|grid|block|inline|inline-block|inline-flex|hidden|contents|relative|absolute|fixed|sticky|static|italic|underline|truncate|uppercase|lowercase|capitalize|border|shadow|rounded|transition|transform|container|grow|shrink|sr-only)$/;
+  function twAdd(token) {
+    var t = String(token || '').trim();
+    if (!t || t.length > 100 || twLoaded[t] || twQueue[t]) return;
+    if (/[\s"'`<>{}]/.test(t) || /^https?:/i.test(t) || t.indexOf('://') >= 0) return;
+    if (!/[-:[/\]!.%#&>+~()*,]/.test(t) && !TW_ALWAYS.test(t)) return;
+    twQueue[t] = 1;
+  }
+  function twCollectNode(node) {
+    if (!node || node.nodeType !== 1) return;
+    var cl = node.className;
+    if (typeof cl === 'string') cl.split(/\s+/).forEach(twAdd);
+    else if (cl && typeof cl.baseVal === 'string') cl.baseVal.split(/\s+/).forEach(twAdd);
+    if (node.querySelectorAll) {
+      node.querySelectorAll('[class]').forEach(function (el) {
+        var c = el.className;
+        if (typeof c === 'string') c.split(/\s+/).forEach(twAdd);
+      });
+    }
+  }
+  function twCollectAll() {
+    document.querySelectorAll('[class]').forEach(function (el) {
+      var c = el.className;
+      if (typeof c === 'string') c.split(/\s+/).forEach(twAdd);
+    });
+    var scripts = document.getElementsByTagName('script');
+    for (var i = 0; i < scripts.length; i += 1) {
+      var s = scripts[i];
+      if (s.hasAttribute('data-ore-runtime')) continue;
+      var text = s.textContent || '';
+      var re = /(['"`])([^'"`\n]{2,300})\1/g;
+      var m;
+      while ((m = re.exec(text))) m[2].split(/\s+/).forEach(twAdd);
+    }
+  }
+  function twFlush() {
+    var list = Object.keys(twQueue);
+    if (!list.length) return Promise.resolve('');
+    twQueue = {};
+    return fetch('/api/tailwind', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ classes: list }),
+    }).then(function (r) {
+      return r.ok ? r.text() : '';
+    }).then(function (css) {
+      list.forEach(function (c) { twLoaded[c] = 1; });
+      if (!css) return '';
+      var st = document.getElementById('ore-tailwind');
+      if (!st) {
+        st = document.createElement('style');
+        st.id = 'ore-tailwind';
+        document.head.appendChild(st);
+      }
+      st.textContent += '\n' + css;
+      return css;
+    }).catch(function () { return ''; });
+  }
+  function twSchedule() {
+    if (twTimer) clearTimeout(twTimer);
+    twTimer = setTimeout(function () { twTimer = null; twFlush(); }, 120);
+  }
+  function twStart() {
+    if (twReady) return;
+    twReady = true;
+    twCollectAll();
+    twSchedule();
+    try {
+      new MutationObserver(function (muts) {
+        muts.forEach(function (m) {
+          if (m.type === 'attributes') twCollectNode(m.target);
+          else if (m.type === 'childList') {
+            m.addedNodes.forEach(function (n) { if (n.nodeType === 1) twCollectNode(n); });
+          }
+        });
+        twSchedule();
+      }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    } catch (e) { /* ignore */ }
+  }
+  ore.tailwind = function (extra) {
+    if (Array.isArray(extra)) extra.forEach(twAdd);
+    else if (typeof extra === 'string') extra.split(/\s+/).forEach(twAdd);
+    return twFlush().then(function () { return true; });
+  };
+  ore.tailwind.refresh = ore.tailwind;
+  ore.tailwind.collect = twCollectAll;
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { setTimeout(twStart, 0); });
+  } else {
+    setTimeout(twStart, 0);
+  }
+  FEATURES.importJS = true;
+  FEATURES.tailwind = true;
 
   /* 9. 图标集 */
   var ICONS = {
@@ -716,29 +849,36 @@
     if (!el) return function () {};
     var o = options || {};
     var start = null;
+    function detach() {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    }
     function down(e) {
+      if (start) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       start = { x: e.clientX, y: e.clientY, onlyX: o.axis === 'x', onlyY: o.axis === 'y' };
       try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      // window 级监听：指针移出元素或划过 iframe 边界时仍能继续拖动
+      window.addEventListener('pointermove', move, { passive: false });
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
       e.preventDefault();
     }
     function move(e) {
       if (!start) return;
+      if (e.cancelable) e.preventDefault();
       var info = { x: e.clientX, y: e.clientY, dx: e.clientX - start.x, dy: e.clientY - start.y };
       if (start.onlyX) info.dy = 0;
       if (start.onlyY) info.dx = 0;
       runSafely(onMove, [info, e], 'drag');
     }
-    function up() { start = null; }
+    function up() { start = null; detach(); }
     el.style.touchAction = 'none';
     el.addEventListener('pointerdown', down);
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
     return function () {
+      detach();
       el.removeEventListener('pointerdown', down);
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
     };
   };
 
@@ -929,7 +1069,7 @@
       app.innerHTML = '<div class="ore-card ore-error-card"><h2>界面脚本出错</h2>' +
         '<p class="ore-error">' + esc(msg) + '</p>' +
         '<p class="ore-muted">该错误已回传给模型。常见原因：data 缺少字段却直接调用 .map / .forEach，或漏写 ore. 前缀。请先用 Array.isArray(x) ? x : [] 兜底，再重新 render_ui 并传 widget_id 修复。</p>' +
-        '<p class="ore-muted">可用 API：text、heading、label、select、button、input、textarea、checkbox、radio、rating、tag、card、cardBody、katex、svg、loadSvg、inlineSvg、list、row、col、space、formValue、pageInfo、onPage、offPage、pageAction、mount、on、emit、status、config</p>' +
+        '<p class="ore-muted">可用 API：组件 text/heading/card/button/input/katex/svg，渲染 mount/append/patch，状态 state，表单 form/formValue，生命周期 onDestroy/onVisible，交互 on/emit，页面 pageInfo/onPage/pageAction，通信 postMessage/onMessage/onPush，主题 theme/themeVar，存储 store，反馈 toast/confirm/notify，导出 download/clipboard，调试 console/debug。完整签名见 skill/tools/ore-api.md。</p>' +
         '<details><summary>错误详情</summary><pre class="ore-error">' + esc((err && err.stack) || msg) + '</pre></details></div>';
       reportHeight();
     }

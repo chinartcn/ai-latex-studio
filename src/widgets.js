@@ -312,6 +312,11 @@ ore-modal { z-index: 800; }
 }
 .ac-btn:hover { border-color: var(--ore-primary); }
 .ac-btn.ac-primary { background: var(--ore-primary); color: var(--ore-primary-text); border-color: var(--ore-primary); font-weight: 650; }
+.ac-file { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px; text-align: center; }
+.ac-file-ext { font-size: 22px; font-weight: 800; letter-spacing: 1px; color: var(--ore-primary); }
+.ac-file-name { font-size: 13px; font-weight: 650; word-break: break-all; }
+.ac-file-meta { font-size: 11px; color: var(--ore-muted); }
+.ac-file .ac-btn { text-decoration: none; margin-top: 4px; }
 .ac-full { position: fixed; inset: 0; z-index: 980; background: rgba(0,0,0,.86); display: flex; align-items: center; justify-content: center; padding: 20px; cursor: zoom-out; }
 .ac-full img { max-width: 96vw; max-height: 90vh; background: #fff; }
 `;
@@ -356,9 +361,10 @@ export function buildDoc(w) {
 <div id="app">${safeInline(w.html)}</div>
 <script>window.__ORE__ = { widget: ${jsonInline(meta)}, data: ${jsonInline(w.data || {})} };</script>
 <script src="/vendor/oreui/oreui.bundle.js"></script>
+<script src="/vendor/lit/lit.global.js"></script>
 <script src="/vendor/katex/katex.min.js"></script>
 <script src="/vendor/katex/contrib/auto-render.min.js"></script>
-<script>${runtimeSource()}</script>
+<script data-ore-runtime="1">${runtimeSource()}</script>
 <script>${safeInline(w.js)}</script>
 </body>
 </html>`;

@@ -386,12 +386,12 @@ export const TOOL_DEFS = [
     type: 'function',
     function: {
       name: 'show_artifact',
-      description: '在聊天里展示一张「产物卡片」（公式图 / TikZ / SVG / 任务），卡片带预览，用户可点击放大、下载、复制源码或发送到编辑器。' +
-        'id 可先用 list_artifacts 获取，例如 math_xxx / svg_xxx。适合在生成图形后主动向用户展示结果。',
+      description: '在聊天里展示一张「产物卡片」（公式图 / TikZ / SVG / 文件 / 任务），卡片带预览，用户可点击查看、下载、复制源码或发送到编辑器。' +
+        'id 可先用 list_artifacts 获取，例如 math_xxx / svg_xxx / 上传文件 id。适合在生成图形或用户上传文件后主动展示结果。',
       parameters: {
         type: 'object',
         properties: {
-          id: { type: 'string', description: '产物 id，如 math_xxx / svg_xxx' },
+          id: { type: 'string', description: '产物 id，如 math_xxx / svg_xxx / 文件 id' },
           float: { type: 'boolean', description: '是否以悬浮窗形式展示（默认内联卡片）' },
         },
         required: ['id'],
@@ -915,6 +915,17 @@ function collectArtifacts(conversationId) {
         status: m.ask.answered ? 'answered' : (m.ask.timedOut ? 'timeout' : 'pending'),
       });
     }
+    (m.attachments || []).forEach((a, ai) => {
+      const id = a?.id || `${m.id || 'msg'}-att-${ai}`;
+      map.set(id, {
+        id,
+        kind: 'file',
+        title: a?.name || a?.file || '文件',
+        at: m.createdAt,
+        status: a?.type || 'file',
+        size: Number(a?.size) || 0,
+      });
+    });
   }
   for (const w of widgets.listWidgets(conversationId)) {
     if (w.status === 'closed' || map.has(w.id)) continue;
@@ -975,6 +986,33 @@ export function listArtifactsForUI(conversationId) {
         meta: { size: String(s.svg || '').length },
       });
     }
+    // 用户上传的任意文件（图片 / zip / pdf / 表格…）
+    (m.attachments || []).forEach((a, ai) => {
+      const id = a?.id || `${m.id || 'msg'}-att-${ai}`;
+      if (seen.has(id)) return;
+      seen.add(id);
+      const mime = String(a?.type || '');
+      const name = String(a?.name || a?.file || '文件');
+      const url = String(a?.url || a?.path || '');
+      const isImage = /^image\//i.test(mime) || /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(name);
+      out.push({
+        id,
+        kind: 'file',
+        type: mime || 'file',
+        title: name,
+        at: m.createdAt,
+        status: 'ready',
+        preview: isImage && url ? { mime: mime || 'image', url } : null,
+        source: { url, name, mime, size: Number(a?.size) || 0, file: a?.file || '' },
+        meta: {
+          size: Number(a?.size) || 0,
+          mime,
+          ext: (name.split('.').pop() || '').toLowerCase(),
+          file: a?.file || '',
+          downloadName: name,
+        },
+      });
+    });
   }
   for (const w of widgets.listWidgets(conversationId)) {
     if (w.status === 'closed' || seen.has(w.id)) continue;
@@ -1020,6 +1058,8 @@ function findArtifact(conversationId, id) {
   }
   const conv = conversationId ? store.getConversation(conversationId) : null;
   for (const m of conv?.messages || []) {
+    const att = (m.attachments || []).find((a) => a?.id === id);
+    if (att) return { kind: 'file', data: att };
     if (String(id).startsWith('math_')) {
       const hit = (m.math || []).find((a) => a.id === id);
       if (hit) return { kind: 'latex', data: hit };
@@ -1053,7 +1093,7 @@ async function execShowArtifact(args, ctx) {
   const list = listArtifactsForUI(ctx?.conversationId);
   const a = list.find((x) => x.id === id);
   if (!a) return `未找到产物：${id}。可先调用 list_artifacts 查看当前会话的产物 id。`;
-  const KIND = { formula: '公式', tikz: 'TikZ', plot: '函数图', svg: 'SVG', ui: '交互界面', job: '后台任务' };
+  const KIND = { formula: '公式', tikz: 'TikZ', plot: '函数图', svg: 'SVG', ui: '交互界面', job: '后台任务', file: '文件' };
   const kindLabel = KIND[a.kind] || a.kind;
   const title = String(a.title || kindLabel).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
   const payload = {
@@ -1062,6 +1102,11 @@ async function execShowArtifact(args, ctx) {
     kindLabel,
     title: a.title || '',
     svg: a.preview?.svg || '',
+    url: a.preview?.url || a.source?.url || '',
+    mime: a.preview?.mime || a.meta?.mime || '',
+    size: a.meta?.size || a.source?.size || 0,
+    ext: a.meta?.ext || '',
+    name: a.source?.name || a.title || '',
     tex: a.source?.tex || '',
     svgSource: a.source?.svg || '',
     code: a.source?.code || '',
@@ -1082,11 +1127,7 @@ async function execShowArtifact(args, ctx) {
   const js = `(function () {
   var a = (window.__ORE__ && window.__ORE__.data && window.__ORE__.data.artifact) || {};
   var box = document.getElementById('ac-preview');
-  if (a.svg) {
-    var img = document.createElement('img');
-    img.className = 'ac-img';
-    img.alt = a.title || '产物';
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(a.svg);
+  function zoom(img) {
     img.onclick = function () {
       var ov = document.createElement('div');
       ov.className = 'ac-full';
@@ -1096,22 +1137,50 @@ async function execShowArtifact(args, ctx) {
       ov.onclick = function () { ov.remove(); };
       document.body.appendChild(ov);
     };
+  }
+  if (a.svg) {
+    var img = document.createElement('img');
+    img.className = 'ac-img';
+    img.alt = a.title || '产物';
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(a.svg);
+    zoom(img);
     box.appendChild(img);
+  } else if (a.url && /^image\\//i.test(a.mime || '')) {
+    var photo = document.createElement('img');
+    photo.className = 'ac-img';
+    photo.alt = a.title || '图片';
+    photo.src = a.url;
+    zoom(photo);
+    box.appendChild(photo);
+  } else if (a.url) {
+    var size = a.size ? (a.size > 1048576 ? (a.size / 1048576).toFixed(1) + ' MB' : (a.size / 1024).toFixed(1) + ' KB') : '未知大小';
+    box.innerHTML = '<div class="ac-file"><div class="ac-file-ext">' + (a.ext || 'FILE').toUpperCase() + '</div>' +
+      '<div class="ac-file-name">' + (a.name || a.title || '文件') + '</div>' +
+      '<div class="ac-file-meta">' + (a.mime || '未知类型') + ' · ' + size + '</div>' +
+      '<a class="ac-btn ac-primary" href="' + a.url + '" target="_blank" rel="noopener">查看文件</a></div>';
   } else {
     box.innerHTML = '<div class="ac-ph">' + (a.kind === 'job' ? '后台任务产物（无图形预览）' : '该产物没有图形预览') + '</div>';
   }
   var dl = document.getElementById('ac-dl');
   if (dl) dl.onclick = function () {
-    if (a.svg) ore.download(a.id + '.svg', a.svg, 'image/svg+xml;charset=utf-8');
+    if (a.url) {
+      var link = document.createElement('a');
+      link.href = a.url;
+      link.download = a.name || a.id;
+      link.target = '_blank';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } else if (a.svg) ore.download(a.id + '.svg', a.svg, 'image/svg+xml;charset=utf-8');
     else if (a.tex) ore.download(a.id + '.tex', a.tex, 'text/plain;charset=utf-8');
     else if (a.code) ore.download(a.id + '.txt', a.code, 'text/plain;charset=utf-8');
     else ore.toast('没有可下载的内容', 'warn');
   };
   var cp = document.getElementById('ac-copy');
   if (cp) cp.onclick = function () {
-    var text = a.tex || a.svgSource || a.svg || a.code || '';
+    var text = a.tex || a.svgSource || a.svg || a.code || a.url || '';
     if (!text) { ore.toast('没有可复制的源码', 'warn'); return; }
-    ore.clipboard.write(text).then(function () { ore.toast('已复制源码', 'ok'); }, function () { ore.toast('复制失败', 'error'); });
+    ore.clipboard.write(text).then(function () { ore.toast('已复制', 'ok'); }, function () { ore.toast('复制失败', 'error'); });
   };
   var ed = document.getElementById('ac-edit');
   if (ed) ed.onclick = function () {
@@ -1252,7 +1321,7 @@ export async function executeTool(name, args, ctx = {}) {
       }
     }
     if (name === 'list_artifacts') {
-      const labels = { job: '后台任务', latex: 'LaTeX', svg: 'SVG', ui: '界面', ask: '提问' };
+      const labels = { job: '后台任务', latex: 'LaTeX', svg: 'SVG', ui: '界面', ask: '提问', file: '文件' };
       const limit = Math.max(1, Math.min(200, Number(args?.limit) || 60));
       let list = collectArtifacts(ctx?.conversationId);
       if (args?.kind) list = list.filter((a) => a.kind === args.kind);
@@ -1285,6 +1354,11 @@ export async function executeTool(name, args, ctx = {}) {
         return `ask_id=${d.id}\n问题：${d.question}\n选项：${opts || '(无)'}\n` +
           `状态：${d.answered ? '已回答' : (d.timedOut ? '已超时' : '等待回答')}${d.answer ? `\n回答：${d.answer}` : ''}`;
       }
+      if (hit.kind === 'file') {
+        const d = hit.data;
+        return `file_id=${d.id}\n名称：${d.name || d.file || '(无)'}\n类型：${d.type || '未知'}\n` +
+          `大小：${d.size || 0} 字节\n路径：${d.url || d.path || d.absPath || '(无)'}`;
+      }
       return '未知产物类型';
     }
     if (name === 'reuse_artifact') {
@@ -1302,6 +1376,11 @@ export async function executeTool(name, args, ctx = {}) {
       }
       const hit = findArtifact(ctx?.conversationId, id);
       if (!hit) return `未找到 id：${id}`;
+      if (hit.kind === 'file') {
+        const d = hit.data;
+        return `文件 ${id} 不能重跑。名称：${d.name || d.file || ''}；路径：${d.url || d.path || ''}。` +
+          '如需展示给用户，调用 show_artifact({ id })。';
+      }
       if (hit.kind === 'latex') {
         return await execLatexRender({ latex: hit.data.tex, title: hit.data.title }, ctx);
       }

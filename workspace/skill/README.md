@@ -24,5 +24,8 @@
 - 写 .math 脚本、数值与符号混用 → `tools/math.md`
 - 普通数值计算 → `tools/math_eval.md`
 - 交互界面怎么做 → `tools/render_ui.md`
+- widget 运行时 API 速查（组件/状态/生命周期/主题/存储/通信）→ `tools/ore-api.md`
+- 复杂交互 UI（时钟/仪表盘/表单列表）用 Lit → `tools/lit.md`
+- 把图形展示成产物卡片 → `tools/show_artifact.md`
 - 长任务放后台 → `tools/node_run.md`
 - 产物 id 怎么查、怎么复用 → `tools/list_artifacts.md`

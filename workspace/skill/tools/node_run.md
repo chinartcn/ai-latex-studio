@@ -28,6 +28,30 @@
 - 前台超时会进程被终止；输出最多保留约 20000 字符
 - 后台任务输出保留更多（约 200000 字符），状态持久化
 
+## 内置库（可直接使用）
+
+检测到下列标识符时会自动注入全局变量，无需 import：
+
+| 全局变量 | 包 | 典型用途 |
+| --- | --- | --- |
+| `showdown` | `showdown` | Markdown → HTML，`new showdown.Converter().makeHtml(md)` |
+| `JSZip` | `jszip` | 读写 zip，`const zip = new JSZip(); zip.file('a.txt','hi'); await zip.generateAsync({type:'base64'})` |
+| `katex` | `katex` | 公式渲染，`katex.renderToString('x^2')` |
+| `mathjs` | `mathjs` | 数值/矩阵计算，`mathjs.evaluate('2+3')` |
+| `nerdamer` | `nerdamer` | 符号运算，`nerdamer('diff(x^2,x)').toString()` |
+
+也可以照常写 `import JSZip from 'jszip'`；两种方式等价。其他项目依赖位于 `node_modules`，同样可以 import。
+
+**复用本地 JS**：代码实际运行在 `workspace/.runtime/`，导入根目录文件用 `../`：
+
+```
+workspace/libs/helper.js   →   import { sum } from '../libs/helper.js';
+```
+
+```json
+{"code": "import fs from 'node:fs';\nconst zip = new JSZip();\nzip.file('readme.txt', 'hello');\nconst buf = await zip.generateAsync({type:'nodebuffer'});\nfs.writeFileSync('out.zip', buf);\nconsole.log('zip bytes', buf.length);"}
+```
+
 ## 前台示例
 
 ```json

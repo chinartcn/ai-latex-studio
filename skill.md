@@ -287,7 +287,8 @@ $$
 | `latex_render` | 本地编译 LaTeX 并显示在对话里 | `latex`；`title?` | 渲染卡片（`math_id`） |
 | `math_plot` | 绘制一元函数图像并显示 | `expression`；`xmin?` `xmax?` `ymin?` `ymax?` `samples?`；`title?` | 渲染卡片（`math_id`） |
 | `save_svg` | 把编译好的 SVG 保存到 workspace | `id`（`math_` / `svg_`）；`path`（`.svg`） | 保存路径，可再被 `ore.svg` 内嵌 |
-| `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`file?`；`html_file?`；`js_file?`；`widget_id?` | `widget_id` 与用户操作回调 |
+| `render_ui` | 在页面渲染可交互 UI | `title`；`mode`；`template?`；`data?`；`html?`；`js?`；`file?`；`html_file?`；`js_file?`；`widget_id?`；`placement?`；`float?` | `widget_id` 与用户操作回调 |
+| `show_artifact` | 把产物展示为可查看/下载的卡片 | `id`（`math_`/`svg_`）；`float?` | 卡片已展示 |
 | `list_ui` | 列出本会话所有 UI 组件 | `limit?` | 组件 id、状态、最近回调 |
 | `spawn_agent` | 非阻塞创建子 agent 执行任务 | `task`；`name?`；`max_rounds?` | `agent_id`，后台运行 |
 | `agent_send` | 给主 agent 或其它子 agent 发消息 | `to`（`main`/agent_id/名称）；`message` | 发送结果 |
@@ -351,18 +352,33 @@ function render({ ore, data, widget }) {
 }
 ```
 
-可用的 `ore` API：
+可用的 `ore` API（速查）：
 
-- 文本：`text(content)`、`heading(text, level)`、`label(text)`、`muted(text)`、`title(text, sub)`、`divider()`、`space(px)`、`list(items)`。
-- 组件：`button({label, action, payload, color, block})`、`input`、`textarea`、`select({name, options, value})`、`checkbox`、`radio`、`rating`、`tag`、`card({title, desc, body, footer})`、`cardBody(html)`。
+- 文本/结构：`text`、`heading`、`label`、`muted`、`title`、`divider`、`space(px)`、`br()`、`list(items)`、`tag(text, variant)`。
+- 组件：`button({label, action, payload, color, block})`、`input`、`textarea`、`select({name, options, value})`、`checkbox`、`radio`、`rating`、`card({title, desc, body, footer})`、`cardBody(html)`、`row(html)`、`col(html)`。
 - 公式：`katex(tex, { displayMode })`（别名 `math`）；HTML 文本里的 `$...$`、`$$...$$` 会自动用 KaTeX 渲染。
 - 图形：`svg(path, { width, height, alt })` 内嵌 `workspace/` 里的 `.svg`；`loadSvg(path)` 读取 SVG 源码；`inlineSvg(svg, opts)` 直接内联 SVG。
-- 布局：`row(html)`、`col(html)`。
-- 渲染：`mount(html)`、`append(html)`、`reportHeight()`。
-- 交互：`on(action, fn)`、`emit(action, payload)`、`formValue(root, name, type)`、`status(msg)`、`config({ keepOpen })`。
-- 数据：`data`（即传入的 `data` 字段）、`widget`（`{id,title,mode,template}`）、`esc(text)`。
+- 渲染：`mount(html)` 整块渲染、`append(html)` 追加、`patch(sel, html)` **局部更新**、`status(msg, kind)`、`reportHeight()`。
+- 响应式状态：`state({...})` → `.bind(sel, fn)` / `.set({...})` / `.values`（legacy 写法；新代码的复杂交互改用 Lit，见下）。动态界面不要直接改 DOM 或整块重渲染。
+- 表单绑定：`form({...}).bind(root)` → `.values` / `.set` / `.onChange`；单值读取用 `formValue(root, name, type)`。
+- 生命周期：`onDestroy(fn)` 关闭时清理、`onVisible(fn)` 折叠/展开或最小化/恢复时调用 `fn(visible)`；**`setInterval` 必须在 `onDestroy` 里清理**。
+- 交互：`on(action, fn)`、`emit(action, payload)`、`config({ keepOpen })`。
+- 页面：`pageInfo()`、`onPage(event, fn)`、`offPage(event, fn)`、`pageAction(action, payload)`。
+- 通信：`postMessage(targetWidgetId, {action,payload})`、`onMessage(fn)`、`onPush(fn)`。
+- 打开链接：`openLink('https://…')` 在新标签页打开（宿主执行，不受 iframe 沙箱弹窗限制）。
+- 样式：HTML/JS 里可直接写 Tailwind class，平台自动收集并按需编译子集（含变体/任意值）；动态 class 自动增量加载，也可 `ore.tailwind('mt-2')` 手动刷新。
+- 本地脚本：`ore.importJS('libs/x.js')` 从 `workspace/` 导入可复用 JS（`{module:true}` 以 ESM 导入）。
+- UI 框架：`ore.lit`（`html` / `OreElement` / 指令）写复杂交互组件；**复杂交互（时钟、仪表盘、多字段表单、列表增删）用 Lit，一次性静态输出仍直接拼 HTML**。旧写法保留为 legacy，不必主动迁移。详见 `skill/tools/lit.md`。
+- 主题：`theme()` → `'dark'|'light'`、`themeVar('--ore-text')`；颜色优先用 `var(--ore-*)`。
+- 持久化：`store.set/get/remove/keys`（按 widgetId 隔离，刷新后仍在）。
+- 反馈/导出：`toast(msg, kind)`、`confirm(msg)`、`notify({title, body, onClick})`、`download(name, content, mime)`、`clipboard.write/read`。
+- 图标：`icon('clock', { size })`。
+- 版本/调试：`version`、`supports(name)`、`console.log/warn/error`、`debug(true)`；`ore.ui` 为完整 oreui-web 组件库。
+- 数据：`data`（即传入的 `data` 字段）、`widget`（`{id,title,mode,template}`）、`esc(text)`、`array(v)`。
 
-只能使用上面列出的 API。不要臆造 `ore.textareaArea`、`ore.paragraph` 之类的名字；未知 API 会返回空字符串并在控制台告警，渲染函数抛错时界面会显示「界面脚本出错」。
+完整签名、参数、返回值、事件列表与反模式见 **`skill/tools/ore-api.md`**；写动态界面或悬浮窗前先读它。
+
+只能使用文档列出的 API。不要臆造 `ore.textareaArea`、`ore.grid` 之类的名字；未知 API 会返回空字符串并在控制台告警，渲染函数抛错时界面会显示「界面脚本出错」。
 
 规则：
 
@@ -371,6 +387,7 @@ function render({ ore, data, widget }) {
 - 需要多次更新同一个界面时，用 `list_ui` 找到 id，然后 `render_ui` 带 `widget_id` 覆盖 HTML/JS 或 `data`，不要新建重复组件。
 - 界面里不要访问父页面 DOM，只通过 `ore.emit` 回传数据；读取 SVG 请用 `ore.svg` / `ore.loadSvg`，不要自己写 `fetch`。
 - 要把图表放进界面：先用 `save_svg({ id: "math_xxx", path: "figures/a.svg" })` 保存，再 `render_ui` 的 JS 里用 `ore.svg("figures/a.svg", { height: 180 })` 内嵌。
+- 生成图形后想主动展示给用户，调用 `show_artifact({ id: "math_xxx" })`，卡片带预览/下载/复制源码/发送到编辑器。
 
 ### 8.4 阻塞式提问 `ask_user`
 
@@ -418,7 +435,8 @@ function render({ ore, data, widget }) {
   失败时按返回原因调整，不要反复尝试同一条被拒绝的命令。
 - 扩展系统：`data/extensions/<id>/` 下有 `manifest.json` 与入口 ESM 模块。`ext_write` 可直接创建/更新扩展文件；`ext_manage` 启停、删除、导出 zip 到 `workspace/extensions/`，或从 workspace 内的 zip 安装。
 - 扩展入口导出 `activate(ctx)`，可用 `ctx.hooks.on(name, fn)` 订阅观察性钩子（`chat:start`、`chat:done`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`chat:error`、`conversation:create`），用 `ctx.hooks.emit(name, payload)` 触发自定义钩子，用 `ctx.store` 持久化少量数据。
-- 扩展 UI：`manifest.ui` 声明 `{slot, title, page, height}`，`slot` 可选 `topbar.actions` / `sidebar.tools` / `chat.belowComposer`，`page` 指向扩展内 HTML，页面以 iframe 沙箱运行。用户也可在侧栏「🧩 扩展」中管理。
+- 扩展 UI：`manifest.ui` 声明 `{slot, title, page, height}`，`slot` 可选 `topbar.actions` / `sidebar.tools` / `chat.belowComposer` / `statusbar`，`page` 指向扩展内 HTML，页面以 iframe 沙箱运行。用户也可在侧栏「🧩 扩展」中管理。
+- 扩展顶栏：`manifest.topbar = { pinned: [...], hide: [...] }`（或数组 = pinned）可调整顶栏固定显示的内置动作；可用 id：`sync/editor/palette/windows/artifacts/theme/memory/skill/extensions/settings`。默认只固定 `sync/editor/palette`，其余在「⋯ 菜单」。
 
 ### 8.8 预置资料 `workspace/skill/`
 
@@ -426,7 +444,9 @@ function render({ ore, data, widget }) {
 
 - `skill/README.md`：总导览。
 - `skill/LaTeX/README.md`：LaTeX 导览；`syntax.md` 语法大全、`math.md` 公式、`tikz.md` 绘图、`packages.md` 宏包扩展、`tips.md` 排错。
-- `skill/tools/README.md`：工具导览；每个工具一份独立文档，如 `render_ui.md`、`node_run.md`、`list_artifacts.md`。
+- `skill/tools/README.md`：工具导览；每个工具一份独立文档，如 `render_ui.md`、`show_artifact.md`、`node_run.md`、`list_artifacts.md`。
+- `skill/tools/ore-api.md`：**widget 运行时 API 完整参考**（组件、状态、表单、生命周期、页面操作、通信、主题、存储、调试、配方与反模式）。写 `render_ui` / 悬浮窗前先读它。
+- `skill/tools/lit.md`：**Lit UI 框架用法**（`ore.lit` / `OreElement` / 指令 / 生命周期 / 本地组件复用 / 时钟、表单列表、仪表盘配方）。写复杂交互界面时读它。
 
 用法：`fs_list({ path: "skill", recursive: true })` 查看文件，`fs_read({ path: "skill/tools/render_ui.md" })` 读取具体内容。不确定参数或遇到复杂 LaTeX 时先查对应文档，不要凭记忆臆造字段。
 
@@ -442,11 +462,13 @@ function render({ ore, data, widget }) {
 
 ### 8.10 页面悬浮窗与状态恢复
 
-- `render_ui({ ..., placement: "float" })` 会创建页面级悬浮窗：可拖动、跨消息常驻，刷新页面后由服务端自动恢复。可用 `float: {x,y,w,h}` 指定初始位置。
+- `render_ui({ ..., placement: "float" })` 会创建页面级悬浮窗：可拖动、最小化到 dock、跨消息常驻，刷新页面后由服务端恢复；关闭后也可从侧栏「窗口」重新打开。可用 `float: {x,y,w,h}` 指定初始位置。
 - `close_ui({ widget_id })` 关闭悬浮窗或内联组件；`list_ui()` 可查看本会话所有组件及其放置方式。
 - 悬浮窗内可用 `ore.pageInfo()` 读取当前会话信息（标题、是否生成中、子 agent 列表、悬浮窗列表等），返回 Promise。
 - 页面钩子：`ore.onPage(event, fn)` 订阅 `conversation:change` / `generate` / `message` / `theme:change` / `agents:update` / `windows:update` / `page:init`，返回取消函数。
-- 页面修改：`ore.pageAction(action, payload)` 返回 Promise，支持 `scrollBottom` / `setDraft` / `sendMessage` / `setTheme` / `openSettings` / `openEditor` / `openMemory` / `closeWindow` / `refresh` / `getInfo`。
+- 页面修改：`ore.pageAction(action, payload)` 返回 Promise，支持 `scrollBottom` / `setDraft` / `sendMessage` / `setTheme` / `openSettings` / `openEditor`（可带 `{source}` 进分屏）/ `openMemory` / `openSkill` / `openWindow` / `openLink` / `closeWindow` / `notify` / `updateWidget` / `clipboard.write` / `clipboard.read` / `pickFile` / `requestAI` / `refresh` / `getInfo`。
+- widget 间通信：`ore.postMessage(targetWidgetId, {action,payload})`、`ore.onMessage(fn)`、`ore.onPush(fn)`；侧栏按钮可直接控制悬浮窗，不必经过 AI。
+- 主题/持久化：`ore.theme()` / `ore.themeVar('--ore-text')`，`ore.store.set/get` 按 widgetId 隔离保存 JS 状态。
 - 界面脚本的 `data` 可能缺少字段：数组一律先用 `Array.isArray(x) ? x : []` 或 `ore.array(x)` 兜底，禁止直接对可能不存在的字段调用 `.map`。
 - 脚本渲染出错会自动回传给模型；修复时用同一个 `widget_id` 调 `render_ui`，不要重复新建界面。
 - 消息、生成快照、子 agent 与悬浮窗都由服务端持有；前端渲染异常或刷新时可直接从服务端恢复，无需重跑。

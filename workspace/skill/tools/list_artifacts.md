@@ -6,7 +6,7 @@
 
 | 参数 | 类型 | 必填 | 默认 | 说明 |
 | --- | --- | --- | --- | --- |
-| `kind` | string | 否 | 全部 | `job` / `latex` / `svg` / `ui` / `ask` |
+| `kind` | string | 否 | 全部 | `job` / `latex` / `svg` / `ui` / `ask` / `file` |
 | `limit` | number | 否 | 60 | 最多列多少个，范围 1–200 |
 
 ## 示例
@@ -44,6 +44,7 @@
 | `svg` | 消息里的 SVG 代码块 | — |
 | `ui` | `render_ui` 创建的界面 | active/answered/expired |
 | `ask` | `ask_user` 提问 | answered/timeout/pending |
+| `file` | 用户上传的任意文件（图片 / zip / pdf / 表格等） | 类型或 ready |
 
 ## 注意
 

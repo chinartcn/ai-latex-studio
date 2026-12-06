@@ -162,6 +162,28 @@ function pickExt(code) {
   return '.mjs';
 }
 
+/* node_run 可直接使用的内置库：检测到同名标识符时自动注入全局变量，
+   例如 const zip = new JSZip()、new showdown.Converter()、katex.renderToString(...) */
+const NODE_LIBS = {
+  showdown: "import __ore_showdown from 'showdown'; globalThis.showdown = __ore_showdown;",
+  JSZip: "import __ore_jszip from 'jszip'; globalThis.JSZip = __ore_jszip;",
+  katex: "import __ore_katex from 'katex'; globalThis.katex = __ore_katex;",
+  mathjs: "import * as __ore_mathjs from 'mathjs'; globalThis.mathjs = __ore_mathjs;",
+  nerdamer: "import __ore_nerdamer from 'nerdamer'; globalThis.nerdamer = __ore_nerdamer;",
+};
+
+function preloadFileFor(code) {
+  const src = String(code || '');
+  const need = Object.keys(NODE_LIBS).filter((name) =>
+    new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(src));
+  if (!need.length) return null;
+  const key = need.slice().sort().join('-');
+  const file = path.join(WS, '.runtime', `preload-${key}.mjs`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, need.map((name) => NODE_LIBS[name]).join('\n') + '\n', 'utf8');
+  return file;
+}
+
 /** 准备一次受权限模型约束的 Node 运行，供前台与后台任务共用 */
 export function prepareNodeRun(code, { allowChildProcess = false } = {}) {
   ensureWorkspace();
@@ -174,12 +196,14 @@ export function prepareNodeRun(code, { allowChildProcess = false } = {}) {
   fs.writeFileSync(file, String(code ?? ''), 'utf8');
 
   const nodeModules = path.join(PATHS.root, 'node_modules');
+  const preload = preloadFileFor(code);
   const args = [
     flag,
     `--allow-fs-read=${WS}`,
     `--allow-fs-write=${WS}`,
     ...(allowChildProcess ? ['--allow-child-process'] : []),
     ...(fs.existsSync(nodeModules) ? [`--allow-fs-read=${nodeModules}`] : []),
+    ...(preload ? [`--import=${preload}`] : []),
     file,
   ];
   const env = { ...process.env };

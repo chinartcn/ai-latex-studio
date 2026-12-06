@@ -12,6 +12,7 @@ import { renderMessage, renderLatex, detectToolchain, parseBlocks } from './rend
 import * as jobs from './jobs.js';
 import * as agents from './agents.js';
 import * as extensions from './extensions.js';
+import { compileTailwind } from './tailwind.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -212,6 +213,12 @@ app.use('/vendor/oreui', express.static(path.join(PATHS.root, 'vendor', 'oreui')
   index: false,
   maxAge: '7d',
 }));
+// Lit 运行时（widget / 扩展页面用；允许 sandbox 的 null origin 加载）
+app.use('/vendor/lit', express.static(path.join(PATHS.root, 'vendor', 'lit'), {
+  index: false,
+  maxAge: '7d',
+  setHeaders: (res) => res.setHeader('Access-Control-Allow-Origin', '*'),
+}));
 
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -229,6 +236,38 @@ app.get('/api/health', (req, res) => {
     katex: true,
     skillLoaded: Boolean(loadSkill()),
   });
+});
+
+/* Tailwind 子集编译：widget / 扩展页面把实际使用的 class 发过来，返回对应 utilities。
+   允许跨域（widget iframe 是 sandbox 的 null origin）。 */
+app.options('/api/tailwind', (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Max-Age', '86400');
+  res.end();
+});
+app.post('/api/tailwind', asyncRoute(async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  const classes = Array.isArray(req.body?.classes) ? req.body.classes : [];
+  const css = await compileTailwind(classes);
+  res.type('text/css; charset=utf-8').send(css);
+}));
+
+/* workspace 内的静态文件（供 widget / 扩展用 importJS 加载本地脚本） */
+app.get('/api/workspace/raw', (req, res) => {
+  let abs;
+  try {
+    abs = workspace.safePath(req.query.path);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+    return res.status(404).json({ error: '文件不存在' });
+  }
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(abs);
 });
 
 app.get('/api/settings', (req, res) => res.json(publicSettings()));
@@ -502,16 +541,26 @@ app.options('/api/extensions/:id/store', (req, res) => {
 
 /* 给扩展页面注入 store 读取与自动刷新能力，面板无需自己处理跨域/轮询 */
 function injectExtBootstrap(html, id) {
-  const script = `<script>(function(){var id=${JSON.stringify(id)};window.__ORE_EXTENSION_ID__=id;`
+  const script = `<script src="/vendor/lit/lit.global.js"></script><script>(function(){var id=${JSON.stringify(id)};window.__ORE_EXTENSION_ID__=id;`
     + 'var seq=0,pending={};'
     + 'function call(method,payload){return new Promise(function(resolve,reject){var rid="r"+(++seq);pending[rid]={resolve:resolve,reject:reject};'
     + 'try{parent.postMessage({__ore_ext:true,id:rid,extId:id,method:method,payload:payload||null},"*");}catch(e){delete pending[rid];reject(e);return;}'
     + 'setTimeout(function(){if(pending[rid]){delete pending[rid];reject(new Error("ore."+method+" 超时"));}},300000);});}'
     + 'window.addEventListener("message",function(e){var d=e.data;if(!d||d.__ore_ext_result!==true||!pending[d.id])return;'
     + 'var p=pending[d.id];delete pending[d.id];if(d.error)p.reject(new Error(d.error));else p.resolve(d.result);});'
-    + 'window.ore={id:id,'
+    + 'window.ore={id:id,lit:window.Lit,'
     + 'requestAI:function(text,opts){var p=Object.assign({},opts||{});p.text=String(text||"");return call("requestAI",p);},'
     + 'openWindow:function(opts){return call("openWindow",opts||{});},'
+    + 'openLink:function(url){return call("openLink",{url:String(url||"")});},'
+    + 'importJS:function(path,opts){var src=String(path||"");if(!src)return Promise.reject(new Error("importJS 需要文件路径"));'
+    + 'var url=/^https?:\\/\\//i.test(src)?src:"/api/workspace/raw?path="+encodeURIComponent(src);'
+    + 'if(opts&&opts.module)return import(url);'
+    + 'return new Promise(function(resolve,reject){var s=document.createElement("script");s.src=url;s.async=true;s.onload=function(){resolve(window);};s.onerror=function(){reject(new Error("脚本加载失败："+src));};document.head.appendChild(s);});},'
+    + 'tailwind:function(extra){var list=[];if(Array.isArray(extra))list=extra;else if(typeof extra==="string")list=extra.split(/\\s+/);'
+    + 'if(!list.length){document.querySelectorAll("[class]").forEach(function(el){list=list.concat(String(el.className||"").split(/\\s+/));});}'
+    + 'return fetch("/api/tailwind",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({classes:list})})'
+    + '.then(function(r){return r.ok?r.text():"";}).then(function(css){if(!css)return"";var st=document.getElementById("ore-ext-tailwind");'
+    + 'if(!st){st=document.createElement("style");st.id="ore-ext-tailwind";document.head.appendChild(st);}st.textContent+="\\n"+css;return css;});},'
     + 'pageAction:function(action,payload){return call("pageAction",{action:String(action||""),payload:payload==null?null:payload});},'
     + 'emit:function(action,payload){return call("emit",{action:String(action||""),payload:payload==null?null:payload});},'
     + 'getInfo:function(){return call("getInfo",null);},'
@@ -529,6 +578,9 @@ function injectExtBootstrap(html, id) {
     + 'if(d.__ore_widget_push)pushHandlers.slice().forEach(function(fn){try{fn(d.data,d.widget);}catch(err){}});'
     + 'if(d.__ore_notify_click&&d.key&&notifyHandlers[d.key]){try{notifyHandlers[d.key]();}catch(err){}delete notifyHandlers[d.key];}});'
     + 'window.oreExt=window.ore;'
+    + 'var twSent={},twT=null;function twAuto(){var list=[];document.querySelectorAll("[class]").forEach(function(el){String(el.className||"").split(/\\s+/).forEach(function(c){if(c&&!twSent[c]){twSent[c]=1;list.push(c);}});});if(list.length)window.ore.tailwind(list);}'
+    + 'function twSched(){if(twT)clearTimeout(twT);twT=setTimeout(twAuto,150);}setTimeout(twSched,0);'
+    + 'try{new MutationObserver(twSched).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["class"]});}catch(e){}'
     + 'function pull(){window.ore.getStore().then(function(d){var s=(d&&d.store!==undefined)?d.store:d;window.__ORE_EXT_STORE__=s;'
     + 'try{window.dispatchEvent(new CustomEvent("ore:store",{detail:s}));}catch(e){}}).catch(function(){});}'
     + 'pull();setInterval(pull,2000);})();</script>';

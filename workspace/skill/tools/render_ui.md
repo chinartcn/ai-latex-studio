@@ -89,20 +89,27 @@ function render({ ore, data, widget }) {
 }
 ```
 
-## 可用 ore API
+## 可用 ore API（速查）
 
-- 文本：`title(text, sub)`、`heading(text, level)`、`text(content)`、`muted(text)`、`label(text)`、`tag(text, variant)`、`list(items)`、`space(h)`、`divider()`
-- 表单：`button({label,action,payload,color,block})`、`input({name,type,placeholder,value})`、`textarea({name,placeholder,value})`、`checkbox({name,label,value,checked})`、`radio({name,label,value,checked})`、`rating({name,max,value})`、`select({name,options,value,placeholder})`
-- 布局：`row(html)`、`col(html)`、`card({title,desc,body,footer})`、`cardBody(html)`
-- 公式：`katex(tex, { displayMode })`（别名 `math`）；HTML 中的 `$...$`、`$$...$$` 自动用 KaTeX 渲染
-- 图形：`svg(path, { width, height, alt })` 内嵌 workspace 里的 `.svg`；`loadSvg(path)` 读取 SVG 源码；`inlineSvg(svg, opts)` 直接内联 SVG
-- 渲染：`mount(html)`、`append(html)`、`status(msg, kind)`
-- 兜底：`array(v)`（返回 `Array.isArray(v) ? v : []`，防止 `data.xxx` 缺失时 `.map` 抛错）
-- 交互：`on(action, fn)`、`emit(action, payload)`、`formValue(root, name, type)`
-- 会话信息：`pageInfo()` 返回 Promise，包含 `conversationId`、`title`、`generating`、`messageCount`、`agents`、`windows`
-- 页面钩子：`onPage(event, fn)` 订阅页面事件并返回取消函数（别名 `hook`）；`offPage(event, fn)` 取消订阅
-- 页面修改：`pageAction(action, payload)` 返回 `Promise<{ok, ...}>`；别名 `page(action, payload)`
-- 配置：`config({keepOpen:true})`
+> **完整签名、参数、返回值、示例与反模式见 [ore-api.md](ore-api.md)。** 写复杂界面前先读它，这里只列高频项。
+
+- 文本/结构：`title` `heading` `text` `muted` `label` `tag` `list` `space` `divider` `br`
+- 表单控件：`button({label,action,payload,color,block})` `input` `textarea` `checkbox` `radio` `rating` `select`
+- 布局/卡片：`row(html)` `col(html)` `card({title,desc,body,footer})` `cardBody(html)`
+- 公式/图形：`katex(tex,{displayMode})`（别名 `math`）、`svg(path,opts)`、`loadSvg(path)`、`inlineSvg(svg,opts)`
+- 挂载：`mount(html)` 整块渲染、`append(html)` 追加、`patch(sel,html)` **局部更新**、`status(msg,kind)`、`reportHeight()`
+- 响应式：`state({...})` → `.bind(sel, fn)` / `.set({...})` / `.values`；动态时钟、进度条必须用它
+- 表单：`form({...}).bind(root)` → `.values` / `.set` / `.onChange`；或 `formValue(root,name,type)`
+- 生命周期：`onDestroy(fn)`、`onVisible(fn)`、`isVisible()`；`setInterval` 必须在 `onDestroy` 里清理
+- 交互：`on(action, fn)`、`emit(action, payload)`、`config({keepOpen})`
+- 页面：`pageInfo()`、`onPage(event, fn)`、`pageAction(action, payload)`
+- 通信：`postMessage(targetWidgetId,{action,payload})`、`onMessage(fn)`、`onPush(fn)`
+- 主题：`theme()`、`themeVar('--ore-text')`
+- 持久化：`store.set/get/remove/keys`（按 widgetId 隔离）
+- 反馈/导出：`toast(msg,kind)`、`confirm(msg)`、`notify({title,body,onClick})`、`download(name,content,mime)`、`clipboard.write/read`
+- 图标：`icon('clock',{size:18})`；内置 `clock/copy/check/close/play/pause/refresh/download/plus/minus/settings/trash/search/sun/moon/chart/arrowRight/external/alert/info/spark`
+- 版本/调试：`version`、`supports(name)`、`console.log/warn/error`、`debug(true)`
+- 组件库：`ore.ui` / `ore.oreui`（已加载 oreui-web，可直接用 `<ore-button>` 等原生组件）
 
 未知 API 会降级为空字符串并打印警告，不会中断渲染。
 
@@ -175,12 +182,35 @@ await ore.pageAction('setTheme', { theme: 'toggle' });
 | `setDraft` | `{text}` | 设置输入框内容 |
 | `sendMessage` | `{text}` | 发送消息（生成中会返回失败） |
 | `setTheme` | `{theme:'dark'\|'light'\|'toggle'}` | 切换主题 |
-| `openSettings` / `openEditor` / `openMemory` / `openSkill` | — | 打开对应弹窗 |
+| `openSettings` / `openMemory` / `openSkill` | — | 打开对应弹窗 |
+| `openEditor` | `{source?}` | 打开 LaTeX 编辑器；带 `source` 进入分屏并填入源码 |
+| `openWindow` | `{title,html,js,float?}` | 新建悬浮窗（或直接用 `ore.openWindow`） |
+| `openLink` | `{url}` | 新标签页打开 http/https 链接（或直接用 `ore.openLink`） |
 | `closeWindow` | `{id}` | 关闭指定悬浮窗 |
+| `notify` | `{title,body,action?}` | 发系统/宿主通知 |
+| `updateWidget` | `{widgetId,data/html/js/title/status}` | 从后台更新组件 |
+| `clipboard.write` | `{text}` | 写剪贴板 |
+| `clipboard.read` | — | 读剪贴板 → `{text}` |
+| `pickFile` | `{accept}` | 选择文件 → `{ok,path,name,size}` |
+| `requestAI` | `{text}` | 等价于用户发一条消息 |
 | `refresh` | — | 从服务端同步会话状态 |
 | `getInfo` | — | 返回与 `pageInfo()` 相同的快照 |
 
 返回 `{ok:true, ...}` 或 `{ok:false, error}`。不要用 `sendMessage` 做自动循环，避免反复触发生成。
+
+## widget 间通信与后台推送
+
+```js
+// 侧栏按钮控制时钟窗，不经过 AI
+ore.postMessage('widget_clock', { action: 'toggle' });
+
+ore.onMessage(function (m) {          // m = {from, action, payload}
+  if (m.action === 'toggle') toggle();
+});
+ore.onPush(function (data, widget) {  // 后台任务 / 扩展主动推送
+  ore.patch('#progress', data.percent + '%');
+});
+```
 
 ## 数据兜底与错误反馈（重要）
 
@@ -226,9 +256,37 @@ var questions = Array.isArray(data.questions) ? data.questions : [];
 - 用户操作后界面默认自动折叠。
 - 需要保持展开：JS 中 `ore.config({keepOpen:true})`，或设置 `window.ORE_KEEP_OPEN = true`。
 
-## 响应式状态与局部更新（1.2.0）
+## UI 框架：Lit（1.5+，新代码默认）
 
-动态界面（时钟、进度条、仪表盘）不要直接摸 DOM 或整块重渲染，用响应式状态：
+复杂交互界面（时钟、仪表盘、多字段表单、列表增删、可复用组件）用 Lit；**完整用法见 [lit.md](lit.md)**。
+
+- 运行时已随 widget 加载：`ore.lit`（等价 `window.Lit`），无需 import / 构建。
+- 继承 `ore.lit.OreElement` 渲染到 light DOM，Tailwind class 才生效（默认 `LitElement` 用 Shadow DOM，全局样式进不去）。
+- 修改 `static properties` 声明字段即触发更新；数组/对象要换新引用。
+- 生命周期用 `connectedCallback` / `disconnectedCallback` 清理定时器；折叠/关闭仍可用 `ore.onVisible` / `ore.onDestroy`。
+- 用 `ore.supports('lit')` 检测；旧写法 `ore.state` + `ore.mount` 保留兼容（legacy），不必主动迁移。
+
+```js
+const { html, OreElement } = ore.lit;
+
+class Clock extends OreElement {
+  static properties = { time: { type: String } };
+  constructor() { super(); this.time = '--:--:--'; }
+  connectedCallback() {
+    super.connectedCallback();
+    this.timer = setInterval(() => { this.time = new Date().toLocaleTimeString('zh-CN'); }, 1000);
+  }
+  disconnectedCallback() { clearInterval(this.timer); super.disconnectedCallback(); }
+  render() { return html`<div class="p-4 text-3xl font-mono">${this.time}</div>`; }
+}
+
+if (!customElements.get('x-clock')) customElements.define('x-clock', Clock);
+ore.mount('<x-clock></x-clock>');
+```
+
+## 响应式状态与局部更新（1.2+，legacy 写法）
+
+动态界面（时钟、进度条、仪表盘）不要直接摸 DOM 或整块重渲染，用响应式状态（新代码建议改用 Lit）：
 
 ```js
 var t = ore.state({ sec: 0, mode: 'sec' });
@@ -268,6 +326,9 @@ var mode = await ore.store.get('mode');
 - `ore.clipboard.write(text)`：复制到剪贴板。
 - `ore.console.log/warn/error(...)` + `ore.debug(true)`：在 widget 内显示调试面板并转发日志。
 - `ore.ui`：完整 oreui-web 组件库（`<ore-button>`、`<ore-card>`、`<ore-textfield>`、`<ore-switch>`、`<ore-progress-bar>`…），样式已与主界面统一。
+- **Tailwind**：`html` / `js` 里可直接写 Tailwind class（如 `p-4 grid grid-cols-2 gap-2 md:flex hover:bg-red-500`），平台自动按需编译子集；动态 class 也会自动加载，可 `ore.tailwind('mt-2')` 手动刷新。不含 preflight。
+- **本地脚本**：`ore.importJS('libs/helper.js')` 加载 `workspace/` 内写好的 JS，`{ module: true }` 走 ESM；同一路径只执行一次。
+- **Lit**：`ore.lit`（`html` / `OreElement` / `repeat` / `classMap` …）写复杂交互组件，见 [lit.md](lit.md)。
 
 ## 展示产物卡片
 

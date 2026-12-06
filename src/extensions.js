@@ -7,10 +7,38 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 import JSZip from 'jszip';
 import { PATHS } from './config.js';
+import { safePath } from './workspace.js';
 
 const ROOT = PATHS.extensions;
+
+/* 扩展可直接使用的内置库：ctx.libs.showdown / ctx.libs.jszip / ctx.libs.JSZip / katex / mathjs / nerdamer */
+const requireFromHere = createRequire(import.meta.url);
+const EXT_LIB_SPECS = {
+  showdown: 'showdown',
+  jszip: 'jszip',
+  JSZip: 'jszip',
+  katex: 'katex',
+  mathjs: 'mathjs',
+  nerdamer: 'nerdamer',
+};
+const extLibCache = new Map();
+function loadExtLib(name) {
+  const spec = EXT_LIB_SPECS[String(name)];
+  if (!spec) throw new Error(`未开放的内置库：${name}。可用：${Object.keys(EXT_LIB_SPECS).join(', ')}`);
+  if (!extLibCache.has(spec)) {
+    try { extLibCache.set(spec, requireFromHere(spec)); } catch { extLibCache.set(spec, null); }
+  }
+  const mod = extLibCache.get(spec);
+  if (mod == null) throw new Error(`内置库加载失败：${spec}`);
+  return mod;
+}
+const extLibs = {};
+for (const name of Object.keys(EXT_LIB_SPECS)) {
+  Object.defineProperty(extLibs, name, { enumerable: true, get: () => loadExtLib(name) });
+}
 const STATE_FILE = path.join(ROOT, '.state.json');
 
 /** id -> { manifest, enabled, loaded, error, cleanup } */
@@ -109,6 +137,19 @@ function normalizeManifest(id, input) {
       .filter((c) => c.title)
       .slice(0, 20)
     : [];
+  // 顶栏自定义：数组 = 固定显示的动作 id；对象 { pinned, hide }
+  const topRaw = m.topbar;
+  const topArray = Array.isArray(topRaw) ? topRaw : (topRaw && Array.isArray(topRaw.pinned) ? topRaw.pinned : []);
+  const hideArray = topRaw && !Array.isArray(topRaw) && Array.isArray(topRaw.hide) ? topRaw.hide : [];
+  const cleanIds = (arr) => arr
+    .filter((x) => typeof x === 'string')
+    .map((x) => x.trim().slice(0, 40))
+    .filter(Boolean)
+    .slice(0, 20);
+  const topbar = {
+    pinned: cleanIds(topArray),
+    hide: cleanIds(hideArray),
+  };
   return {
     id,
     name: String(m.name || id).slice(0, 80),
@@ -118,6 +159,7 @@ function normalizeManifest(id, input) {
     main: String(m.main || 'index.js').slice(0, 200),
     ui,
     commands,
+    topbar,
   };
 }
 
@@ -242,6 +284,14 @@ function makeContext(entry) {
     id,
     manifest: entry.manifest,
     workspace: PATHS.workspace,
+    libs: extLibs,
+    lib: (name) => loadExtLib(name),
+    // 从 workspace 导入本地 JS 模块（可先写好复用脚本，再在扩展里 import）
+    importJS: (rel) => {
+      const abs = safePath(rel);
+      if (!fs.existsSync(abs)) throw new Error(`文件不存在：${rel}`);
+      return import(`${pathToFileURL(abs).href}?v=${Date.now()}`);
+    },
     hooks: {
       on: (name, fn) => addHandler(id, name, fn),
       emit: (name, payload) => emitFromExtension(id, String(name || ''), payload),
@@ -380,6 +430,7 @@ export function publicExtension(entry) {
     loaded: Boolean(entry.loaded),
     error: entry.error || '',
     commands: Array.isArray(m.commands) ? m.commands : [],
+    topbar: m.topbar || { pinned: [], hide: [] },
     ui: m.ui.map((u, index) => ({
       extId: m.id,
       slot: u.slot,

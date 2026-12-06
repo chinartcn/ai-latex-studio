@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:lit": "node scripts/build-lit.mjs",
     "preview": "vite preview",
     "start": "node src/server.js",
     "check": "node --check src/config.js && node --check src/store.js && node --check src/ai.js && node --check src/render.js && node --check src/workspace.js && node --check src/jobs.js && node --check src/math.js && node --check src/symbolic.js && node --check src/mathdsl.js && node --check src/widgets.js && node --check src/widget-runtime.js && node --check src/agents.js && node --check src/search.js && node --check src/shell.js && node --check src/extensions.js && node --check src/tools.js && node --check src/server.js"
@@ -15,16 +16,20 @@
     "express": "^4.21.2",
     "jszip": "^3.10.2",
     "katex": "^0.16.11",
+    "lit": "^3.3.3",
     "mathjs": "^15.3.0",
     "nerdamer": "^2.1.0",
     "node-tectonic": "^1.1.0",
     "oreui-web": "^0.0.1",
+    "postcss": "^8.5.34",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "showdown": "^2.1.0"
+    "showdown": "^2.1.0",
+    "tailwindcss": "^3.4.19"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "^0.25.12",
     "vite": "^6.0.7"
   },
   "engines": {
