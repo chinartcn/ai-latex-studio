@@ -11,10 +11,10 @@ export function CommandPalette({ open, onClose, commands = [] }) {
     if (!open) return undefined;
     setQuery('');
     setCursor(0);
-    const t = setTimeout(() => inputRef.current?.focus(), 30);
+    // 不自动 focus 搜索框：/ 或 Ctrl+K 唤起时避免直接弹出输入法
     const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
     window.addEventListener('keydown', onKey);
-    return () => { clearTimeout(t); window.removeEventListener('keydown', onKey); };
+    return () => { window.removeEventListener('keydown', onKey); };
   }, [open, onClose]);
 
   const filtered = useMemo(() => {
