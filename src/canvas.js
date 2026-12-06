@@ -322,6 +322,22 @@ export async function runCanvasScript(ctx, code, { canvasId, native: nativeModul
     canvas: ctx.canvas,
     ore: helpers,
     canvasId: canvasId || '',
+    // 图形函数：可直接调用，无需 ore 前缀
+    rect: helpers.rect,
+    circle: helpers.circle,
+    ellipse: helpers.ellipse,
+    polygon: helpers.polygon,
+    polyline: helpers.polyline,
+    arc: helpers.arc,
+    star: helpers.star,
+    line: helpers.line,
+    text: helpers.text,
+    path: helpers.path,
+    image: helpers.image,
+    clear: helpers.clear,
+    background: helpers.background,
+    draw: helpers.op,
+    loadImage: helpers.loadImage,
   };
   sandbox.globalThis = sandbox;
   const context = vm.createContext(sandbox);

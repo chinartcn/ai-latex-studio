@@ -67,12 +67,22 @@
 
 ### 3. 直接执行 JS 绘制
 
-`action=script` 可以访问 `ctx`、`canvas`、`width`、`height`，以及 `ore` 助手：
+`action=script` 可以访问 `ctx`、`canvas`、`width`、`height`，以及 `ore` 助手。图形函数也可以直接调用，无需 `ore.` 前缀：
 
 - `ore.rect(x, y, w, h, opts)`、`ore.circle(x, y, r, opts)`、`ore.ellipse(x, y, w, h, opts)`、`ore.line(x1, y1, x2, y2, opts)`
 - `ore.polygon(points, opts)`、`ore.polyline(points, opts)`、`ore.arc(x, y, r, start, end, opts)`、`ore.star(x, y, outerR, opts)`
 - `ore.text(text, x, y, opts)`、`ore.path(d, opts)`、`ore.image(path, x, y, w, h)`（支持 `await`）
 - `ore.clear()`、`ore.background(color)`、`ore.op(op)`、`ore.loadImage(path)`
+
+直接调用示例（`ore.` 前缀可省略）：
+
+```js
+background('#111827');
+rect(40, 40, 200, 100, { fill: '#22c55e', radius: 12 });
+circle(320, 90, 50, { fill: '#3b82f6' });
+star(450, 90, 45, { points: 6, fill: '#eab308' });
+text('Hello', 40, 190, { size: 32, color: '#fff' });
+```
 
 ```json
 {
