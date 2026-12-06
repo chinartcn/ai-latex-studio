@@ -388,28 +388,31 @@ const TOOL_LABEL = {
 function ToolCallCard({ tool }) {
   const [open, setOpen] = useState(false);
   const running = tool.status === 'running';
+  const streaming = running && Boolean(tool.streaming);
   const error = tool.status === 'error';
+  // 模型还在生成工具参数时自动展开，边生成边看
+  useEffect(() => { if (streaming) setOpen(true); }, [streaming]);
   const argsText = useMemo(() => {
-    if (tool.args !== undefined) {
+    if (tool.args !== undefined && !tool.streaming) {
       try { return JSON.stringify(tool.args, null, 2); } catch { /* ignore */ }
     }
     try { return JSON.stringify(JSON.parse(tool.arguments || '{}'), null, 2); } catch { return String(tool.arguments || ''); }
   }, [tool]);
   return (
-    <div className={`tool-card${running ? ' is-running' : ''}${error ? ' is-error' : ''}`}>
+    <div className={`tool-card${running ? ' is-running' : ''}${streaming ? ' is-streaming' : ''}${error ? ' is-error' : ''}`}>
       <button type="button" className="tool-head" onClick={() => setOpen((v) => !v)}>
         <span className="tool-icon">{running ? <OreSpinner /> : error ? '⚠' : '⚙'}</span>
         <span className="tool-name">{tool.name}</span>
         <span className="tool-label">{TOOL_LABEL[tool.name] || '工具调用'}</span>
         <span className="tool-status">
-          {running ? '执行中…' : error ? '失败' : (tool.ms != null ? `${tool.ms} ms` : '完成')}
+          {streaming ? '生成参数…' : running ? '执行中…' : error ? '失败' : (tool.ms != null ? `${tool.ms} ms` : '完成')}
         </span>
         <span className="tool-chevron">{open ? '▾' : '▸'}</span>
       </button>
       {open && (
         <div className="tool-body">
           <div className="tool-section-title">参数</div>
-          <pre className="tool-pre">{argsText || '（无参数）'}</pre>
+          <pre className="tool-pre">{argsText || (streaming ? '…' : '（无参数）')}</pre>
           {!running && (
             <>
               <div className="tool-section-title">结果</div>

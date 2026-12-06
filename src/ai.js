@@ -172,7 +172,7 @@ async function readError(resp) {
  * 调用 OpenAI 格式 /chat/completions。
  * onDelta 存在时走 SSE 流式，返回拼接后的完整文本；否则返回普通 JSON 响应文本。
  */
-export async function chat({ messages, onDelta, onReasoning, onToolCalls, tools, signal, overrides = {} }) {
+export async function chat({ messages, onDelta, onReasoning, onToolCalls, onToolDelta, tools, signal, overrides = {} }) {
   const s = { ...getSettings(), ...overrides };
   if (!s.OPENAI_API_KEY || s.OPENAI_API_KEY === 'sk-your-key-here') {
     throw new Error('尚未配置 API Key，请在右上角「设置」中填写，或编辑 .env 的 OPENAI_API_KEY');
@@ -281,6 +281,7 @@ export async function chat({ messages, onDelta, onReasoning, onToolCalls, tools,
         }
         const tc = j?.choices?.[0]?.delta?.tool_calls;
         if (Array.isArray(tc)) {
+          let touched = false;
           for (const part of tc) {
             const idx = Number.isInteger(part?.index) ? part.index : toolCalls.length;
             if (!toolCalls[idx]) toolCalls[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } };
@@ -288,6 +289,16 @@ export async function chat({ messages, onDelta, onReasoning, onToolCalls, tools,
             if (part?.id) cur.id = part.id;
             if (part?.function?.name) cur.function.name += part.function.name;
             if (part?.function?.arguments) cur.function.arguments += part.function.arguments;
+            touched = true;
+          }
+          // 流式下发工具调用：不必等整轮结束，前端可边生成参数边显示工具卡片
+          if (touched && typeof onToolDelta === 'function') {
+            onToolDelta(toolCalls.map((c, i) => (c ? {
+              index: i,
+              id: c.id,
+              name: c.function.name,
+              arguments: c.function.arguments,
+            } : null)).filter(Boolean));
           }
         }
       }

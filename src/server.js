@@ -904,6 +904,9 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         convo = [...convo, { role: 'user', content: formatExtEvents(extEvents) }];
       }
       let calls = [];
+      // 本轮流式工具调用占位：模型边生成参数边推给前端
+      const pendingToolRuns = new Map();
+      const pendingSentAt = {};
       const run = (withTools) => chat({
         messages: convo,
         tools: withTools ? tools : undefined,
@@ -911,6 +914,35 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         onDelta: (d) => { full += d; state.full = full; queueChatStream(state, 'delta', d); },
         onReasoning: (d) => { reasoning += d; state.reasoning = reasoning; queueChatStream(state, 'reasoning', d); },
         onToolCalls: (tc) => { calls = tc; },
+        onToolDelta: (partial) => {
+          const now = Date.now();
+          for (const p of partial) {
+            const idx = Number.isInteger(p.index) ? p.index : 0;
+            let rec = pendingToolRuns.get(idx);
+            if (!rec) {
+              rec = {
+                id: `call_r${round}_${idx}`,
+                name: p.name || '',
+                arguments: p.arguments || '',
+                args: {},
+                status: 'running',
+                streaming: true,
+                startedAt: new Date().toISOString(),
+              };
+              pendingToolRuns.set(idx, rec);
+              toolRuns.push(rec);
+              pendingSentAt[idx] = now;
+              send({ type: 'tool', tool: rec });
+              continue;
+            }
+            rec.name = p.name || rec.name;
+            rec.arguments = p.arguments || '';
+            // 参数是逐字符增长的，节流后再发，避免把 SSE 刷爆
+            if (now - (pendingSentAt[idx] || 0) < 80) continue;
+            pendingSentAt[idx] = now;
+            send({ type: 'tool_update', tool: rec });
+          }
+        },
       });
       let turn;
       try {
@@ -919,6 +951,13 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         // 上游不支持 tools 时自动降级，避免整个对话不可用
         if (tools && /tool|function|unsupported|invalid/i.test(e?.message || '')) {
           calls = [];
+          pendingToolRuns.forEach((rec) => {
+            rec.streaming = false;
+            rec.status = 'error';
+            rec.result = '上游不支持工具调用';
+            send({ type: 'tool_update', tool: rec });
+          });
+          pendingToolRuns.clear();
           turn = await run(false);
         } else {
           throw e;
@@ -927,21 +966,44 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       if (!calls.length) break;
 
       calls = calls.map((c, i) => ({ ...c, id: c.id || `call_${round}_${i}` }));
+      // 清理没有进入最终调用列表的流式占位
+      pendingToolRuns.forEach((rec, idx) => {
+        if (idx >= calls.length) {
+          pendingToolRuns.delete(idx);
+          rec.streaming = false;
+          rec.status = 'error';
+          rec.result = '工具调用未完成';
+          send({ type: 'tool_update', tool: rec });
+        }
+      });
       const toolMessages = [];
-      for (const call of calls) {
+      for (let i = 0; i < calls.length; i += 1) {
+        const call = calls[i];
         const name = call.function?.name || '';
         let args = {};
         try { args = JSON.parse(call.function?.arguments || '{}'); } catch { /* ignore */ }
-        const runRecord = {
-          id: call.id,
-          name,
-          arguments: call.function?.arguments || '',
-          args,
-          status: 'running',
-          startedAt: new Date().toISOString(),
-        };
-        toolRuns.push(runRecord);
-        send({ type: 'tool', tool: runRecord });
+        // 复用流式阶段已显示的卡片，避免同一工具出现两张卡
+        let runRecord = pendingToolRuns.get(i);
+        if (runRecord) {
+          pendingToolRuns.delete(i);
+          runRecord.name = name || runRecord.name;
+          runRecord.arguments = call.function?.arguments || runRecord.arguments || '';
+          runRecord.args = args;
+          runRecord.streaming = false;
+          runRecord.status = 'running';
+          send({ type: 'tool_update', tool: runRecord });
+        } else {
+          runRecord = {
+            id: `call_r${round}_${i}`,
+            name,
+            arguments: call.function?.arguments || '',
+            args,
+            status: 'running',
+            startedAt: new Date().toISOString(),
+          };
+          toolRuns.push(runRecord);
+          send({ type: 'tool', tool: runRecord });
+        }
         const began = Date.now();
 
         // ask_user：阻塞本轮，回答后把答案作为工具结果继续，而不是开启新一轮
@@ -1036,6 +1098,13 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       void extensions.emitHook('message:assistant', { conversationId: c.id, message: assistant });
     }
   } catch (e) {
+    // 流式工具调用没等到执行就中断：收尾，避免卡片永远停在「生成参数…」
+    for (const rec of toolRuns) {
+      if (!rec.streaming) continue;
+      rec.streaming = false;
+      rec.status = 'error';
+      rec.result = abort.signal.aborted ? '已中断' : '工具调用未完成';
+    }
     const hasPartial = full || reasoning || uiWidgets.length || mathItems.length || toolRuns.length;
     if (!state.cancelled && hasPartial && !state.saved) {
       state.saved = true;
