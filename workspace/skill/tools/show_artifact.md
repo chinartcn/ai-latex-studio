@@ -10,7 +10,7 @@
 
 | 参数 | 类型 | 必填 | 默认 | 说明 |
 | --- | --- | --- | --- | --- |
-| `id` | string | 是 | — | 产物 id，如 `math_xxx`、`svg_xxx` 或上传文件 id |
+| `id` | string | 是 | — | 产物 id（`math_xxx`、`svg_xxx`、上传文件 id），或 workspace 相对路径（`notes/report.md`、`file:feedback/a.md`） |
 | `float` | boolean | 否 | `false` | `true` 时以悬浮窗展示；默认内联在当前消息里 |
 
 ## 示例
@@ -22,6 +22,16 @@
 ```json
 {"id": "svg_1234abcd", "float": true}
 ```
+
+```json
+{"id": "feedback/ore-api-pitfalls.md"}
+```
+
+```json
+{"id": "file:notes/report.pdf"}
+```
+
+workspace 文件会按扩展名识别类型；图片 / SVG 有预览，其他文件显示名称、类型、大小，并提供查看与下载。
 
 ## 返回
 
@@ -42,7 +52,7 @@ id 不存在时返回：`未找到产物：...。可先调用 list_artifacts 查
 
 ## 注意事项
 
-- 先 `list_artifacts` 拿准确 id，不要凭前缀猜。
+- 先 `list_artifacts` 拿准确 id，不要凭前缀猜；也可以直接传 workspace 相对路径，不必先上传。
 - 只有当前会话的产物可展示；`job_` 产物没有图形预览，但可下载代码。
 - 文件类产物（`file`）没有内联预览，卡片只显示元信息，点「查看文件」打开、点「下载文件」保存。
 - 只是展示，不修改产物本身；要重新编译或再次运行用 `reuse_artifact`。

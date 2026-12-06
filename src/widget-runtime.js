@@ -185,15 +185,38 @@
     },
 
     mount: function (html) {
+      // 兼容 Lit 的 TemplateResult：直接交给 Lit 渲染到 #app，而不是变成 [object Object]
+      if (html && typeof html === 'object' && (html._$litType$ != null || (html.strings && html.values))) {
+        if (window.Lit && typeof window.Lit.render === 'function') {
+          window.Lit.render(html, app);
+          autoMath(app);
+          reportHeight();
+          return app;
+        }
+        app.textContent = 'ore.mount 收到 Lit 模板，但 Lit 未加载；请改传 HTML 字符串。';
+        return app;
+      }
       app.innerHTML = String(html || '');
       autoMath(app);
       reportHeight();
+      return app;
     },
 
     append: function (html) {
+      if (html && typeof html === 'object' && (html._$litType$ != null || (html.strings && html.values))) {
+        if (window.Lit && typeof window.Lit.render === 'function') {
+          var tmp = document.createElement('div');
+          window.Lit.render(html, tmp);
+          while (tmp.firstChild) app.appendChild(tmp.firstChild);
+          autoMath(app);
+          reportHeight();
+          return app;
+        }
+      }
       app.insertAdjacentHTML('beforeend', String(html || ''));
       autoMath(app);
       reportHeight();
+      return app;
     },
 
     // 按 workspace 路径内嵌 SVG；path 例如 figures/plot.svg
@@ -386,6 +409,7 @@
       },
       resize: function (id, size) {
         // 支持 resize({w,h}) / resize(w,h) / resize(id,{w,h})
+        var explicit = !(id == null || typeof id === 'number' || (id && typeof id === 'object'));
         if (typeof id === 'number') {
           size = typeof size === 'number' ? { w: id, h: size } : { w: id };
           id = widget.id;
@@ -402,7 +426,18 @@
         if (!('x' in p) && !('y' in p) && !('w' in p) && !('h' in p)) {
           return Promise.resolve({ ok: false, error: 'resize 需要 {w,h,x,y} 中至少一项' });
         }
-        return ore.pageAction('resizeWindow', p);
+        return ore.pageAction('resizeWindow', p).then(function (r) {
+          if (r && r.ok === false) {
+            console.warn('[ore.windows.resize] ' + (r.error || '调整窗口失败') + '（id=' + p.id + '）');
+          }
+          if (r && typeof r === 'object' && !explicit) {
+            r.scope = 'current';
+            r.windowId = p.id;
+            r.note = '未传 id，已作用于当前窗口 ' + p.id + '；要改其它窗口请显式传 id。';
+            console.info('[ore.windows.resize] ' + r.note);
+          }
+          return r;
+        });
       },
       list: function (opts) {
         return ore.pageAction('listWindows', { all: Boolean(opts && opts.all) }).then(function (r) {

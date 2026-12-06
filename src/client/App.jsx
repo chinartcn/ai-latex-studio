@@ -2046,11 +2046,19 @@ export default function App() {
       }
       case 'download': {
         // widget / 扩展 iframe 里 <a download> 可能被 sandbox 拦截，统一由宿主页面触发下载
-        const isBuffer = payload?.buffer != null;
-        const blob = new Blob(
-          [isBuffer ? payload.buffer : String(payload?.text ?? '')],
-          { type: payload?.mime || (isBuffer ? 'application/octet-stream' : 'text/plain;charset=utf-8') },
-        );
+        let blob;
+        if (payload?.url) {
+          const resp = await fetch(String(payload.url), { cache: 'no-store' });
+          if (!resp.ok) throw new Error(`下载失败：HTTP ${resp.status}`);
+          blob = await resp.blob();
+          if (payload?.mime && !blob.type) blob = new Blob([blob], { type: String(payload.mime) });
+        } else {
+          const isBuffer = payload?.buffer != null;
+          blob = new Blob(
+            [isBuffer ? payload.buffer : String(payload?.text ?? '')],
+            { type: payload?.mime || (isBuffer ? 'application/octet-stream' : 'text/plain;charset=utf-8') },
+          );
+        }
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;

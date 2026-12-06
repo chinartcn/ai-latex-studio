@@ -82,11 +82,14 @@
 
 | API | 返回 | 说明 |
 | --- | --- | --- |
-| `ore.mount(html)` | — | 替换 `#app` 内容，随后自动排版公式、上报高度 |
-| `ore.append(html)` | — | 追加到 `#app` 末尾 |
+| `ore.mount(html)` | `#app` 元素 | 替换 `#app` 内容，随后自动排版公式、上报高度；也接受 Lit 的 `html\`...\`` 模板（直接交给 Lit 渲染） |
+| `ore.append(html)` | `#app` 元素 | 追加到 `#app` 末尾，同样支持 Lit 模板 |
 | `ore.patch(target, html)` | `boolean` | 只替换目标节点内容；单参数形式 `ore.patch(html)` 作用于 `#app`；内容相同则跳过 |
 | `ore.status(msg, kind?)` | — | 右下角状态条，kind 如 `ok/warn/error` |
 | `ore.reportHeight()` | — | 手动上报高度（异步内容撑高后调用） |
+
+> `ore.mount` 返回挂载后的 `#app` 元素。**DOM 查询必须放在 `mount` 之后**，否则目标节点还不存在。
+> 传 Lit 模板不要自己 `String()`，直接 `ore.mount(html\`...\`)` 即可；也可以用 `<x-tag></x-tag>` + 组件定义。
 
 ```js
 ore.mount(ore.card({ title: '示例', body: '<div id="clock">--</div>' }));
@@ -106,7 +109,7 @@ var s = ore.state({ sec: 0, mode: 'sec' });
 | `s.values` | 当前全部值的只读引用 |
 | `s.get(key?)` | 取单个值；不传返回全部 |
 | `s.set(patch)` | 浅合并并通知订阅者；**只更新绑定的 DOM** |
-| `s.bind(selOrEl, formatter?)` | 把结果写入 `textContent`。formatter 可以是 `fn(values)` 或字段名字符串；立即执行一次，返回重绘函数 |
+| `s.bind(selOrEl, formatter?)` | 把结果写入 `textContent`。formatter 可以是 `fn(values)` 或字段名字符串；返回对象会按 JSON 字符串显示。立即执行一次，返回重绘函数 |
 | `s.bindAttr(selOrEl, attr, formatter?)` | 绑定到属性（如 `value`、`disabled`） |
 | `s.on(fn)` | 订阅 `fn(values, changed)`，返回取消函数 |
 | `s.destroy()` | 清空所有订阅 |
@@ -254,6 +257,8 @@ var ws = await ore.windows.list();
 await ore.windows.resize(r.widgetId, { w: 520, h: 400, x: 40, y: 60 });
 ```
 
+> `resize({w,h})` 不传 id 时**作用于调用它的当前窗口**，返回结果会带 `scope:'current'`、`windowId` 和 `note` 提示；要改别的窗口必须显式传 `id`。
+> 失败时返回 `{ok:false, error}`，并在控制台打印警告；请检查返回值，不要假设一定成功。
 > `resize` 只调整窗口外框，不改变 iframe 内部布局；内部内容高度变化仍用 `ore.reportHeight()`。
 
 ### widget 之间通信
@@ -505,6 +510,12 @@ await ore.tailwind('mt-2 text-xs');   // 显式补充 class
 
 - **不包含 preflight**（不会重置默认样式），与 oreui 组件共存；颜色/间距按 Tailwind 默认主题（`rem` 基于页面根字号）。
 - 复杂组件仍建议优先使用 `ore.ui`，Tailwind 适合布局与细节微调。
+
+**自检 class 是否生效时注意：**
+
+- `getComputedStyle().color` 几乎永远非空，不能只看它判断 class 是否匹配；应在同一元素上**加 class 前后对比**计算样式，或扫描 `document.styleSheets` 的 CSSOM 规则。
+- `block` 加在本来就有布局的 `div` 上、`space-y-2` 加在没有子元素的父级上，看起来“没变化”是正常的。
+- 运行时动态拼接的 class 可能不在已编译子集里，先 `await ore.tailwind(cls)` 再判断。
 
 ### 导入本地 JS
 

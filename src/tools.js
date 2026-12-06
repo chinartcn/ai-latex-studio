@@ -387,11 +387,12 @@ export const TOOL_DEFS = [
     function: {
       name: 'show_artifact',
       description: '在聊天里展示一张「产物卡片」（公式图 / TikZ / SVG / 文件 / 任务），卡片带预览，用户可点击查看、下载、复制源码或发送到编辑器。' +
-        'id 可先用 list_artifacts 获取，例如 math_xxx / svg_xxx / 上传文件 id。适合在生成图形或用户上传文件后主动展示结果。',
+        'id 可先用 list_artifacts 获取（math_xxx / svg_xxx / 上传文件 id），也可以直接传 workspace 相对路径（如 feedback/report.md）或 file:路径。' +
+        '适合在生成图形、写入文件或用户上传文件后主动展示结果。',
       parameters: {
         type: 'object',
         properties: {
-          id: { type: 'string', description: '产物 id，如 math_xxx / svg_xxx / 文件 id' },
+          id: { type: 'string', description: '产物 id（math_xxx / svg_xxx / 文件 id），或 workspace 相对路径 / file:路径' },
           float: { type: 'boolean', description: '是否以悬浮窗形式展示（默认内联卡片）' },
         },
         required: ['id'],
@@ -1089,10 +1090,42 @@ function readonlyWriteBlock(toolName) {
 /** 产物卡片：把已有产物以自定义 widget 形式展示，带预览/下载/复制/发送到编辑器 */
 async function execShowArtifact(args, ctx) {
   const id = String(args?.id || '').trim();
-  if (!id) return '请提供产物 id（如 math_xxx / svg_xxx）';
+  if (!id) return '请提供产物 id（如 math_xxx / svg_xxx）、workspace 相对路径或 file:路径';
   const list = listArtifactsForUI(ctx?.conversationId);
-  const a = list.find((x) => x.id === id);
-  if (!a) return `未找到产物：${id}。可先调用 list_artifacts 查看当前会话的产物 id。`;
+  let a = list.find((x) => x.id === id);
+  // 也支持直接展示 workspace 里的文件：show_artifact({ id: 'feedback/report.md' })
+  if (!a) {
+    const rel = id.replace(/^file:/, '').replace(/^workspace\//, '');
+    try {
+      const abs = workspace.safePath(rel);
+      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+        const st = fs.statSync(abs);
+        const name = path.basename(abs);
+        const ext = (name.split('.').pop() || '').toLowerCase();
+        const MIME = {
+          svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+          gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf',
+          json: 'application/json', md: 'text/markdown', txt: 'text/plain',
+          csv: 'text/csv', html: 'text/html', js: 'text/javascript', tex: 'text/x-tex', zip: 'application/zip',
+        };
+        const mime = MIME[ext] || 'application/octet-stream';
+        const url = `/api/workspace/raw?path=${encodeURIComponent(rel)}`;
+        const svg = ext === 'svg' && st.size < 2 * 1024 * 1024 ? fs.readFileSync(abs, 'utf8') : '';
+        const isImage = /^(png|jpe?g|gif|webp|avif|bmp|svg)$/.test(ext);
+        a = {
+          id: `file:${rel}`,
+          kind: 'file',
+          type: mime,
+          title: name,
+          status: 'ready',
+          preview: svg ? { mime: 'image/svg+xml', svg } : (isImage ? { mime, url } : null),
+          source: { url, name, mime, size: st.size, file: rel },
+          meta: { size: st.size, mime, ext, file: rel, downloadName: name, path: rel },
+        };
+      }
+    } catch { /* 不是 workspace 文件，继续按未找到处理 */ }
+  }
+  if (!a) return `未找到产物：${id}。可先调用 list_artifacts 查看产物 id，也可直接传 workspace 相对路径（如 notes/report.md）。`;
   const KIND = { formula: '公式', tikz: 'TikZ', plot: '函数图', svg: 'SVG', ui: '交互界面', job: '后台任务', file: '文件' };
   const kindLabel = KIND[a.kind] || a.kind;
   const title = String(a.title || kindLabel).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
@@ -1163,15 +1196,8 @@ async function execShowArtifact(args, ctx) {
   }
   var dl = document.getElementById('ac-dl');
   if (dl) dl.onclick = function () {
-    if (a.url) {
-      var link = document.createElement('a');
-      link.href = a.url;
-      link.download = a.name || a.id;
-      link.target = '_blank';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } else if (a.svg) ore.download(a.id + '.svg', a.svg, 'image/svg+xml;charset=utf-8');
+    if (a.url) ore.pageAction('download', { url: a.url, filename: a.name || a.id });
+    else if (a.svg) ore.download(a.id + '.svg', a.svg, 'image/svg+xml;charset=utf-8');
     else if (a.tex) ore.download(a.id + '.tex', a.tex, 'text/plain;charset=utf-8');
     else if (a.code) ore.download(a.id + '.txt', a.code, 'text/plain;charset=utf-8');
     else ore.toast('没有可下载的内容', 'warn');

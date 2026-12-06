@@ -2,6 +2,8 @@
 
 运行时版本 **1.5.0+**。Lit 3 已随 widget 文档一起加载，暴露为 `window.Lit`，widget 里也可以写 `ore.lit`。**不需要 import、不需要构建**。
 
+> ⚠️ **必须继承 `ore.lit.OreElement`，不要直接用 `LitElement`。** `LitElement` 默认使用 Shadow DOM，Tailwind 的全局 class 全部失效；`OreElement` 是 light DOM 基类，样式才能正常生效。
+
 > 决策规则（新代码默认）：
 > - **复杂交互**（时钟、仪表盘、多字段表单、列表增删、局部刷新、可复用组件）→ 用 Lit。
 > - **一次性静态输出**（一段说明、一个固定卡片）→ 继续直接 `ore.mount(html)` 或返回 HTML 字符串。
@@ -13,9 +15,9 @@
 ## 1. 最小示例
 
 ```js
-const { html, LitElement } = ore.lit;
+const { html, OreElement } = ore.lit;
 
-class HelloCard extends LitElement {
+class HelloCard extends OreElement {
   static properties = { name: { type: String } };
   constructor() {
     super();
