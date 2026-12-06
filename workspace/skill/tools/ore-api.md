@@ -27,6 +27,7 @@
 | 样式 | 直接写 Tailwind class；`ore.tailwind(...)` 手动刷新 |
 | 复杂交互 UI | `ore.lit`（`html / OreElement / repeat / classMap`），见 [lit.md](lit.md) |
 | 复用本地 JS | `ore.importJS('libs/x.js')`（相对 workspace） |
+| 读写 zip | `new JSZip()` / `ore.JSZip`（内置，无需导入） |
 | 调试 | `ore.console.*` / `ore.debug(true)` / `ore.supports(name)` |
 
 ---
@@ -331,6 +332,29 @@ if (await ore.confirm('确定清空记录？')) {
 - 原生自定义元素直接写在 HTML 里：`<ore-button>` `<ore-card>` `<ore-textfield>` `<ore-switch>` `<ore-progress-bar>` 等。
 - 需要精确控制时优先用本文档的 `ore.*` 组件函数（已统一风格）；`ore.ui` 适合更复杂的原生组件。
 - 版本不支持时用 `ore.supports('oreui')` 判断。
+
+---
+
+## 10.5 JSZip（内置）
+
+widget / 悬浮窗页面已内置 **JSZip**，**不需要** `ore.importJS` 或 CDN。全局 `JSZip` 与 `ore.JSZip` / `ore.jszip` 都指向同一个构造函数：
+
+```js
+var zip = new JSZip();
+zip.file('readme.txt', 'hello');
+zip.folder('docs').file('a.md', '# A');
+var blob = await zip.generateAsync({ type: 'blob' });
+ore.download('files.zip', blob);            // ore.download 支持 Blob
+```
+
+读取 zip：
+
+```js
+var zip2 = await JSZip.loadAsync(fileOrArrayBuffer);
+var text = await zip2.file('readme.txt').async('string');
+```
+
+> 用 `ore.supports('jszip')` 判断是否可用（正常情况下恒为 true）。
 
 ---
 

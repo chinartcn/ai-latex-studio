@@ -257,6 +257,12 @@ app.use('/vendor/lit', express.static(path.join(PATHS.root, 'vendor', 'lit'), {
   maxAge: '7d',
   setHeaders: (res) => res.setHeader('Access-Control-Allow-Origin', '*'),
 }));
+// JSZip（widget 内置，render_ui 里可直接 new JSZip()）
+app.use('/vendor/jszip', express.static(path.join(PATHS.root, 'node_modules', 'jszip', 'dist'), {
+  index: false,
+  maxAge: '7d',
+  setHeaders: (res) => res.setHeader('Access-Control-Allow-Origin', '*'),
+}));
 
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 

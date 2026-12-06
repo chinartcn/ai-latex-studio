@@ -679,6 +679,10 @@
     keys: function () { return storeAction('keys', '').then(function (r) { return (r && r.keys) || []; }); },
   };
 
+  /* 9. JSZip：widget 页面已内置，直接 new JSZip() 或 new ore.JSZip() 即可读写 zip */
+  ore.JSZip = window.JSZip || null;
+  ore.jszip = ore.JSZip;
+
   /* 8. 版本 / 特性检测 */
   var FEATURES = {
     state: true, patch: true, onDestroy: true, onVisible: true,
@@ -689,6 +693,7 @@
     windows: true,
     pageInfo: true, pageAction: true, mount: true, append: true, svg: true, katex: true,
     lit: Boolean(window.Lit),
+    jszip: Boolean(window.JSZip),
     oreui: Boolean(window.OreUI),
   };
   ore.version = ORE_VERSION;

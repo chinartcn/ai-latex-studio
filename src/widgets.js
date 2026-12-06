@@ -362,6 +362,7 @@ export function buildDoc(w) {
 <script>window.__ORE__ = { widget: ${jsonInline(meta)}, data: ${jsonInline(w.data || {})} };</script>
 <script src="/vendor/oreui/oreui.bundle.js"></script>
 <script src="/vendor/lit/lit.global.js"></script>
+<script src="/vendor/jszip/jszip.min.js"></script>
 <script src="/vendor/katex/katex.min.js"></script>
 <script src="/vendor/katex/contrib/auto-render.min.js"></script>
 <script data-ore-runtime="1">${runtimeSource()}</script>
