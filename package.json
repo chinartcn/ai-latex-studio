@@ -1,6 +1,6 @@
 {
   "name": "ai-latex-studio",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "type": "module",
   "description": "AI 驱动的 LaTeX 展示引擎 · React + Showdown + Ore UI · TikZ / neuralnetwork → SVG",
