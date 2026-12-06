@@ -1,0 +1,12 @@
+/* 李萨如：三组参数叠加，点集全部来自 .math */
+import "lissajous.math";
+
+clear();
+background('#0f172a');
+
+const configs = [[3, 2, '#38bdf8'], [5, 4, '#f472b6'], [7, 6, '#facc15']];
+configs.forEach(([a, b, color]) => {
+  const pts = lissajousPoints(a, b, 400).map(([x, y]) => [320 + x * 180, 240 - y * 170]);
+  polyline(pts, { stroke: color, lineWidth: 2 });
+});
+text('Lissajous', 320, 455, { size: 18, align: 'center', color: '#e2e8f0' });

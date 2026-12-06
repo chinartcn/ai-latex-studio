@@ -1,0 +1,12 @@
+/* 玫瑰线：同一画布叠加 k=2/3/4 三条曲线 */
+import "rose.math";
+
+clear();
+background('#0f172a');
+
+const colors = ['#f472b6', '#38bdf8', '#facc15'];
+[2, 3, 4].forEach((k, i) => {
+  const pts = rosePoints(k, 360).map(([x, y]) => [320 + x * 200, 240 - y * 200]);
+  polyline(pts, { stroke: colors[i], lineWidth: 2.5 });
+});
+text('rose r = cos(k t)', 320, 455, { size: 18, align: 'center', color: '#e2e8f0' });

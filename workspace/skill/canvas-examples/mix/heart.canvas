@@ -1,0 +1,9 @@
+/* 心形：曲线由 heart.math 计算，这里只负责坐标映射与绘制 */
+import "heart.math";
+
+clear();
+background('#ffffff');
+
+const pts = heartPoints(240).map(([x, y]) => [320 + x * 11, 230 - y * 11]);
+spline(pts, { closed: true, fill: '#ef4444', stroke: '#b91c1c', lineWidth: 3 });
+text('heart', 320, 430, { size: 22, align: 'center', color: '#7f1d1d' });

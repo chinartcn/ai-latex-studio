@@ -1,0 +1,11 @@
+// 心形参数曲线：.canvas 调用 .math 计算点集
+export def heartPoints(n) {
+  pts = []
+  for i = 1 to n {
+    t = 2*pi*(i-1)/n
+    x = 16*sin(t)^3
+    y = 13*cos(t) - 5*cos(2*t) - 2*cos(3*t) - cos(4*t)
+    pts[i] = point(x, y/16)
+  }
+  return pts
+}

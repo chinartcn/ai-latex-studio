@@ -1,0 +1,10 @@
+// 玫瑰线 r = cos(k t)：.canvas 分别调用不同 k 的点集
+export def rosePoints(k, n) {
+  pts = []
+  for i = 1 to n {
+    t = 2*pi*(i-1)/n
+    r = cos(k*t)
+    pts[i] = point(r*cos(t), r*sin(t))
+  }
+  return pts
+}

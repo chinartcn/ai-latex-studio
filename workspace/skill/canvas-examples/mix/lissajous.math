@@ -1,0 +1,9 @@
+// 李萨如曲线：.math 计算 x=sin(a t), y=sin(b t)
+export def lissajousPoints(a, b, n) {
+  pts = []
+  for i = 1 to n {
+    t = 2*pi*(i-1)/n
+    pts[i] = point(sin(a*t), sin(b*t))
+  }
+  return pts
+}

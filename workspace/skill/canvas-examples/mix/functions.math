@@ -1,0 +1,16 @@
+// 函数叠加：.math 负责采样与求值，.canvas 负责画坐标轴与曲线
+export def f(x) {
+  return sin(x)
+}
+
+export def g(x) {
+  return cos(x) * exp(-0.15*x)
+}
+
+export def fPoints(n) {
+  return sample("sin(x)", -3, 3, n)
+}
+
+export def gPoints(n) {
+  return sample("cos(x)*exp(-0.15*x)", -3, 3, n)
+}

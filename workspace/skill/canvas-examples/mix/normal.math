@@ -1,0 +1,13 @@
+// 标准正态分布：.math 计算 pdf 与点集
+export def normal(x) {
+  return exp(-x^2/2) / sqrt(2*pi)
+}
+
+export def normalPoints(n) {
+  pts = []
+  for i = 1 to n {
+    x = -4 + 8*(i-1)/(n-1)
+    pts[i] = point(x, normal(x))
+  }
+  return pts
+}

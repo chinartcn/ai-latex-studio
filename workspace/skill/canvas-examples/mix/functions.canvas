@@ -1,0 +1,15 @@
+/* 两条函数曲线：采样点在 .math，.canvas 只做坐标映射 */
+import "functions.math";
+
+clear();
+background('#ffffff');
+
+const map = ([x, y]) => [320 + x * 90, 240 - y * 150];
+line(40, 240, 600, 240, { stroke: '#cbd5e1', lineWidth: 1 });
+line(320, 40, 320, 420, { stroke: '#cbd5e1', lineWidth: 1 });
+
+polyline(fPoints(240).map(map), { stroke: '#2563eb', lineWidth: 3 });
+polyline(gPoints(240).map(map), { stroke: '#ef4444', lineWidth: 3 });
+
+text('f(1) = ' + f(1).toFixed(3), 30, 30, { size: 16, color: '#1e3a8a' });
+text('g(1) = ' + g(1).toFixed(3), 30, 54, { size: 16, color: '#991b1b' });

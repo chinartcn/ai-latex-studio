@@ -1,0 +1,13 @@
+/* 正态分布：用 .math 的点集画填充面积 + 曲线 */
+import "normal.math";
+
+clear();
+background('#ffffff');
+
+const mapped = normalPoints(240).map(([x, y]) => [320 + x * 60, 400 - y * 900]);
+const area = [[mapped[0][0], 400], ...mapped, [mapped[mapped.length - 1][0], 400]];
+
+polygon(area, { fill: 'rgba(37,99,235,0.15)' });
+polyline(mapped, { stroke: '#2563eb', lineWidth: 3 });
+line(40, 400, 600, 400, { stroke: '#94a3b8', lineWidth: 2 });
+text('pdf(1) = ' + normal(1).toFixed(4), 30, 30, { size: 16, color: '#1e3a8a' });

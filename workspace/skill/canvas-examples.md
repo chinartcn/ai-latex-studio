@@ -37,6 +37,7 @@
 - `script/*.canvas`：二、画板函数调用示例（16 个，包含棋盘格、螺旋线、时钟、李萨如、定义苹果等）。
 - `garden.canvas` + `garden/flower.canvas`：`.canvas` 文件与 `import` 示例。
 - `math-scene.canvas` + `math/curves.math`：`.canvas` 调用 `.math` 计算点示例。
+- `mix/*.canvas` + `mix/*.math`：5 个 `.math` 与 `.canvas` 混合示例——心形 `heart`、玫瑰线 `rose`、双函数叠加 `functions`、正态分布 `normal`、李萨如 `lissajous`。均由 `.math` 计算点集/函数值，`.canvas` 只做坐标映射与绘制。
 
 先创建画布，再直接运行：
 
