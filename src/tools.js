@@ -14,6 +14,7 @@ import { runMathScript } from './mathdsl.js';
 import { webSearch, webFetch } from './search.js';
 import { runShell, isDangerousCommand } from './shell.js';
 import * as extensions from './extensions.js';
+import * as logs from './logs.js';
 import { PATHS, getSettings, UPLOAD_TTL_MS } from './config.js';
 
 export const TOOL_DEFS = [
@@ -608,6 +609,26 @@ export const TOOL_DEFS = [
         type: 'object',
         properties: {
           query: { type: 'string', description: '检索关键词（会匹配标题和正文）；留空则返回最近的记忆' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'log',
+      description: '全局日志：写入 / 读取 / 清空跨会话共享的日志。写入后其它对话、widget、扩展和前端都能读到，适合记录运行过程、跨组件调试信息或给其他调用方留交接说明。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['write', 'read', 'clear'], description: 'write（默认）写入；read 读取；clear 清空全部日志' },
+          message: { type: 'string', description: '日志正文（action=write 时必填）' },
+          level: { type: 'string', enum: ['debug', 'info', 'warn', 'error'], description: 'write：日志级别，默认 info；read：只保留该级别' },
+          source: { type: 'string', description: '来源标记，例如 agent、widget:xxx、扩展 id；默认 ai。read 时按包含匹配过滤' },
+          data: { description: '可选附加数据，任意 JSON（对象 / 数组 / 字符串）' },
+          limit: { type: 'number', description: 'read：最多返回多少条，默认 50，最大 500' },
+          since: { type: 'string', description: 'read：只返回该 ISO 时间之后的日志' },
+          order: { type: 'string', enum: ['desc', 'asc'], description: 'read：排序，默认 desc（最新在前）' },
         },
       },
     },
@@ -1460,6 +1481,41 @@ export async function executeTool(name, args, ctx = {}) {
       const list = memory.searchMemories(args?.query || '', 8);
       if (!list.length) return '没有找到相关记忆';
       return list.map((m, i) => `${i + 1}. 【${m.title}】${m.content}`).join('\n');
+    }
+    if (name === 'log') {
+      const action = String(args?.action || 'write').trim().toLowerCase();
+      if (action === 'write') {
+        try {
+          const entry = logs.writeLog({
+            level: args?.level,
+            source: args?.source || 'ai',
+            message: args?.message,
+            data: args?.data,
+          });
+          return `已写入全局日志 ${entry.id} [${entry.level}] ${entry.message}`;
+        } catch (e) {
+          return `写入日志失败：${e?.message || e}`;
+        }
+      }
+      if (action === 'read') {
+        const { logs: list } = logs.listLogs({
+          limit: args?.limit,
+          level: args?.level,
+          source: args?.source,
+          since: args?.since,
+          order: args?.order,
+        });
+        if (!list.length) return '暂无日志。';
+        return list.map((e) => {
+          const extra = e.data === null || e.data === undefined ? '' : ` ${typeof e.data === 'string' ? e.data : jsonText(e.data)}`;
+          return `[${e.time}] [${e.level}] ${e.source ? `${e.source}：` : ''}${e.message}${extra}`;
+        }).join('\n');
+      }
+      if (action === 'clear') {
+        logs.clearLogs();
+        return '已清空全局日志。';
+      }
+      return 'action 只支持 write / read / clear';
     }
     if (name === 'math_eval') {
       const expr = String(args?.expression || '').trim();

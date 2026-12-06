@@ -1,6 +1,6 @@
 # 工具导览
 
-本项目内置 32 个工具，按用途分为六类。每个工具都有独立文档，写明用途、参数、返回与示例。
+本项目内置 33 个工具，按用途分为六类。每个工具都有独立文档，写明用途、参数、返回与示例。
 写交互界面 / 悬浮窗前，先读 [ore-api.md](ore-api.md) —— widget 运行时的完整 API 参考（组件、状态、生命周期、页面操作、通信、主题、持久化等）。复杂交互界面用 [lit.md](lit.md) 的 Lit 组件写法。
 
 > `ore-api.md` / `lit.md` 是**参考资料**，不是工具名；不要把它们当作 `lit(...)`、`ore-api(...)` 调用。工具只能是下表中带反引号的名称。
@@ -66,6 +66,7 @@
 | `reuse_artifact` | 按 id 再次调用产物 | [reuse_artifact.md](reuse_artifact.md) |
 | `remember` | 写入长期记忆（必须带标题） | [remember.md](remember.md) |
 | `recall` | 检索长期记忆正文 | [recall.md](recall.md) |
+| `log` | 写入 / 读取 / 清空全局日志（跨会话共享） | [log.md](log.md) |
 
 ## id 约定
 

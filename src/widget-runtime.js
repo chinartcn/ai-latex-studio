@@ -649,7 +649,7 @@
   ore.esc = esc;
 
   /* ============================ 1.2.0 新增 API ============================ */
-  var ORE_VERSION = '1.6.0';
+  var ORE_VERSION = '1.7.0';
   var destroyed = false;
   var visible = true;
   var destroyHandlers = [];
@@ -887,6 +887,33 @@
   // 跨 widget / 会话共享的持久化；建议 key 自带命名空间，如 'file-browser:lastDir'
   ore.sharedStore = makeStore('shared');
 
+  /* 全局日志：所有 widget / 扩展 / 模型共用一份；写入后任意一方都能读取 */
+  function logWrite(message, opts) {
+    var o = opts || {};
+    return fsRequest('POST', '/api/logs', {
+      message: String(message == null ? '' : message),
+      level: o.level || 'info',
+      source: o.source || ('widget:' + (widget.id || '')),
+      data: o.data,
+    }).then(function (r) { return (r && r.entry) || null; });
+  }
+  function logRead(opts) {
+    var o = opts || {};
+    var qs = 'limit=' + encodeURIComponent(o.limit || 50);
+    if (o.level) qs += '&level=' + encodeURIComponent(o.level);
+    if (o.source) qs += '&source=' + encodeURIComponent(o.source);
+    if (o.since) qs += '&since=' + encodeURIComponent(o.since);
+    if (o.order) qs += '&order=' + encodeURIComponent(o.order);
+    return fsRequest('GET', '/api/logs?' + qs).then(function (r) { return (r && r.logs) || []; });
+  }
+  function logClear() {
+    return fsRequest('DELETE', '/api/logs').then(function (r) { return Boolean(r && r.ok); });
+  }
+  ore.log = function (message, opts) { return logWrite(message, opts); };
+  ore.log.write = logWrite;
+  ore.log.read = logRead;
+  ore.log.clear = logClear;
+
   /* 9. JSZip：widget 页面已内置，直接 new JSZip() 或 new ore.JSZip() 即可读写 zip */
   ore.JSZip = window.JSZip || null;
   ore.jszip = ore.JSZip;
@@ -901,7 +928,7 @@
     state: true, patch: true, onDestroy: true, onVisible: true,
     postMessage: true, onMessage: true, onPush: true,
     theme: true, themeVar: true, confirm: true, toast: true, form: true, store: true,
-    sharedStore: true, fs: true,
+    sharedStore: true, fs: true, log: true,
     icon: true, download: true, clipboard: true, drag: true, console: true,
     requestAI: true, openWindow: true, openLink: true, updateWidget: true, notify: true, pickFile: true,
     windows: true,
@@ -1238,7 +1265,7 @@
     get: function (target, prop) {
       if (prop in target) return target[prop];
       if (typeof prop === 'string') {
-        console.warn('[ore] 未知 API：ore.' + prop + '（可用：state/patch/onDestroy/onVisible/theme/themeVar/confirm/toast/form/store/sharedStore/fs/icon/download/drag/console；text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/list/row/col/space/formValue/pageInfo/onPage/pageAction/mount/on/emit/status/config；windows/openWindow/requestAI/updateWidget/postMessage/onMessage/onPush）');
+        console.warn('[ore] 未知 API：ore.' + prop + '（可用：state/patch/onDestroy/onVisible/theme/themeVar/confirm/toast/form/store/sharedStore/log/fs/icon/download/drag/console；text/heading/label/select/button/input/textarea/checkbox/radio/rating/tag/card/cardBody/katex/svg/list/row/col/space/formValue/pageInfo/onPage/pageAction/mount/on/emit/status/config；windows/openWindow/requestAI/updateWidget/postMessage/onMessage/onPush）');
       }
       return function () { return ''; };
     },

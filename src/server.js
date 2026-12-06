@@ -9,6 +9,7 @@ import { chat, buildMessages } from './ai.js';
 import { TOOL_DEFS, executeTool, listArtifactsForUI } from './tools.js';
 import * as workspace from './workspace.js';
 import * as widgets from './widgets.js';
+import * as logs from './logs.js';
 import { renderMessage, renderLatex, detectToolchain, parseBlocks } from './render.js';
 import * as jobs from './jobs.js';
 import * as agents from './agents.js';
@@ -480,6 +481,36 @@ app.post('/api/workspace/rename', (req, res) => {
   }
 });
 
+/* 全局日志：任何调用方（模型工具 / widget / 扩展 / 前端）都可写入，所有调用方都可读取 */
+function logsCors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Cache-Control', 'no-store');
+}
+app.options('/api/logs', (req, res) => {
+  logsCors(res);
+  res.end();
+});
+app.get('/api/logs', (req, res) => {
+  logsCors(res);
+  res.json({ ok: true, ...logs.listLogs(req.query) });
+});
+app.post('/api/logs', (req, res) => {
+  logsCors(res);
+  try {
+    const entry = logs.writeLog(req.body || {});
+    res.status(201).json({ ok: true, entry });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+app.delete('/api/logs', (req, res) => {
+  logsCors(res);
+  logs.clearLogs();
+  res.json({ ok: true });
+});
+
 app.get('/api/settings', (req, res) => res.json(publicSettings()));
 app.put('/api/settings', (req, res) => res.json(updateSettings(req.body || {})));
 app.get('/api/skill', (req, res) => res.type('text/markdown; charset=utf-8').send(loadSkill()));
@@ -818,6 +849,10 @@ function injectExtBootstrap(html, id) {
     + 'getInfo:function(){return call("getInfo",null);},'
     + 'getStore:function(){return fetch("/api/extensions/"+encodeURIComponent(id)+"/store",{cache:"no-store"}).then(function(r){return r.json();});}};'
     + 'var msgHandlers=[],pushHandlers=[],notifyHandlers={};'
+    + 'window.ore.log=function(message,opts){var o=opts||{};return fetch("/api/logs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:String(message==null?"":message),level:o.level||"info",source:o.source||("ext:"+id),data:o.data})}).then(function(r){return r.json();}).then(function(j){return (j&&j.entry)||null;});};'
+    + 'window.ore.log.write=window.ore.log;'
+    + 'window.ore.log.read=function(opts){var o=opts||{};var q="limit="+encodeURIComponent(o.limit||50);if(o.level)q+="&level="+encodeURIComponent(o.level);if(o.source)q+="&source="+encodeURIComponent(o.source);if(o.since)q+="&since="+encodeURIComponent(o.since);return fetch("/api/logs?"+q,{cache:"no-store"}).then(function(r){return r.json();}).then(function(j){return (j&&j.logs)||[];});};'
+    + 'window.ore.log.clear=function(){return fetch("/api/logs",{method:"DELETE"}).then(function(r){return r.json();}).then(function(j){return Boolean(j&&j.ok);});};'
     + 'window.ore.updateWidget=function(wid,patch){var p=Object.assign({},patch||{});p.widgetId=String(wid||"");return call("updateWidget",p);};'
     + 'window.ore.notify=function(opts){var o=Object.assign({},opts||{});var cb=o.onClick;delete o.onClick;if(typeof cb==="function"){var key="n"+Math.random().toString(36).slice(2);o.action=key;notifyHandlers[key]=cb;}return call("notify",o);};'
     + 'window.ore.postMessage=function(target,msg){return call("postMessage",{targetWidgetId:String(target||""),action:String((msg&&msg.action)||""),payload:msg?msg.payload:null});};'

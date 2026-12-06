@@ -303,6 +303,7 @@ $$
 | `reuse_artifact` | 按 id 再次调用产物 | `id`；`background?`；`timeout_ms?` | 重跑/重新编译/重新展示 |
 | `remember` | 写入长期记忆 | `title`（必填）；`content`；`tags?` | 确认信息 |
 | `recall` | 检索长期记忆完整内容 | `query?` | 记忆标题与正文列表 |
+| `log` | 写入 / 读取 / 清空全局日志（跨会话共享） | `action?`（write/read/clear）；`message?`；`level?`；`source?`；`data?`；`limit?`；`since?`；`order?` | 写入结果或日志列表 |
 
 多轮调用建议：
 
@@ -445,6 +446,7 @@ function render({ ore, data, widget }) {
 - 扩展入口导出 `activate(ctx)`，可用 `ctx.hooks.on(name, fn)` 订阅钩子（`chat:start`、`chat:done`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`history:compact`、`history:compacted`、`chat:error`、`conversation:create`），用 `ctx.hooks.emit(name, payload)` 触发自定义钩子，用 `ctx.store` 持久化少量数据。
 - 扩展 UI：`manifest.ui` 声明 `{slot, title, page, height}`，`slot` 可选 `topbar.actions` / `sidebar.tools` / `chat.belowComposer` / `statusbar`，`page` 指向扩展内 HTML，页面以 iframe 沙箱运行。用户也可在侧栏「🧩 扩展」中管理。
 - 扩展顶栏：`manifest.topbar = { pinned: [...], hide: [...] }`（或数组 = pinned）可调整顶栏固定显示的内置动作；可用 id：`sync/editor/palette/windows/artifacts/theme/memory/skill/extensions/settings`。默认只固定 `sync/editor/palette`，其余在「⋯ 菜单」。
+- 全局日志：`log({ action, message, level, source, data })` 可写入 / 读取 / 清空跨会话共享的日志；widget 与扩展用 `ore.log(...)`、`ore.log.read()`、`ore.log.clear()`。模型、会话、widget、扩展看到的是同一份日志，适合跨组件调试和交接。
 
 ### 8.8 预置资料 `workspace/skill/`
 

@@ -12,6 +12,9 @@
 
 ### 新增
 
+- 全局日志：新增 `log` 工具与 `/api/logs`（GET / POST / DELETE，已开放 CORS），可写入、读取、清空跨会话共享的日志；widget 与扩展可用 `ore.log(...)` / `ore.log.read(...)` / `ore.log.clear()`，模型、会话、widget、扩展读取的是同一份日志。日志持久化在 `data/logs.jsonl`，保留最近 2000 条。
+- Ore API 1.7.0：新增 `ore.log` 全局日志 API。
+
 - 聊天 / `ore.pickFile` 上传文件改存到 `workspace/upload`，1 小时后过期；被对话附件、消息文本或产物卡片引用的文件豁免清理；过期的 `/uploads/*` 访问会返回 404 并删除文件。
 - 上传文件 id 会作为附件 id 持久化，`list_artifacts` / `inspect_artifact` / `reuse_artifact` 使用同一套 id；`reuse_artifact` 对文件会重新展示产物卡片。
 - 新增 `fs_edit` 工具：支持精确局部替换、直接传入 unified diff / git diff，或通过 `diff_path` 应用 workspace 内的 .diff/.patch 文件（内置 jsdiff 9.0.0 解析，支持多文件），无需整文件重写。

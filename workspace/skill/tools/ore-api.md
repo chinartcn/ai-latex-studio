@@ -1,7 +1,7 @@
 # Widget 运行时 API 参考（`ore.*`）
 
 适用：`render_ui` 创建的内联界面 / 悬浮窗，以及扩展注入页面里的 iframe。
-运行时版本：**1.6.0**。所有 API 都挂在全局 `ore` 上；常用方法另有全局同名函数兜底，但**始终推荐写 `ore.xxx(...)`**（`title` 与 `window.title` 冲突，必须带前缀）。
+运行时版本：**1.7.0**。所有 API 都挂在全局 `ore` 上；常用方法另有全局同名函数兜底，但**始终推荐写 `ore.xxx(...)`**（`title` 与 `window.title` 冲突，必须带前缀）。
 
 > 一句话心智模型：`ore.xxx()` 分两类——
 > **返回 HTML 字符串**的组件构造函数（`button/card/katex/...`），和**执行动作 / 读写状态**的函数（`mount/state/pageAction/...`）。
@@ -22,6 +22,7 @@
 | 读页面状态 | `ore.pageInfo()` / `ore.onPage(event, fn)` |
 | 主题 | `ore.theme()` / `ore.themeVar('--ore-text')` |
 | 持久化 | `ore.store.set/get/remove/keys`（widget 私有）/ `ore.sharedStore`（跨 widget） |
+| 全局日志 | `ore.log(msg, {level, source, data})` / `ore.log.read(opts)` / `ore.log.clear()` |
 | 反馈 | `ore.toast` / `ore.confirm` / `ore.notify` |
 | 导出 | `ore.download` / `ore.clipboard.write` |
 | 样式 | 直接写 Tailwind class；`ore.tailwind(...)` 手动刷新 |
@@ -337,6 +338,26 @@ var last = await ore.sharedStore.get('file-browser:lastDir', '.');
 ```
 
 > 数据保存在浏览器 localStorage。`ore.store` 按「会话 + widgetId」隔离；`ore.sharedStore` 是全局命名空间，建议 key 自带前缀（如 `file-browser:lastDir`）避免冲突。刷新后仍在，清浏览器数据会丢。
+
+---
+
+## 8.5 全局日志
+
+所有 widget、扩展、对话和模型共用一份服务端日志，适合跨组件调试或留交接信息。
+
+| API | 说明 |
+| --- | --- |
+| `ore.log(message, {level?, source?, data?})` | 写入一条日志，返回 `Promise<entry>`；level 默认 `info`，source 默认 `widget:<id>` |
+| `ore.log.write(...)` | 同 `ore.log(...)` |
+| `ore.log.read({limit?, level?, source?, since?, order?})` | 读取日志数组，默认最新 50 条、倒序 |
+| `ore.log.clear()` | 清空全部日志，返回 `Promise<boolean>` |
+
+```js
+await ore.log('开始同步', { level: 'info', source: 'sync', data: { files: 12 } });
+var recent = await ore.log.read({ level: 'warn', limit: 20 });
+```
+
+> 日志持久化在服务端 `data/logs.jsonl`，最多保留 2000 条；不要写入密钥等敏感信息。
 
 ---
 
