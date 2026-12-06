@@ -1,0 +1,11 @@
+/* 饼图（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "circle", "x": 320, "y": 230, "r": 140, "fill": "#e2e8f0" },
+  { "op": "arc", "x": 320, "y": 230, "r": 140, "start": -1.5708, "end": 0, "pie": true, "fill": "#ef4444" },
+  { "op": "arc", "x": 320, "y": 230, "r": 140, "start": 0, "end": 1.5708, "pie": true, "fill": "#3b82f6" },
+  { "op": "arc", "x": 320, "y": 230, "r": 140, "start": 1.5708, "end": 3.1416, "pie": true, "fill": "#22c55e" },
+  { "op": "arc", "x": 320, "y": 230, "r": 140, "start": 3.1416, "end": 4.7124, "pie": true, "fill": "#f59e0b" },
+  { "op": "circle", "x": 320, "y": 230, "r": 55, "fill": "#ffffff" },
+  { "op": "text", "text": "Pie", "x": 320, "y": 245, "size": 26, "color": "#334155", "align": "center" }
+]
+.forEach(draw);

@@ -1,0 +1,10 @@
+/* 靶子（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "circle", "x": 320, "y": 235, "r": 135, "fill": "#fee2e2" },
+  { "op": "circle", "x": 320, "y": 235, "r": 100, "fill": "#ffffff", "stroke": "#ef4444", "lineWidth": 4 },
+  { "op": "circle", "x": 320, "y": 235, "r": 68, "fill": "#ef4444" },
+  { "op": "circle", "x": 320, "y": 235, "r": 38, "fill": "#ffffff" },
+  { "op": "circle", "x": 320, "y": 235, "r": 14, "fill": "#ef4444" },
+  { "op": "text", "text": "Target", "x": 320, "y": 425, "size": 24, "color": "#7f1d1d", "align": "center" }
+]
+.forEach(draw);

@@ -576,6 +576,100 @@ export function callMathModuleFunction(file, name, args) {
   return fn.call(Array.isArray(args) ? args : []);
 }
 
+/* ---------------------------- 交互式会话（REPL） ---------------------------- */
+
+const mathSessions = new Map();
+
+/** 创建一个可跨多次调用复用作用域的 .math 交互会话 */
+export function createMathSession(meta = {}) {
+  const id = `ms_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const session = {
+    id,
+    conversationId: String(meta.conversationId || ''),
+    widgetId: String(meta.widgetId || ''),
+    title: String(meta.title || '.math 交互区'),
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    history: [],
+    scope: createMathScope(),
+    numericNames: new Set(),
+    symbolicValues: {},
+    funcs: new Map(),
+    localDefs: new Set(),
+    localDefMap: new Map(),
+    importedFiles: new Set(),
+  };
+  mathSessions.set(id, session);
+  return session;
+}
+
+export function getMathSession(id) {
+  return mathSessions.get(String(id || '')) || null;
+}
+
+export function deleteMathSession(id) {
+  return mathSessions.delete(String(id || ''));
+}
+
+export function listMathSessions(conversationId = '') {
+  return [...mathSessions.values()]
+    .filter((s) => !conversationId || String(s.conversationId) === String(conversationId))
+    .map(publicMathSession);
+}
+
+/** 清空变量与函数，但保留会话本身 */
+export function resetMathSession(session) {
+  if (!session) return null;
+  session.scope = createMathScope();
+  session.numericNames = new Set();
+  session.symbolicValues = {};
+  session.funcs = new Map();
+  session.localDefs = new Set();
+  session.localDefMap = new Map();
+  session.importedFiles = new Set();
+  session.updatedAt = Date.now();
+  return session;
+}
+
+/** 会话的变量快照，供界面展示 */
+export function publicMathSession(session) {
+  if (!session) return null;
+  const variables = {};
+  for (const name of session.numericNames || []) {
+    if (typeof session.scope?.[name] === 'number') variables[name] = session.scope[name];
+  }
+  return {
+    id: session.id,
+    title: session.title,
+    conversationId: session.conversationId,
+    widgetId: session.widgetId,
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt,
+    variables,
+    history: (session.history || []).slice(-80),
+  };
+}
+
+/** 在会话中执行一段 .math 代码，保留变量与函数 */
+export function evalMathSession(id, source, options = {}) {
+  const session = getMathSession(id);
+  if (!session) throw new Error(`.math 交互区不存在或已过期：${id}`);
+  const code = String(source || '').trim();
+  if (!code) throw new Error('请输入要执行的 .math 代码');
+  try {
+    const res = runMathScript(code, { ...options, session, filename: '<session>' });
+    session.updatedAt = Date.now();
+    session.history.push({ code, output: res.output, error: null, at: Date.now() });
+    if (session.history.length > 200) session.history.shift();
+    return res;
+  } catch (e) {
+    session.updatedAt = Date.now();
+    session.history.push({ code, output: '', error: e?.message || String(e), at: Date.now() });
+    if (session.history.length > 200) session.history.shift();
+    throw e;
+  }
+}
+
 /** 执行 .math 脚本，返回 { output, lastTex, lastLabel, variables, count, exports } */
 export function runMathScript(source, options = {}) {
   const rawTimeout = Number(options.timeoutMs);
@@ -586,7 +680,8 @@ export function runMathScript(source, options = {}) {
   const silent = Boolean(options.silent);
   const importStack = options.importStack instanceof Set ? new Set(options.importStack) : new Set();
   if (filename && !String(filename).startsWith('<')) importStack.add(path.resolve(filename));
-  let scope = createMathScope();
+  const session = options.session && typeof options.session === 'object' ? options.session : null;
+  let scope = session && session.scope ? session.scope : createMathScope();
   if (typeof scope.point !== 'function') scope.point = (x, y) => [Number(x), Number(y)];
   if (typeof scope.linspace !== 'function') {
     scope.linspace = (a, b, n = 11) => {
@@ -616,12 +711,14 @@ export function runMathScript(source, options = {}) {
     };
     scope.points = scope.sample;
   }
-  let numericNames = new Set();
-  let symbolicValues = {};
-  const funcs = new Map();
-  const localDefs = new Set();
-  const localDefMap = new Map();
-  const importedFiles = new Set();
+  let numericNames = session && session.numericNames instanceof Set ? session.numericNames : new Set();
+  let symbolicValues = session && session.symbolicValues && typeof session.symbolicValues === 'object'
+    ? session.symbolicValues
+    : {};
+  const funcs = session && session.funcs instanceof Map ? session.funcs : new Map();
+  const localDefs = session && session.localDefs instanceof Set ? session.localDefs : new Set();
+  const localDefMap = session && session.localDefMap instanceof Map ? session.localDefMap : new Map();
+  const importedFiles = session && session.importedFiles instanceof Set ? session.importedFiles : new Set();
   let lastValue;
   const output = [];
   const overflow = [];

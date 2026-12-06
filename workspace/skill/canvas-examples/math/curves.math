@@ -1,0 +1,7 @@
+export def f(x) {
+  return x^2 + 1
+}
+
+export def curvePoints(n) {
+  return sample("sin(x)", -3, 3, n)
+}

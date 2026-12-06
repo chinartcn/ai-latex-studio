@@ -1,0 +1,9 @@
+/* 温度计（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "rect", "x": 300, "y": 95, "w": 40, "h": 240, "radius": 20, "fill": "#f8fafc", "stroke": "#334155", "lineWidth": 4 },
+  { "op": "rect", "x": 308, "y": 205, "w": 24, "h": 120, "radius": 12, "fill": "#ef4444" },
+  { "op": "circle", "x": 320, "y": 352, "r": 40, "fill": "#ef4444", "stroke": "#334155", "lineWidth": 4 },
+  { "op": "circle", "x": 320, "y": 352, "r": 20, "fill": "#dc2626" },
+  { "op": "text", "text": "32°C", "x": 385, "y": 235, "size": 26, "color": "#334155" }
+]
+.forEach(draw);

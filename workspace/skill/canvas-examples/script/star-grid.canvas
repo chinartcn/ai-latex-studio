@@ -1,0 +1,14 @@
+/* 星星网格（来自 canvas-examples.md） */
+clear();
+background('#0f172a');
+for (let row = 0; row < 3; row++) {
+  for (let col = 0; col < 5; col++) {
+    star(100 + col * 110, 100 + row * 130, 34, {
+      points: 5,
+      innerR: 15,
+      fill: ['#facc15', '#38bdf8', '#f472b6'][row],
+      stroke: '#e2e8f0',
+      lineWidth: 1
+    });
+  }
+}

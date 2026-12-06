@@ -1,0 +1,8 @@
+/* 太阳（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "background", "color": "#f0f9ff" },
+  { "op": "star", "x": 320, "y": 240, "outerR": 175, "innerR": 120, "points": 12, "fill": "#fde68a" },
+  { "op": "circle", "x": 320, "y": 240, "r": 100, "fill": "#fbbf24", "stroke": "#f59e0b", "lineWidth": 4 },
+  { "op": "text", "text": "Sun", "x": 320, "y": 445, "size": 24, "color": "#92400e", "align": "center" }
+]
+.forEach(draw);

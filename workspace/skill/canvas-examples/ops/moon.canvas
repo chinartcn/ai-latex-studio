@@ -1,0 +1,10 @@
+/* 月亮（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "background", "color": "#0f172a" },
+  { "op": "path", "d": "M 380 110 C 295 125 235 195 235 280 C 235 365 295 435 380 450 C 325 400 295 340 295 280 C 295 220 325 160 380 110 Z", "fill": "#fde68a", "stroke": "#ca8a04", "lineWidth": 3 },
+  { "op": "circle", "x": 470, "y": 120, "r": 5, "fill": "#f8fafc" },
+  { "op": "circle", "x": 520, "y": 210, "r": 3, "fill": "#f8fafc" },
+  { "op": "circle", "x": 455, "y": 330, "r": 4, "fill": "#f8fafc" },
+  { "op": "text", "text": "Moon", "x": 360, "y": 470, "size": 22, "color": "#fde68a", "align": "center" }
+]
+.forEach(draw);

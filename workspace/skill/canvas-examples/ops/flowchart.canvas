@@ -1,0 +1,11 @@
+/* 流程图节点（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "background", "color": "#f8fafc" },
+  { "op": "rect", "x": 100, "y": 185, "w": 190, "h": 100, "radius": 16, "fill": "#dbeafe", "stroke": "#2563eb", "lineWidth": 4 },
+  { "op": "text", "text": "开始", "x": 195, "y": 245, "size": 28, "color": "#1e3a8a", "align": "center" },
+  { "op": "line", "x": 290, "y": 235, "x2": 405, "y2": 235, "stroke": "#2563eb", "lineWidth": 4 },
+  { "op": "polygon", "points": [[405, 215], [450, 235], [405, 255]], "fill": "#2563eb" },
+  { "op": "rect", "x": 450, "y": 185, "w": 150, "h": 100, "radius": 16, "fill": "#dcfce7", "stroke": "#16a34a", "lineWidth": 4 },
+  { "op": "text", "text": "结束", "x": 525, "y": 245, "size": 28, "color": "#14532d", "align": "center" }
+]
+.forEach(draw);

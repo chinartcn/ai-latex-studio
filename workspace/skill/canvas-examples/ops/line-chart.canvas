@@ -1,0 +1,12 @@
+/* 折线图（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "line", "x": 80, "y": 380, "x2": 560, "y2": 380, "stroke": "#cbd5e1", "lineWidth": 2 },
+  { "op": "polyline", "points": [[110, 320], [200, 250], [290, 285], [380, 175], [470, 220], [540, 130]], "stroke": "#2563eb", "lineWidth": 5 },
+  { "op": "circle", "x": 110, "y": 320, "r": 7, "fill": "#2563eb" },
+  { "op": "circle", "x": 200, "y": 250, "r": 7, "fill": "#2563eb" },
+  { "op": "circle", "x": 290, "y": 285, "r": 7, "fill": "#2563eb" },
+  { "op": "circle", "x": 380, "y": 175, "r": 7, "fill": "#2563eb" },
+  { "op": "circle", "x": 470, "y": 220, "r": 7, "fill": "#2563eb" },
+  { "op": "circle", "x": 540, "y": 130, "r": 7, "fill": "#2563eb" }
+]
+.forEach(draw);

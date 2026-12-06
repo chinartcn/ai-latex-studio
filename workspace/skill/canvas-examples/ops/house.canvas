@@ -1,0 +1,11 @@
+/* 房子（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "background", "color": "#e0f2fe" },
+  { "op": "rect", "x": 200, "y": 220, "w": 240, "h": 180, "fill": "#fef3c7", "stroke": "#92400e", "lineWidth": 4 },
+  { "op": "polygon", "points": [[320, 105], [175, 230], [465, 230]], "fill": "#b91c1c", "stroke": "#7f1d1d", "lineWidth": 4 },
+  { "op": "rect", "x": 295, "y": 305, "w": 55, "h": 95, "fill": "#78350f" },
+  { "op": "rect", "x": 235, "y": 255, "w": 65, "h": 55, "fill": "#93c5fd", "stroke": "#1d4ed8", "lineWidth": 3 },
+  { "op": "rect", "x": 345, "y": 255, "w": 65, "h": 55, "fill": "#93c5fd", "stroke": "#1d4ed8", "lineWidth": 3 },
+  { "op": "text", "text": "House", "x": 320, "y": 445, "size": 24, "color": "#7c2d12", "align": "center" }
+]
+.forEach(draw);

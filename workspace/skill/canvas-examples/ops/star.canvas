@@ -1,0 +1,6 @@
+/* 五角星（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "star", "x": 320, "y": 240, "outerR": 125, "innerR": 52, "points": 5, "fill": "#facc15", "stroke": "#ca8a04", "lineWidth": 4 },
+  { "op": "text", "text": "Star", "x": 320, "y": 420, "size": 24, "color": "#713f12", "align": "center" }
+]
+.forEach(draw);

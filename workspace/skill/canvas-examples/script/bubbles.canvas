@@ -1,0 +1,14 @@
+/* 气泡（来自 canvas-examples.md） */
+clear();
+background('#eff6ff');
+let seed = 42;
+const random = () => {
+  seed = (seed * 1664525 + 1013904223) % 4294967296;
+  return seed / 4294967296;
+};
+for (let i = 0; i < 70; i++) {
+  const r = 4 + random() * 18;
+  circle(40 + random() * (width - 80), 40 + random() * (height - 80), r, {
+    fill: `rgba(59,130,246,${0.25 + random() * 0.55})`
+  });
+}

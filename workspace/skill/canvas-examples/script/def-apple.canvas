@@ -1,0 +1,8 @@
+/* 定义苹果图形并复用（来自 canvas-examples.md 二-16） */
+def apple(x, y, s = 1) {
+  circle(x, y, 42 * s, { fill: '#e11d48', stroke: '#9f1239', lineWidth: 4 });
+  line(x, y - 36 * s, x + 8 * s, y - 62 * s, { stroke: '#7c4a1e', lineWidth: 6 });
+}
+
+apple(160, 220, 1);
+apple(340, 220, 0.65);

@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import { renderLatex } from './render.js';
 import { evaluateProgram, formatNumber } from './math.js';
 import { symbolicCompute } from './symbolic.js';
-import { runMathScript } from './mathdsl.js';
+import { runMathScript, createMathSession, getMathSession, deleteMathSession, resetMathSession, publicMathSession, evalMathSession, listMathSessions } from './mathdsl.js';
 import { chartFromFile, normalizeChart, CHART_TYPES } from './charts.js';
 import * as canvas from './canvas.js';
 import { webSearch, webFetch } from './search.js';
@@ -226,6 +226,23 @@ export const TOOL_DEFS = [
           file: { type: 'string', description: 'workspace/ 内的 .math 文件路径；与 code 二选一。文件内的相对 import 以该文件目录为基准' },
           render: { type: 'boolean', description: '默认 false（只求解不画图）；true 时编译并显示最后一个符号结果' },
           timeout: { type: 'number', description: '执行超时时间（秒），默认 30，范围 0.5-600' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'math_console',
+      description: '开启一个 .math 交互区（REPL 面板）：面板里可以反复输入并执行 .math 代码，变量、函数、import 在会话内持续保留。action=open 创建面板并返回 session_id；之后在面板里直接执行，或再次用 action=eval 传 session_id+code 继续调用；action=reset 清空，action=close 关闭。',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['open', 'eval', 'reset', 'close', 'list'], description: '默认 open；eval 在已有交互区执行代码；reset 清空变量；close 关闭；list 列出交互区' },
+          session_id: { type: 'string', description: 'action=eval/reset/close 时的交互区 id（ms_xxx）' },
+          code: { type: 'string', description: 'action=open 时可选：先执行一段初始代码；action=eval 时必填' },
+          title: { type: 'string', description: '交互区标题，默认「.math 交互区」' },
+          show: { type: 'boolean', description: 'action=eval 后是否刷新面板，默认 true' },
         },
       },
     },
@@ -814,6 +831,188 @@ async function execMathScript(args, ctx) {
   }
 
   return `${fileName ? `脚本：${fileName}\n` : ''}${res.output}${suffix}`;
+}
+
+const MATH_CONSOLE_JS = `(function () {
+  var data = (window.__ORE__ && window.__ORE__.data && window.__ORE__.data.mathConsole) || {};
+  var sid = data.sessionId;
+  var out = document.getElementById('mc-out');
+  var input = document.getElementById('mc-in');
+  var status = document.getElementById('mc-status');
+  if (!sid || !out || !input) return;
+  function entry(item) {
+    var div = document.createElement('div');
+    div.style.cssText = 'margin:0 0 8px';
+    var prompt = document.createElement('div');
+    prompt.style.cssText = 'color:#8b93a7;font-size:12px;white-space:pre-wrap';
+    prompt.textContent = '> ' + item.code;
+    div.appendChild(prompt);
+    var body = document.createElement('pre');
+    body.style.cssText = 'margin:2px 0 0;white-space:pre-wrap;font:inherit;color:' + (item.error ? '#f87171' : '#e5e7eb');
+    body.textContent = item.error ? ('错误：' + item.error) : (item.output || '(无输出)');
+    div.appendChild(body);
+    out.appendChild(div);
+    out.scrollTop = out.scrollHeight;
+  }
+  (data.history || []).forEach(entry);
+  function run() {
+    var code = input.value.trim();
+    if (!code) return;
+    status.textContent = '运行中…';
+    input.value = '';
+    entry({ code: code, output: '…' });
+    fetch('/api/math/session/' + encodeURIComponent(sid) + '/eval', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: code })
+    }).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+    }).then(function (res) {
+      var j = res.j || {};
+      var body = out.lastChild && out.lastChild.lastChild;
+      if (!res.ok || j.error) {
+        if (body) body.textContent = '错误：' + (j.error || '执行失败');
+        status.textContent = '';
+        return;
+      }
+      if (body) body.textContent = j.output || '(无输出)';
+      var vars = j.variables || {};
+      var keys = Object.keys(vars);
+      status.textContent = keys.length ? ('变量：' + keys.map(function (k) { return k + '=' + vars[k]; }).join(', ')) : '';
+    }).catch(function (e) {
+      var body = out.lastChild && out.lastChild.lastChild;
+      if (body) body.textContent = '错误：' + e;
+      status.textContent = '';
+    });
+  }
+  document.getElementById('mc-run').onclick = run;
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) run();
+  });
+  document.getElementById('mc-reset').onclick = function () {
+    fetch('/api/math/session/' + encodeURIComponent(sid) + '/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    }).then(function (r) { return r.json(); }).then(function () {
+      out.innerHTML = '';
+      status.textContent = '已清空变量';
+      input.focus();
+    }).catch(function (e) { status.textContent = '重置失败：' + e; });
+  };
+  input.focus();
+})();`;
+
+const MATH_CONSOLE_HTML = `<div style="padding:10px;border-radius:10px;background:var(--ore-surface,#15181d);border:1px solid var(--ore-border,#2a2f3a);font-family:ui-monospace,Menlo,monospace;font-size:13px">
+  <div id="mc-out" style="max-height:260px;overflow:auto;padding:4px 2px;color:#e5e7eb"></div>
+  <textarea id="mc-in" rows="3" spellcheck="false" placeholder="输入 .math 代码，Ctrl+Enter 运行"
+    style="width:100%;box-sizing:border-box;margin-top:6px;padding:8px;border-radius:8px;border:1px solid var(--ore-border,#2a2f3a);background:var(--ore-bg,#0f1115);color:inherit;font:inherit;resize:vertical"></textarea>
+  <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
+    <button id="mc-run" style="padding:4px 12px;border-radius:6px;border:1px solid var(--ore-border,#2a2f3a);background:transparent;color:inherit;cursor:pointer;font:inherit">运行</button>
+    <button id="mc-reset" style="padding:4px 12px;border-radius:6px;border:1px solid var(--ore-border,#2a2f3a);background:transparent;color:inherit;cursor:pointer;font:inherit">清空变量</button>
+    <span id="mc-status" style="font-size:12px;color:var(--ore-muted,#8b93a7)"></span>
+  </div>
+</div>`;
+
+async function presentMathConsole(session, ctx, titleOverride) {
+  const title = String(titleOverride || session.title || '.math 交互区').slice(0, 80);
+  const data = {
+    mathConsole: { sessionId: session.id, history: (session.history || []).slice(-80) },
+  };
+  const existing = session.widgetId ? widgets.getWidget(session.widgetId) : null;
+  const sameConversation = existing &&
+    String(existing.conversationId || '') === String(ctx?.conversationId || '');
+  let w;
+  if (existing && sameConversation) {
+    w = widgets.patchWidget(existing.id, { title, data, collapsed: false });
+  } else {
+    w = widgets.createWidget({
+      conversationId: ctx?.conversationId,
+      title,
+      template: 'custom',
+      html: MATH_CONSOLE_HTML,
+      js: MATH_CONSOLE_JS,
+      data,
+    });
+  }
+  if (!w) throw new Error('交互区展示失败：无法创建界面');
+  session.widgetId = w.id;
+  const pub = widgets.publicWidget(w);
+  if (pub.placement === 'float') ctx?.send?.({ type: 'window', widget: pub });
+  else if (!existing) {
+    ctx?.uiWidgets?.push(pub);
+    ctx?.send?.({ type: 'ui', widget: pub });
+  } else {
+    ctx?.send?.({ type: 'ui', widget: pub });
+  }
+  return pub;
+}
+
+async function execMathConsole(args, ctx) {
+  const action = String(args?.action || 'open').toLowerCase();
+  const id = String(args?.session_id || '').trim();
+
+  if (action === 'list') {
+    const list = listMathSessions(ctx?.conversationId || '');
+    if (!list.length) return '当前会话还没有 .math 交互区；用 action=open 开启。';
+    return list.map((s) => `- ${s.id}「${s.title}」变量 ${Object.keys(s.variables || {}).length} 个，记录 ${(s.history || []).length} 条`).join('\n');
+  }
+
+  if (action === 'open') {
+    const session = createMathSession({ conversationId: ctx?.conversationId, title: args?.title });
+    const initial = String(args?.code || '').trim();
+    let extra = '';
+    if (initial) {
+      try {
+        const res = evalMathSession(session.id, initial);
+        extra = `\n初始代码执行结果：\n${res.output}`;
+      } catch (e) {
+        extra = `\n初始代码执行失败：${e?.message || e}`;
+      }
+    }
+    const pub = await presentMathConsole(session, ctx, args?.title);
+    return `已开启 .math 交互区 session_id=${session.id} （widget_id=${pub.id}）。` +
+      '在面板里可反复输入并运行代码，变量、函数与 import 会一直保留；' +
+      '也可再次调用 math_console（action=eval, session_id, code）继续执行。' + extra;
+  }
+
+  if (action === 'eval') {
+    if (!id) return 'action=eval 需要 session_id';
+    if (!String(args?.code || '').trim()) return 'action=eval 需要 code';
+    let res;
+    try {
+      res = evalMathSession(id, args?.code);
+    } catch (e) {
+      return `执行失败：${e?.message || e}`;
+    }
+    const session = getMathSession(id);
+    if (args?.show !== false && session) {
+      try { await presentMathConsole(session, ctx, args?.title); } catch (e) { /* 面板刷新失败不影响结果 */ }
+    }
+    return `session_id=${id} 执行结果：\n${res.output}`;
+  }
+
+  if (action === 'reset') {
+    if (!id) return 'action=reset 需要 session_id';
+    const session = resetMathSession(getMathSession(id));
+    if (!session) return `交互区不存在：${id}`;
+    if (args?.show !== false) {
+      try { await presentMathConsole(session, ctx, args?.title); } catch (e) { /* ignore */ }
+    }
+    return `已清空交互区 ${id} 的变量与函数。`;
+  }
+
+  if (action === 'close') {
+    if (!id) return 'action=close 需要 session_id';
+    const session = getMathSession(id);
+    deleteMathSession(id);
+    if (session?.widgetId) {
+      try { widgets.closeWidget(session.widgetId); } catch (e) { /* ignore */ }
+    }
+    return `已关闭交互区 ${id}。`;
+  }
+
+  return `未知 action：${action}（可用 open / eval / reset / close / list）`;
 }
 
 async function execMathSymbolic(args, ctx) {
@@ -2162,6 +2361,9 @@ export async function executeTool(name, args, ctx = {}) {
     }
     if (name === 'math') {
       return await execMathScript(args, ctx);
+    }
+    if (name === 'math_console') {
+      return await execMathConsole(args, ctx);
     }
     if (name === 'math_symbolic') {
       return await execMathSymbolic(args, ctx);

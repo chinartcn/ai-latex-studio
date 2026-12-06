@@ -293,3 +293,25 @@ Math 脚本执行失败：第 2 行「unknown + 1」：Undefined symbol unknown
 - `timeout`：自定义执行超时（秒），默认 30，范围 0.5-600；循环较多时可适当调大。
 - 脚本最多 5000000 个执行步骤或 30 秒；循环最多 200000 次；输出返回前 200 行，超出部分写入 `workspace/math_output/*.txt`。
 - 文件大小上限 256KB，必须是 `.math` 后缀。
+
+## 交互区（math_console）
+
+需要连续试算、反复修改变量时，用 `math_console` 开启一个 `.math` 交互区（REPL 面板）。面板会显示在对话中，输入代码后按「运行」或 `Ctrl+Enter` 即可执行，变量、函数、`import` 在会话内持续保留。
+
+```json
+{ "action": "open", "title": "试算" }
+```
+
+返回 `session_id` 与 `widget_id`。之后可以：
+
+```json
+{ "action": "eval", "session_id": "ms_xxx", "code": "x = 2" }
+```
+
+```json
+{ "action": "eval", "session_id": "ms_xxx", "code": "x^3 + 1" }
+```
+
+也可以直接在面板里输入，无需模型介入。其他动作：`action=reset` 清空变量与函数，`action=close` 关闭，`action=list` 列出当前会话的交互区。
+
+> `math` 工具每次调用都是独立作用域；需要跨多次调用复用变量时用 `math_console`。

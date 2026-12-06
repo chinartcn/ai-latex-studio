@@ -1,0 +1,15 @@
+/* 多曲线对比（来自 canvas-examples.md） */
+clear();
+background('#ffffff');
+draw({
+  op: 'plot',
+  xmin: -Math.PI * 2,
+  xmax: Math.PI * 2,
+  samples: 300,
+  lineWidth: 3,
+  curves: [
+    { expression: 'sin(x)', color: '#ef4444' },
+    { expression: 'cos(x)', color: '#2563eb' },
+    { expression: 'diff(sin(x),x)', color: '#16a34a' }
+  ]
+});

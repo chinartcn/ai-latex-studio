@@ -1,0 +1,12 @@
+/* 火箭（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "background", "color": "#0f172a" },
+  { "op": "star", "x": 320, "y": 328, "outerR": 46, "innerR": 18, "points": 8, "fill": "#f59e0b" },
+  { "op": "polygon", "points": [[320, 55], [382, 215], [258, 215]], "fill": "#e2e8f0", "stroke": "#475569", "lineWidth": 4 },
+  { "op": "polygon", "points": [[258, 210], [212, 292], [258, 278]], "fill": "#ef4444", "stroke": "#b91c1c", "lineWidth": 3 },
+  { "op": "polygon", "points": [[382, 210], [428, 292], [382, 278]], "fill": "#ef4444", "stroke": "#b91c1c", "lineWidth": 3 },
+  { "op": "rect", "x": 298, "y": 212, "w": 44, "h": 26, "fill": "#475569" },
+  { "op": "circle", "x": 320, "y": 145, "r": 27, "fill": "#38bdf8", "stroke": "#0c4a6e", "lineWidth": 4 },
+  { "op": "text", "text": "Rocket", "x": 320, "y": 430, "size": 24, "color": "#e2e8f0", "align": "center" }
+]
+.forEach(draw);

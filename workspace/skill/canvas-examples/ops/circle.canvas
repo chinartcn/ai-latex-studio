@@ -1,0 +1,7 @@
+/* 圆形（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "circle", "x": 320, "y": 240, "r": 120, "fill": "#f472b6", "stroke": "#be185d", "lineWidth": 5 },
+  { "op": "circle", "x": 280, "y": 200, "r": 30, "fill": "rgba(255,255,255,0.35)" },
+  { "op": "text", "text": "Circle", "x": 320, "y": 400, "size": 26, "color": "#831843", "align": "center" }
+]
+.forEach(draw);

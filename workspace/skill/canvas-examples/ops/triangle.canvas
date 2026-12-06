@@ -1,0 +1,6 @@
+/* 三角形（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "polygon", "points": [[320, 110], [170, 360], [470, 360]], "fill": "#f97316", "stroke": "#c2410c", "lineWidth": 4 },
+  { "op": "text", "text": "Triangle", "x": 320, "y": 405, "size": 24, "color": "#7c2d12", "align": "center" }
+]
+.forEach(draw);

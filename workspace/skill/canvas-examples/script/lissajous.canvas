@@ -1,0 +1,13 @@
+/* 参数曲线（李萨如）（来自 canvas-examples.md） */
+clear();
+background('#ffffff');
+const points = [];
+for (let i = 0; i <= 400; i++) {
+  const t = (i / 400) * Math.PI * 2;
+  points.push([
+    320 + Math.sin(3 * t) * 220,
+    235 + Math.sin(2 * t) * 150
+  ]);
+}
+polyline(points, { stroke: '#7c3aed', lineWidth: 3 });
+text('Lissajous', 320, 425, { size: 24, align: 'center', color: '#4c1d95' });

@@ -1,0 +1,6 @@
+/* 正方形（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "rect", "x": 220, "y": 140, "w": 200, "h": 200, "radius": 8, "fill": "#60a5fa", "stroke": "#1d4ed8", "lineWidth": 4 },
+  { "op": "text", "text": "Square", "x": 320, "y": 390, "size": 26, "color": "#1e3a8a", "align": "center" }
+]
+.forEach(draw);

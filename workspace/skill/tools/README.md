@@ -16,6 +16,7 @@
 | `math_eval` | 普通数值计算（mathjs） | [math_eval.md](math_eval.md) |
 | `math_symbolic` | 符号运算：化简/求导/积分/解方程（nerdamer） | [math_symbolic.md](math_symbolic.md) |
 | `math` | 执行 .math 脚本：数值、符号与 if/for/while 混用，支持 def/export/import 与点集计算 | [math.md](math.md) |
+| `math_console` | 开启 .math 交互区（REPL），反复执行并保留变量/函数 | [math.md](math.md) |
 | `latex_render` | 本地编译 LaTeX/TikZ 并显示 | [latex_render.md](latex_render.md) |
 | `math_plot` | 绘制一元函数图像 | [math_plot.md](math_plot.md) |
 | `chart` | 用 Chart.js 展示柱状/折线/饼图等 | [chart.md](chart.md) |

@@ -286,6 +286,7 @@ $$
 | `math_eval` | 用 mathjs 做普通数值计算 | `expression`；`variables?` | 数值结果 |
 | `math_symbolic` | 用 nerdamer 做符号运算并渲染 | `operation`；`expression`；`variable?` `order?` `lower?` `upper?` `at?` `substitutions?` `render?` | 结果 + LaTeX 图（`math_id`）；`render:false` 只返回文本 |
 | `math` | 执行 .math 脚本（Math DSL）：数值、符号、控制流、def/export/import | `code?`；`file?`；`render?`；`timeout?` | 逐条结果；`render:true` 时渲染最后一个符号结果 |
+| `math_console` | 开启 .math 交互区（REPL 面板），可在面板里反复执行并保留变量/函数 | `action?`（open/eval/reset/close/list）；`session_id?`；`code?`；`title?`；`show?` | 交互面板（`widget_id`）与 `session_id` |
 | `latex_render` | 本地编译 LaTeX 并显示在对话里 | `latex`；`title?` | 渲染卡片（`math_id`） |
 | `math_plot` | 绘制一元函数图像并显示 | `expression`；`xmin?` `xmax?` `ymin?` `ymax?` `samples?`；`title?` | 渲染卡片（`math_id`） |
 | `chart` | 用 Chart.js 展示柱状/折线/饼图等 | `type?`；`title?`；`data?`；`file?`；`options?`；`height?`；`placement?` | 图表组件（`widget_id`） |
@@ -418,6 +419,7 @@ function render({ ore, data, widget }) {
 - `math_eval({ expression, variables? })`：基于 `mathjs` 求值。支持 `+ - * / % ^`、括号、阶乘 `!`、隐式乘法（如 `2pi`、`3x`、`2(x+1)`），常量 `pi/e/tau/phi/inf`，函数 `sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh cot sec csc sqrt cbrt abs ln log log10 log2 log1p exp expm1 floor ceil trunc round sign min max pow hypot deg rad sigmoid relu` 等。三角函数用弧度。还支持用分号或换行分隔的多条语句与 `name = 表达式` 赋值，后面的语句可直接使用前面的变量，例如 `t=1; z=0; sigma=1/(1+exp(-z)); dLdz=sigma-t`。只返回实数结果，复数/矩阵/带单位的结果会提示不支持。
 - `latex_render({ latex, title? })`：本地 TeX 编译，结果以图片卡片显示在对话中，返回 `math_id`。适合复杂公式、TikZ、表格、完整文档；简单公式也可以直接写 `$$...$$` 交给前端 KaTeX。
 - `math({ code?, file?, render? })`：执行 `.math` 脚本。低级写法是 mathjs 数值表达式、变量、函数定义与 `print`；高级写法是 `simplify/expand/factor/solve/diff/integrate/defint/limit/subst` 符号命令；控制流支持 `if/else if/else`、`for`、`while`、`break`、`continue`。数值变量会自动代入符号命令，符号结果可赋值后继续使用。`code` 与 `file` 二选一，`file` 读取 `workspace/` 内的 `.math` 文件。默认 `render:false` 只求解不画图；`render:true` 只渲染最后一个符号结果。脚本语法见 `skill/tools/math.md`。
+- `math_console({ action?, session_id?, code?, title?, show? })`：开启 `.math` 交互区（REPL 面板）。`action=open` 创建面板并返回 `session_id`/`widget_id`，用户在面板里可反复输入运行，变量、函数与 `import` 会跨多次执行保留；之后也可用 `action=eval` 传 `session_id` + `code` 继续执行，`action=reset` 清空变量，`action=close` 关闭，`action=list` 列出当前会话的交互区。
 - `math_symbolic({ operation, expression, variable?, ... })`：基于 nerdamer 做符号计算，支持 `simplify` 化简、`expand` 展开、`factor` 因式分解、`solve` 解方程、`diff` 求导、`integrate` 不定积分、`defint` 定积分、`limit` 极限、`substitute` 代入；`defint` 用 `lower/upper`，`limit` 用 `at`，代入用 `substitutions`；`render:false` 时只求解不画图。默认结果会自动编译成 LaTeX 图并返回 `math_id`。**普通数值计算仍用 `math_eval`，不要用符号工具替代算术。**
 - `math_plot({ expression, xmin?, xmax?, ymin?, ymax?, title?, samples? })`：用 pgfplots 画 `y=f(x)`，默认 `x∈[-5,5]`、220 个采样点，结果以图片卡片显示。
 - `save_svg({ id, path })`：把 `math_` 或 `svg_` 产物的 SVG 保存到 `workspace/`，例如 `figures/plot.svg`。保存后可在 `render_ui` 中用 `ore.svg("figures/plot.svg")` 内嵌。

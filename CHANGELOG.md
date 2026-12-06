@@ -18,6 +18,8 @@
 - `canvas` 工具新增基础图形 `bezier`（三次贝塞尔）、`spline` / `curve`（经过多点的平滑曲线）；同时新增画布变量：`action=vars` 定义后可在 `ops` 中用 `{{名称}}` / `$名称` 引用，脚本中可用 `vars` / `setVar` / `getVar`。
 - `.math` 支持代码块函数 `def` / `export def` / `return` 与 `import "other.math"`，新增 `point` / `linspace` / `sample` 点集计算；`.canvas` 可 `import` `.math` 并直接调用其导出函数，把计算结果用于绘图。
 - widget / 扩展可用 `ore.math.import("lib/curves.math", "别名")` 导入 `.math` 模块，按文件名或别名调用 `ore.math.<名称>.<函数>(...)`（返回 Promise）；新增 `/api/math/import` 与 `/api/math/call`。
+- 新增 `math_console` 交互式工具：开启可反复执行的 `.math` 交互区（REPL 面板），变量、函数与 `import` 在会话内保留，支持 `open / eval / reset / close / list` 与 `/api/math/session/*` 接口。
+- `canvas-examples.md` 的全部示例已落地为可运行的 `.canvas` 文件（`workspace/skill/canvas-examples/`，含 27 个 ops 示例、16 个脚本示例及 `import`、`.math` 联动示例），可直接用 `canvas action=run` 运行。
 - `canvas` 工具支持图形复用与 `.canvas` 绘图 DSL：`action=def` 可定义并持久化命名图形，之后用 `{op:"call",name,args}` 或脚本直接调用；`action=run` 可运行 workspace 内的 `.canvas` 文件，DSL 在 JS 基础上支持 `def`、`import "other.canvas"`、`if` / `for` / `while` 与计算。
 - `@napi-rs/canvas` 改为可选依赖并延迟加载，缺少平台原生模块时自动回退 `canvas`（node-canvas）/ `@irithell-js/canvas-termux`，支持 32 位 Termux；两者都不可用时服务仍可正常启动。内置 Minecraft 字体新增 TTF 版本供 node-canvas 注册。
 - `read_image` 与画布 `image`（含脚本 / `.canvas` DSL）支持导入外部图片：`http(s)` URL 与 `data:image` base64，远程下载 15 秒超时、单张最大 40MB，并在内存缓存 10 分钟避免重绘时重复下载。

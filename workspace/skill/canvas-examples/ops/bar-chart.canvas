@@ -1,0 +1,15 @@
+/* 柱状图（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "line", "x": 70, "y": 390, "x2": 570, "y2": 390, "stroke": "#94a3b8", "lineWidth": 3 },
+  { "op": "rect", "x": 110, "y": 290, "w": 60, "h": 100, "radius": 8, "fill": "#3b82f6" },
+  { "op": "rect", "x": 200, "y": 220, "w": 60, "h": 170, "radius": 8, "fill": "#22c55e" },
+  { "op": "rect", "x": 290, "y": 255, "w": 60, "h": 135, "radius": 8, "fill": "#f59e0b" },
+  { "op": "rect", "x": 380, "y": 160, "w": 60, "h": 230, "radius": 8, "fill": "#ef4444" },
+  { "op": "rect", "x": 470, "y": 240, "w": 60, "h": 150, "radius": 8, "fill": "#a855f7" },
+  { "op": "text", "text": "A", "x": 140, "y": 420, "size": 20, "color": "#334155", "align": "center" },
+  { "op": "text", "text": "B", "x": 230, "y": 420, "size": 20, "color": "#334155", "align": "center" },
+  { "op": "text", "text": "C", "x": 320, "y": 420, "size": 20, "color": "#334155", "align": "center" },
+  { "op": "text", "text": "D", "x": 410, "y": 420, "size": 20, "color": "#334155", "align": "center" },
+  { "op": "text", "text": "E", "x": 500, "y": 420, "size": 20, "color": "#334155", "align": "center" }
+]
+.forEach(draw);

@@ -1,0 +1,11 @@
+/* 梨子（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "background", "color": "#f8fafc" },
+  { "op": "ellipse", "x": 180, "y": 360, "w": 280, "h": 60, "fill": "rgba(15,23,42,0.15)" },
+  { "op": "path", "d": "M 320 150 C 285 150 270 185 285 215 C 235 245 210 305 230 360 C 248 412 292 438 320 438 C 348 438 392 412 410 360 C 430 305 405 245 355 215 C 370 185 355 150 320 150 Z", "fill": "#a3e635", "stroke": "#4d7c0f", "lineWidth": 5 },
+  { "op": "ellipse", "x": 255, "y": 245, "w": 55, "h": 90, "fill": "rgba(255,255,255,0.35)", "rotation": -0.3 },
+  { "op": "path", "d": "M 320 152 C 322 120 338 98 360 84", "stroke": "#7c4a1e", "lineWidth": 8 },
+  { "op": "ellipse", "cx": 395, "cy": 90, "rx": 48, "ry": 22, "rotation": -0.5, "fill": "#22c55e", "stroke": "#15803d", "lineWidth": 3 },
+  { "op": "text", "text": "Pear", "x": 320, "y": 470, "size": 24, "color": "#334155", "align": "center" }
+]
+.forEach(draw);

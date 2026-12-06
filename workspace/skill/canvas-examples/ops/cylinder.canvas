@@ -1,0 +1,10 @@
+/* 圆柱（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "ellipse", "cx": 320, "cy": 350, "rx": 110, "ry": 35, "fill": "#2563eb" },
+  { "op": "rect", "x": 210, "y": 140, "w": 220, "h": 210, "fill": "#60a5fa", "stroke": "#1d4ed8", "lineWidth": 3 },
+  { "op": "ellipse", "cx": 320, "cy": 140, "rx": 110, "ry": 35, "fill": "#93c5fd", "stroke": "#1d4ed8", "lineWidth": 3 },
+  { "op": "line", "x": 210, "y": 140, "x2": 210, "y2": 350, "stroke": "#1d4ed8", "lineWidth": 3 },
+  { "op": "line", "x": 430, "y": 140, "x2": 430, "y2": 350, "stroke": "#1d4ed8", "lineWidth": 3 },
+  { "op": "text", "text": "Cylinder", "x": 320, "y": 440, "size": 24, "color": "#1e3a8a", "align": "center" }
+]
+.forEach(draw);

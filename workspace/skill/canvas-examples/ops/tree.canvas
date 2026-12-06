@@ -1,0 +1,11 @@
+/* 树（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "background", "color": "#ecfdf5" },
+  { "op": "rect", "x": 300, "y": 315, "w": 40, "h": 110, "fill": "#7c4a1e" },
+  { "op": "circle", "x": 320, "y": 235, "r": 90, "fill": "#16a34a" },
+  { "op": "circle", "x": 255, "y": 275, "r": 65, "fill": "#22c55e" },
+  { "op": "circle", "x": 385, "y": 275, "r": 65, "fill": "#22c55e" },
+  { "op": "circle", "x": 320, "y": 185, "r": 58, "fill": "#4ade80" },
+  { "op": "text", "text": "Tree", "x": 320, "y": 465, "size": 24, "color": "#14532d", "align": "center" }
+]
+.forEach(draw);

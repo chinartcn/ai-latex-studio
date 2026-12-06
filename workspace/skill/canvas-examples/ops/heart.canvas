@@ -1,0 +1,7 @@
+/* 心形（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "path", "d": "M 320 400 C 220 330 160 270 160 205 C 160 150 200 120 245 120 C 280 120 305 140 320 168 C 335 140 360 120 395 120 C 440 120 480 150 480 205 C 480 270 420 330 320 400 Z", "fill": "#ef4444", "stroke": "#b91c1c", "lineWidth": 4 },
+  { "op": "ellipse", "x": 235, "y": 175, "w": 45, "h": 70, "fill": "rgba(255,255,255,0.35)", "rotation": -0.4 },
+  { "op": "text", "text": "Heart", "x": 320, "y": 440, "size": 24, "color": "#7f1d1d", "align": "center" }
+]
+.forEach(draw);

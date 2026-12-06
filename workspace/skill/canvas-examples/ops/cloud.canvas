@@ -1,0 +1,10 @@
+/* 云朵（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "background", "color": "#bae6fd" },
+  { "op": "ellipse", "x": 180, "y": 235, "w": 170, "h": 110, "fill": "#ffffff" },
+  { "op": "ellipse", "x": 275, "y": 195, "w": 190, "h": 135, "fill": "#ffffff" },
+  { "op": "circle", "x": 430, "y": 275, "r": 55, "fill": "#ffffff" },
+  { "op": "rect", "x": 210, "y": 270, "w": 250, "h": 55, "radius": 26, "fill": "#ffffff" },
+  { "op": "text", "text": "Cloud", "x": 320, "y": 400, "size": 24, "color": "#075985", "align": "center" }
+]
+.forEach(draw);

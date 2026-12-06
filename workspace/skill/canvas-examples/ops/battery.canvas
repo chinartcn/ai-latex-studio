@@ -1,0 +1,8 @@
+/* 电池（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "rect", "x": 200, "y": 185, "w": 190, "h": 110, "radius": 14, "fill": "#e2e8f0", "stroke": "#334155", "lineWidth": 5 },
+  { "op": "rect", "x": 390, "y": 215, "w": 22, "h": 50, "radius": 6, "fill": "#334155" },
+  { "op": "rect", "x": 218, "y": 203, "w": 120, "h": 74, "radius": 8, "fill": "#22c55e" },
+  { "op": "text", "text": "82%", "x": 350, "y": 245, "size": 26, "color": "#0f172a", "align": "center" }
+]
+.forEach(draw);

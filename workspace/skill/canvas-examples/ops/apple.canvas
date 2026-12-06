@@ -1,0 +1,12 @@
+/* 苹果（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "ellipse", "x": 170, "y": 360, "w": 300, "h": 60, "fill": "rgba(15,23,42,0.16)" },
+  { "op": "path", "d": "M 320 160 C 250 120 180 155 175 240 C 170 335 235 410 320 420 C 405 410 470 335 465 240 C 460 155 390 120 320 160 Z", "fill": "#e11d48", "stroke": "#9f1239", "lineWidth": 5 },
+  { "op": "ellipse", "x": 215, "y": 195, "w": 70, "h": 105, "fill": "rgba(255,255,255,0.38)", "rotation": -0.35 },
+  { "op": "circle", "x": 240, "y": 215, "r": 15, "fill": "rgba(255,255,255,0.75)" },
+  { "op": "path", "d": "M 320 162 C 322 125 338 98 362 82", "stroke": "#7c4a1e", "lineWidth": 9 },
+  { "op": "ellipse", "cx": 405, "cy": 92, "rx": 55, "ry": 25, "rotation": -0.45, "fill": "#22c55e", "stroke": "#15803d", "lineWidth": 3 },
+  { "op": "path", "d": "M 365 92 C 395 78 435 78 458 88", "stroke": "#166534", "lineWidth": 2 },
+  { "op": "text", "text": "Apple", "x": 320, "y": 458, "size": 26, "color": "#334155", "align": "center" }
+]
+.forEach(draw);

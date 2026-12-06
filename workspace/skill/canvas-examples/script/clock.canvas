@@ -1,0 +1,18 @@
+/* 时钟（来自 canvas-examples.md） */
+clear();
+background('#f8fafc');
+circle(320, 235, 145, { fill: '#ffffff', stroke: '#334155', lineWidth: 6 });
+for (let i = 0; i < 12; i++) {
+  const angle = (i * Math.PI) / 6 - Math.PI / 2;
+  line(
+    320 + Math.cos(angle) * 118,
+    235 + Math.sin(angle) * 118,
+    320 + Math.cos(angle) * 132,
+    235 + Math.sin(angle) * 132,
+    { stroke: '#64748b', lineWidth: 5 }
+  );
+}
+line(320, 235, 320, 150, { stroke: '#ef4444', lineWidth: 6 });
+line(320, 235, 390, 270, { stroke: '#2563eb', lineWidth: 5 });
+circle(320, 235, 9, { fill: '#111827' });
+text('12:20', 320, 425, { size: 26, align: 'center', color: '#334155' });

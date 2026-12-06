@@ -1,0 +1,8 @@
+/* 贝塞尔曲线与多点平滑曲线（来自 canvas-examples.md 二-15） */
+[
+  { "op": "bezier", "points": [[60, 300], [140, 120], [300, 380], [420, 180]], "stroke": "#2563eb", "lineWidth": 4 },
+  { "op": "spline", "points": [[60, 380], [130, 320], [200, 380], [270, 320], [340, 380]], "stroke": "#16a34a", "lineWidth": 4 },
+  { "op": "circle", "x": 60, "y": 300, "r": 5, "fill": "#2563eb" },
+  { "op": "circle", "x": 420, "y": 180, "r": 5, "fill": "#2563eb" }
+]
+.forEach(draw);

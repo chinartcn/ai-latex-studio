@@ -1,0 +1,10 @@
+/* 香蕉（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "background", "color": "#f8fafc" },
+  { "op": "path", "d": "M 170 330 C 150 230 210 150 330 130 C 430 115 500 170 505 220 C 470 255 400 250 340 265 C 280 280 230 310 200 350 Z", "fill": "#facc15", "stroke": "#ca8a04", "lineWidth": 4 },
+  { "op": "path", "d": "M 205 320 C 250 285 310 255 390 235 C 440 222 475 218 500 218", "stroke": "#eab308", "lineWidth": 3 },
+  { "op": "circle", "x": 175, "y": 333, "r": 8, "fill": "#78350f" },
+  { "op": "circle", "x": 500, "y": 216, "r": 8, "fill": "#78350f" },
+  { "op": "text", "text": "Banana", "x": 320, "y": 440, "size": 26, "color": "#334155", "align": "center" }
+]
+.forEach(draw);

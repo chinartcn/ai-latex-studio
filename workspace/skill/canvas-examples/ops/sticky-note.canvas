@@ -1,0 +1,12 @@
+/* 便签（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "rect", "x": 170, "y": 100, "w": 300, "h": 250, "fill": "#fef08a", "stroke": "#ca8a04", "lineWidth": 3 },
+  { "op": "polygon", "points": [[410, 100], [470, 160], [410, 160]], "fill": "#fde047" },
+  { "op": "text", "text": "TODO", "x": 200, "y": 155, "size": 34, "color": "#713f12" },
+  { "op": "line", "x": 200, "y": 195, "x2": 420, "y2": 195, "stroke": "#a16207", "lineWidth": 3 },
+  { "op": "line", "x": 200, "y": 235, "x2": 400, "y2": 235, "stroke": "#a16207", "lineWidth": 3 },
+  { "op": "line", "x": 200, "y": 275, "x2": 380, "y2": 275, "stroke": "#a16207", "lineWidth": 3 },
+  { "op": "circle", "x": 200, "y": 320, "r": 9, "fill": "#ca8a04" },
+  { "op": "text", "text": "写画布示例", "x": 220, "y": 327, "size": 22, "color": "#713f12" }
+]
+.forEach(draw);

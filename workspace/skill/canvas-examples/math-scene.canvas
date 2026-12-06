@@ -1,0 +1,6 @@
+/* .canvas 调用 .math 计算点（来自 canvas-examples.md 二-18） */
+import "math/curves.math";
+
+const pts = curvePoints(60).map(([x, y]) => [320 + x * 70, 200 - y * 70]);
+spline(pts, { stroke: '#2563eb', lineWidth: 3 });
+text('f(2) = ' + f(2), 20, 30, { size: 18 });

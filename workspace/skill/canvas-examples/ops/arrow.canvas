@@ -1,0 +1,6 @@
+/* 箭头（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "polygon", "points": [[140, 210], [380, 210], [380, 155], [510, 240], [380, 325], [380, 270], [140, 270]], "fill": "#0ea5e9", "stroke": "#0369a1", "lineWidth": 4 },
+  { "op": "text", "text": "Arrow", "x": 320, "y": 400, "size": 24, "color": "#0c4a6e", "align": "center" }
+]
+.forEach(draw);

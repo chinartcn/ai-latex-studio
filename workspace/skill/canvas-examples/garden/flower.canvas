@@ -1,0 +1,8 @@
+/* 一朵花（被 garden.canvas 引入） */
+def flower(x, y, color) {
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    circle(x + Math.cos(a) * 26, y + Math.sin(a) * 26, 16, { fill: color, alpha: 0.8 });
+  }
+  circle(x, y, 18, { fill: '#facc15' });
+}

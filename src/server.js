@@ -571,7 +571,7 @@ app.delete('/api/canvas/:id', (req, res) => {
 /* 服务端 .math 模块 API（widget / 扩展 import .math 并调用导出函数） */
 app.use('/api/math', (req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.status(204).end();
   next();
@@ -594,6 +594,47 @@ app.post('/api/math/call', (req, res) => {
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
+});
+
+/* .math 交互区（REPL）：widget 面板通过以下接口反复求值，变量与函数在会话内保持 */
+app.post('/api/math/session', (req, res) => {
+  const session = mathdsl.createMathSession({
+    conversationId: req.body?.conversationId,
+    title: req.body?.title,
+  });
+  res.json({ ok: true, session: mathdsl.publicMathSession(session) });
+});
+
+app.get('/api/math/session/:id', (req, res) => {
+  const session = mathdsl.getMathSession(req.params.id);
+  if (!session) return res.status(404).json({ error: '交互区不存在或已过期' });
+  res.json({ ok: true, session: mathdsl.publicMathSession(session) });
+});
+
+app.post('/api/math/session/:id/eval', (req, res) => {
+  try {
+    const res0 = mathdsl.evalMathSession(req.params.id, req.body?.code);
+    const session = mathdsl.getMathSession(req.params.id);
+    res.json({
+      ok: true,
+      output: res0.output,
+      lastTex: res0.lastTex,
+      variables: res0.variables,
+      session: mathdsl.publicMathSession(session),
+    });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.post('/api/math/session/:id/reset', (req, res) => {
+  const session = mathdsl.resetMathSession(mathdsl.getMathSession(req.params.id));
+  if (!session) return res.status(404).json({ error: '交互区不存在或已过期' });
+  res.json({ ok: true, session: mathdsl.publicMathSession(session) });
+});
+
+app.delete('/api/math/session/:id', (req, res) => {
+  res.json({ ok: mathdsl.deleteMathSession(req.params.id) });
 });
 
 /* 测试 MCP 服务器：返回其工具列表 */

@@ -29,6 +29,27 @@
 - 默认字体为内置 `Minecraft`，`font` 可改为 `Minecraft Ten`。
 - 坐标原点在左上角，`x` 向右、`y` 向下。
 
+## 示例文件（已落地为 .canvas）
+
+本文件的示例已全部生成可运行的 `.canvas` 文件，位于 `workspace/skill/canvas-examples/`：
+
+- `ops/*.canvas`：一、ops 绘制示例（27 个，每个文件是一段 `[...].forEach(draw)`）。
+- `script/*.canvas`：二、画板函数调用示例（16 个，包含棋盘格、螺旋线、时钟、李萨如、定义苹果等）。
+- `garden.canvas` + `garden/flower.canvas`：`.canvas` 文件与 `import` 示例。
+- `math-scene.canvas` + `math/curves.math`：`.canvas` 调用 `.math` 计算点示例。
+
+先创建画布，再直接运行：
+
+```json
+{ "action": "create", "width": 640, "height": 480, "background": "#f8fafc" }
+```
+
+```json
+{ "action": "run", "canvas_id": "cv_xxx", "path": "skill/canvas-examples/ops/apple.canvas" }
+```
+
+`path` 相对 `workspace/`，可按需换成任意示例文件名，例如 `skill/canvas-examples/script/clock.canvas`、`skill/canvas-examples/garden.canvas`、`skill/canvas-examples/math-scene.canvas`。
+
 ---
 
 # 一、ops 绘制示例（27 个）

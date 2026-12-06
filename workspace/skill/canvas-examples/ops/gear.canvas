@@ -1,0 +1,8 @@
+/* 齿轮（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "star", "x": 320, "y": 235, "outerR": 120, "innerR": 95, "points": 10, "fill": "#64748b", "stroke": "#334155", "lineWidth": 3 },
+  { "op": "circle", "x": 320, "y": 235, "r": 52, "fill": "#f8fafc", "stroke": "#334155", "lineWidth": 3 },
+  { "op": "circle", "x": 320, "y": 235, "r": 14, "fill": "#64748b" },
+  { "op": "text", "text": "Gear", "x": 320, "y": 435, "size": 24, "color": "#1e293b", "align": "center" }
+]
+.forEach(draw);

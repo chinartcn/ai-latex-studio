@@ -1,0 +1,10 @@
+/* 螺旋线（来自 canvas-examples.md） */
+clear();
+background('#0f172a');
+for (let i = 0; i < 220; i++) {
+  const angle = i * 0.35;
+  const radius = 4 + i * 1.1;
+  const x = width / 2 + Math.cos(angle) * radius;
+  const y = height / 2 + Math.sin(angle) * radius;
+  circle(x, y, 2 + i * 0.025, { fill: '#38bdf8' });
+}

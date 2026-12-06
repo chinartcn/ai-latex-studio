@@ -1,0 +1,10 @@
+/* 书本（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "rect", "x": 170, "y": 115, "w": 300, "h": 250, "radius": 10, "fill": "#1d4ed8", "stroke": "#1e3a8a", "lineWidth": 4 },
+  { "op": "rect", "x": 205, "y": 138, "w": 240, "h": 204, "fill": "#f8fafc" },
+  { "op": "line", "x": 205, "y": 138, "x2": 205, "y2": 342, "stroke": "#94a3b8", "lineWidth": 3 },
+  { "op": "text", "text": "Canvas", "x": 330, "y": 225, "size": 32, "color": "#1e293b", "align": "center" },
+  { "op": "text", "text": "Examples", "x": 330, "y": 270, "size": 22, "color": "#64748b", "align": "center" },
+  { "op": "rect", "x": 245, "y": 300, "w": 150, "h": 8, "radius": 4, "fill": "#cbd5e1" }
+]
+.forEach(draw);

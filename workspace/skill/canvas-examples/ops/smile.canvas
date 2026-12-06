@@ -1,0 +1,10 @@
+/* 笑脸（ops 示例，来自 canvas-examples.md） */
+[
+  { "op": "background", "color": "#fefce8" },
+  { "op": "circle", "x": 320, "y": 235, "r": 130, "fill": "#fde047", "stroke": "#ca8a04", "lineWidth": 5 },
+  { "op": "circle", "x": 275, "y": 205, "r": 14, "fill": "#111827" },
+  { "op": "circle", "x": 365, "y": 205, "r": 14, "fill": "#111827" },
+  { "op": "arc", "x": 320, "y": 245, "r": 70, "start": 0.63, "end": 2.51, "stroke": "#111827", "lineWidth": 7 },
+  { "op": "text", "text": "Smile", "x": 320, "y": 420, "size": 24, "color": "#713f12", "align": "center" }
+]
+.forEach(draw);

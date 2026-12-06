@@ -1,0 +1,14 @@
+/* 曼陀罗（来自 canvas-examples.md） */
+clear();
+background('#0f172a');
+for (let i = 0; i < 12; i++) {
+  const angle = (i * Math.PI) / 6;
+  const x = width / 2 + Math.cos(angle) * 150;
+  const y = height / 2 + Math.sin(angle) * 150;
+  star(x, y, 28, {
+    points: 6,
+    innerR: 12,
+    fill: `hsl(${i * 30}, 75%, 60%)`
+  });
+}
+circle(width / 2, height / 2, 42, { fill: '#f8fafc' });

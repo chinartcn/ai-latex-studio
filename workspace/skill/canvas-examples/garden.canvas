@@ -1,0 +1,6 @@
+/* .canvas 文件与 import（来自 canvas-examples.md 二-17） */
+import "garden/flower.canvas";
+
+for (let i = 0; i < 4; i++) {
+  flower(120 + i * 140, 220, i % 2 ? '#f59e0b' : '#ec4899');
+}

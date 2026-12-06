@@ -1,0 +1,7 @@
+/* 同心圆（来自 canvas-examples.md） */
+clear();
+background('#f8fafc');
+const colors = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7'];
+for (let i = 0; i < 6; i++) {
+  circle(width / 2, height / 2, 150 - i * 24, { fill: colors[i] });
+}
