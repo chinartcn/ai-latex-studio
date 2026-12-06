@@ -58,14 +58,17 @@ export function CommandPalette({ open, onClose, commands = [] }) {
 
   return (
     <div className="palette palette-inline" role="dialog" aria-label="命令面板">
-      <input
-        ref={inputRef}
-        className="palette-input"
-        value={query}
-        placeholder="搜索命令…  ↑↓ 选择，Enter 执行，Esc 关闭"
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={onKeyDown}
-      />
+      <div className="palette-head">
+        <input
+          ref={inputRef}
+          className="palette-input"
+          value={query}
+          placeholder="搜索命令…  ↑↓ 选择，Enter 执行，Esc 关闭"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        <button type="button" className="palette-close" aria-label="关闭命令面板" onClick={() => onClose?.()}>✕</button>
+      </div>
       <div className="palette-list" ref={listRef}>
         {!filtered.length ? (
           <div className="palette-empty">没有匹配的命令</div>
