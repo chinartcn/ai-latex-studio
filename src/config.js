@@ -64,6 +64,7 @@ const DEFAULTS = {
   MAX_TOOL_ROUNDS: '60',
   SUBAGENT_MAX_ROUNDS: '40',
   INPUT_COLLAPSE_LINES: '6',
+  TOOL_HISTORY_COMPACT: 'true',
   SHELL_ENABLED: 'false',
   SHELL_PERMISSION: 'readonly',
   SHELL_CONFIRM_READONLY: 'none',
@@ -95,6 +96,7 @@ let overrides = loadOverrides();
 const SETTING_KEYS = [
   'OPENAI_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENAI_TEMPERATURE',
   'INJECT_SKILL', 'EXTRA_SYSTEM_PROMPT', 'STREAM', 'INPUT_COLLAPSE_LINES',
+  'TOOL_HISTORY_COMPACT',
   'SHELL_ENABLED', 'SHELL_PERMISSION',
   'SHELL_CONFIRM_READONLY', 'SHELL_CONFIRM_WORKSPACE', 'SHELL_CONFIRM_FULL',
   'SEARCH_SOURCES', 'SEARCH_MODE', 'BOCHA_API_KEY', 'DUCKDUCKGO_API_URL', 'SEARCH_CUSTOM_SOURCES',
@@ -117,6 +119,7 @@ export function getSettings() {
   s.MAX_TOOL_ROUNDS = Math.max(1, Math.min(200, Number(env('MAX_TOOL_ROUNDS')) || 60));
   s.SUBAGENT_MAX_ROUNDS = Math.max(1, Math.min(200, Number(env('SUBAGENT_MAX_ROUNDS')) || 40));
   s.INPUT_COLLAPSE_LINES = Math.max(0, Math.min(50, Number(env('INPUT_COLLAPSE_LINES')) || 0));
+  s.TOOL_HISTORY_COMPACT = String(s.TOOL_HISTORY_COMPACT ?? 'true') !== 'false';
   s.SHELL_ENABLED = String(s.SHELL_ENABLED ?? 'false') === 'true';
   s.SHELL_PERMISSION = ['readonly', 'workspace', 'full'].includes(String(s.SHELL_PERMISSION))
     ? String(s.SHELL_PERMISSION) : 'readonly';
@@ -152,6 +155,7 @@ export function publicSettings() {
     hasApiKey: Boolean(s.OPENAI_API_KEY && s.OPENAI_API_KEY !== 'sk-your-key-here'),
     renderThrottleMs: s.RENDER_THROTTLE_MS,
     collapseLines: s.INPUT_COLLAPSE_LINES,
+    toolHistoryCompact: Boolean(s.TOOL_HISTORY_COMPACT),
     shellEnabled: Boolean(s.SHELL_ENABLED),
     shellPermission: s.SHELL_PERMISSION,
     shellConfirm: {

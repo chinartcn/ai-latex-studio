@@ -5,6 +5,7 @@ import { OreButton, OreDivider, OreSwitch } from './Ore.jsx';
 const EMPTY = {
   baseURL: '', model: '', temperature: 0.3, extraSystemPrompt: '',
   injectSkill: true, stream: true, hasApiKey: false, collapseLines: 6,
+  toolHistoryCompact: true,
   shellEnabled: false, shellPermission: 'readonly',
   shellConfirm: { readonly: 'none', workspace: 'dangerous', full: 'all' },
   searchSources: ['searchfree', 'uapis'], searchMode: 'order', hasBochaKey: false,
@@ -102,6 +103,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
         INJECT_SKILL: form.injectSkill,
         STREAM: form.stream,
         INPUT_COLLAPSE_LINES: form.collapseLines,
+        TOOL_HISTORY_COMPACT: Boolean(form.toolHistoryCompact),
         SHELL_PERMISSION: form.shellPermission,
         SHELL_CONFIRM_READONLY: (form.shellConfirm || {}).readonly || CONFIRM_DEFAULTS.readonly,
         SHELL_CONFIRM_WORKSPACE: (form.shellConfirm || {}).workspace || CONFIRM_DEFAULTS.workspace,
@@ -224,6 +226,11 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
           <div className="switch-row">
             <OreSwitch checked={Boolean(form.stream)} onChange={(v) => setForm((f) => ({ ...f, stream: v }))} />
             <span>流式输出（SSE）</span>
+          </div>
+          <div className="switch-row">
+            <OreSwitch checked={form.toolHistoryCompact !== false}
+                       onChange={(v) => setForm((f) => ({ ...f, toolHistoryCompact: v }))} />
+            <span>自动压缩工具调用历史（每 15 轮清理一次，仅保留最近 10 轮明细，扩展可通过 <code>history:compact</code> 钩子定制）</span>
           </div>
 
           <OreDivider />

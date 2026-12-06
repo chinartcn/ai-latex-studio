@@ -105,6 +105,17 @@ export function updateMessageContent(id, messageId, content) {
   return m;
 }
 
+/** 整体替换消息数组（用于工具调用历史压缩等批量改写） */
+export function updateMessages(id, fn) {
+  const c = getConversation(id);
+  if (!c) return null;
+  const next = fn([...c.messages], c);
+  if (Array.isArray(next)) c.messages = next;
+  c.updatedAt = now();
+  writeConversation(c);
+  return c;
+}
+
 export function updateMessage(id, messageId, patch = {}) {
   const c = getConversation(id);
   if (!c) return null;

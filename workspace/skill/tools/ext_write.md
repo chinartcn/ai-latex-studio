@@ -155,7 +155,27 @@ export function activate(ctx) {
 }
 ```
 
-内置观察钩子：`chat:start`、`chat:done`、`chat:error`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`conversation:create`。
+内置观察钩子：`chat:start`、`chat:done`、`chat:error`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`history:compacted`、`conversation:create`。
+
+### 自定义工具历史压缩（`history:compact`）
+
+服务端默认每 15 轮触发一次工具调用历史压缩，保留最近 10 轮明细。扩展可订阅可改写钩子 `history:compact` 来定制：
+
+```js
+export function activate(ctx) {
+  ctx.hooks.on('history:compact', ({ messages, keepRounds }) => {
+    // 返回对象可覆盖保留轮次或直接给出改写后的消息数组
+    return { keepRounds: 6, messages };
+  });
+  ctx.hooks.on('history:compacted', ({ round, removed }) => {
+    ctx.log('已压缩', round, '轮中的', removed, '次工具调用');
+  });
+}
+```
+
+- 钩子参数：`{ conversationId, round, keepRounds, interval, messages }`；
+- 返回值：消息数组，或 `{ messages?, keepRounds?, interval? }`；不返回则沿用默认逻辑；
+- 返回 `messages` 时由扩展自行删除/保留 `message.tools`，宿主不再二次处理。
 
 ## 返回
 

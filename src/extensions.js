@@ -51,6 +51,7 @@ export const HOOK_NAMES = [
   'chat:start', 'chat:done', 'chat:error',
   'message:user', 'message:assistant',
   'tool:before', 'tool:after',
+  'history:compact', 'history:compacted',
   'conversation:create',
 ];
 
@@ -207,6 +208,32 @@ export async function emitHook(name, payload) {
 
 function logExt(id, where, err) {
   console.error(`[extension:${id}] ${where}: ${err?.message || err}`);
+}
+
+/**
+ * 可改写钩子：扩展可以修改 payload（如 keepRounds / messages）或返回
+ * 新对象 { keepRounds?, messages?, interval? } / 消息数组来定制结果。
+ */
+export async function runTransformHook(name, payload) {
+  const byExt = hooks.get(name);
+  if (!byExt || !byExt.size) return payload;
+  const ctx = { ...payload };
+  for (const [extId, fns] of byExt) {
+    for (const fn of fns) {
+      try {
+        const out = await fn(ctx);
+        if (Array.isArray(out)) { ctx.messages = out; ctx.customized = true; }
+        else if (out && typeof out === 'object') {
+          if (Array.isArray(out.messages)) { ctx.messages = out.messages; ctx.customized = true; }
+          if (Number.isFinite(Number(out.keepRounds))) ctx.keepRounds = Number(out.keepRounds);
+          if (Number.isFinite(Number(out.interval))) ctx.interval = Number(out.interval);
+        }
+      } catch (e) {
+        logExt(extId, name, e);
+      }
+    }
+  }
+  return ctx;
 }
 
 /* ----------------------------- 存储与上下文 ----------------------------- */

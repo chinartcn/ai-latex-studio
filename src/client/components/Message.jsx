@@ -434,6 +434,13 @@ function ToolCalls({ tools }) {
   );
 }
 
+/** 历史工具调用被自动压缩后的提示（明细已删除） */
+function CompactedTools({ note, hasTools }) {
+  const count = Number(note?.count) || 0;
+  if (!count || hasTools) return null;
+  return <div className="tool-compacted">已压缩 {count} 次历史工具调用，仅保留最近轮次明细</div>;
+}
+
 function AskCard({ ask, onAnswer }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -622,7 +629,7 @@ export function WidgetCard({ widget, theme, onCallback }) {
   );
 }
 
-export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast, ui = [], math = [], svgs = [], onUiCallback, theme = 'dark', tools = [], onFix, onSendToEditor }) {
+export function MessageContent({ content, reasoning = '', attachments = [], ask, onAnswer, streaming = false, toast, ui = [], math = [], svgs = [], onUiCallback, theme = 'dark', tools = [], toolsCompacted = null, onFix, onSendToEditor }) {
   const [blocks, setBlocks] = useState(() => cache.get(keyOf(content, false)) || null);
   const [force, setForce] = useState(0);
   const toastRef = useRef(toast);
@@ -696,6 +703,7 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
         )}
         {content && <div dangerouslySetInnerHTML={{ __html: html }} />}
         <ToolCalls tools={tools} />
+        <CompactedTools note={toolsCompacted} hasTools={tools.length > 0} />
         <MathList items={math} toast={toast} onSendToEditor={onSendToEditor} />
         {widgetList}
         <div className="typing">
@@ -714,6 +722,7 @@ export function MessageContent({ content, reasoning = '', attachments = [], ask,
         </details>
       )}
       <ToolCalls tools={tools} />
+      <CompactedTools note={toolsCompacted} hasTools={tools.length > 0} />
       {blocks === null ? (
         <div className="typing"><OreSpinner /> 正在排版公式与图形…</div>
       ) : (
@@ -795,6 +804,7 @@ export function MessageRowBase({
                           onAnswer={onAskAnswer} streaming={streaming} toast={toast}
                           ui={message.ui || []} onUiCallback={onUiCallback} theme={theme}
                           math={message.math || []} svgs={message.svgs || []} tools={message.tools || []}
+                          toolsCompacted={message.toolsCompacted || null}
                           onFix={onFix} onSendToEditor={onSendToEditor} />
         </div>
         {collapsed && (

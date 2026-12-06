@@ -13,6 +13,7 @@ import { renderMessage, renderLatex, detectToolchain, parseBlocks } from './rend
 import * as jobs from './jobs.js';
 import * as agents from './agents.js';
 import * as extensions from './extensions.js';
+import * as history from './history.js';
 import { compileTailwind } from './tailwind.js';
 import * as updater from './update.js';
 
@@ -1161,6 +1162,8 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
       send({ type: 'done', message: assistant });
       void extensions.emitHook('chat:done', { conversationId: c.id, message: assistant });
       void extensions.emitHook('message:assistant', { conversationId: c.id, message: assistant });
+      // 每隔 N 轮压缩较早的工具调用明细，避免历史文件无限膨胀
+      void history.maybeCompactToolHistory(c.id).catch(() => {});
     }
   } catch (e) {
     // 流式工具调用没等到执行就中断：收尾，避免卡片永远停在「生成参数…」
@@ -1180,6 +1183,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
         ...toolMeta(),
         ...(full ? svgMeta(full) : {}),
       });
+      void history.maybeCompactToolHistory(c.id).catch(() => {});
     }
     if (state.cancelled || abort.signal.aborted) send({ type: 'aborted' });
     else {

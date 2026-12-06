@@ -435,7 +435,7 @@ function render({ ore, data, widget }) {
   每个权限模式可单独设置确认策略：`all` 全部确认、`dangerous` 仅危险命令（rm/mv/sudo 等）确认、`none` 不拦截（选择时会弹危险提醒）。「仅读取」下 fs_write / node_run / save_svg 也会被禁止修改 workspace。
   失败时按返回原因调整，不要反复尝试同一条被拒绝的命令。
 - 扩展系统：`data/extensions/<id>/` 下有 `manifest.json` 与入口 ESM 模块。`ext_write` 可直接创建/更新扩展文件；`ext_manage` 启停、删除、导出 zip 到 `workspace/extensions/`，或从 workspace 内的 zip 安装。
-- 扩展入口导出 `activate(ctx)`，可用 `ctx.hooks.on(name, fn)` 订阅观察性钩子（`chat:start`、`chat:done`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`chat:error`、`conversation:create`），用 `ctx.hooks.emit(name, payload)` 触发自定义钩子，用 `ctx.store` 持久化少量数据。
+- 扩展入口导出 `activate(ctx)`，可用 `ctx.hooks.on(name, fn)` 订阅钩子（`chat:start`、`chat:done`、`message:user`、`message:assistant`、`tool:before`、`tool:after`、`history:compact`、`history:compacted`、`chat:error`、`conversation:create`），用 `ctx.hooks.emit(name, payload)` 触发自定义钩子，用 `ctx.store` 持久化少量数据。
 - 扩展 UI：`manifest.ui` 声明 `{slot, title, page, height}`，`slot` 可选 `topbar.actions` / `sidebar.tools` / `chat.belowComposer` / `statusbar`，`page` 指向扩展内 HTML，页面以 iframe 沙箱运行。用户也可在侧栏「🧩 扩展」中管理。
 - 扩展顶栏：`manifest.topbar = { pinned: [...], hide: [...] }`（或数组 = pinned）可调整顶栏固定显示的内置动作；可用 id：`sync/editor/palette/windows/artifacts/theme/memory/skill/extensions/settings`。默认只固定 `sync/editor/palette`，其余在「⋯ 菜单」。
 
