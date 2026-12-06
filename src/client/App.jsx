@@ -2154,7 +2154,13 @@ export default function App() {
                 if (v === '/' && !draft) { setShowPalette(true); return; }
                 setDraft(v);
               }}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.shiftKey) return;
+                // 移动端软键盘回车只换行，不发送
+                if (window.matchMedia?.('(pointer: coarse)').matches) return;
+                e.preventDefault();
+                send();
+              }}
             />
             <div className="composer-bar">
               <OreButton color="secondary" onClick={() => fileRef.current?.click()} disabled={streaming || uploading}>

@@ -483,6 +483,8 @@ function AskCard({ ask, onAnswer }) {
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
+              // 移动端软键盘回车不触发提交
+              if (window.matchMedia?.('(pointer: coarse)').matches) return;
               e.preventDefault();
               submit(text);
             }
