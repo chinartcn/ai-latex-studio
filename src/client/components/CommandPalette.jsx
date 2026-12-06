@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 
-/** 命令面板：Ctrl/⌘+K 或输入 / 唤起，聚合内置操作与扩展注册的命令 */
+/** 命令面板：Ctrl/⌘+K 或输入 / 唤起；内联显示在聊天输入栏上方 */
 export function CommandPalette({ open, onClose, commands = [] }) {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
@@ -57,44 +56,41 @@ export function CommandPalette({ open, onClose, commands = [] }) {
     else if (e.key === 'Enter') { e.preventDefault(); run(filtered[cursor]); }
   };
 
-  return createPortal(
-    <div className="palette-mask" onClick={onClose}>
-      <div className="palette" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        <input
-          ref={inputRef}
-          className="palette-input"
-          value={query}
-          placeholder="搜索命令…  ↑↓ 选择，Enter 执行，Esc 关闭"
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={onKeyDown}
-        />
-        <div className="palette-list" ref={listRef}>
-          {!filtered.length ? (
-            <div className="palette-empty">没有匹配的命令</div>
-          ) : (() => {
-            let idx = -1;
-            return groups.map((g) => (
-              <div key={g.name} className="palette-group">
-                <div className="palette-group-name">{g.name}</div>
-                {g.items.map((cmd) => {
-                  idx += 1;
-                  const active = idx === cursor;
-                  return (
-                    <button key={cmd.id} className={`palette-item${active ? ' active' : ''}`}
-                            onMouseEnter={() => setCursor(idx)} onClick={() => run(cmd)}>
-                      <span className="palette-item-title">{cmd.title}</span>
-                      {cmd.description && <span className="palette-item-desc">{cmd.description}</span>}
-                      {cmd.hint && <kbd className="palette-kbd">{cmd.hint}</kbd>}
-                    </button>
-                  );
-                })}
-              </div>
-            ));
-          })()}
-        </div>
-        <div className="palette-foot">Ctrl/⌘ + K 随时唤起 · 扩展可在 manifest.commands 注册命令</div>
+  return (
+    <div className="palette palette-inline" role="dialog" aria-label="命令面板">
+      <input
+        ref={inputRef}
+        className="palette-input"
+        value={query}
+        placeholder="搜索命令…  ↑↓ 选择，Enter 执行，Esc 关闭"
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <div className="palette-list" ref={listRef}>
+        {!filtered.length ? (
+          <div className="palette-empty">没有匹配的命令</div>
+        ) : (() => {
+          let idx = -1;
+          return groups.map((g) => (
+            <div key={g.name} className="palette-group">
+              <div className="palette-group-name">{g.name}</div>
+              {g.items.map((cmd) => {
+                idx += 1;
+                const active = idx === cursor;
+                return (
+                  <button key={cmd.id} className={`palette-item${active ? ' active' : ''}`}
+                          onMouseEnter={() => setCursor(idx)} onClick={() => run(cmd)}>
+                    <span className="palette-item-title">{cmd.title}</span>
+                    {cmd.description && <span className="palette-item-desc">{cmd.description}</span>}
+                    {cmd.hint && <kbd className="palette-kbd">{cmd.hint}</kbd>}
+                  </button>
+                );
+              })}
+            </div>
+          ));
+        })()}
       </div>
-    </div>,
-    document.body,
+      <div className="palette-foot">Ctrl/⌘ + K 随时唤起 · 扩展可在 manifest.commands 注册命令</div>
+    </div>
   );
 }

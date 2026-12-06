@@ -2125,6 +2125,18 @@ export default function App() {
           </div>
 
           <div className="composer">
+            <React.Suspense fallback={null}>
+              {showPalette && (
+                <CommandPalette
+                  open
+                  commands={paletteCommands}
+                  onClose={() => {
+                    setShowPalette(false);
+                    requestAnimationFrame(() => document.querySelector('.composer-input')?.focus());
+                  }}
+                />
+              )}
+            </React.Suspense>
             <div className="composer-hint">{hint}</div>
             <input ref={fileRef} type="file" multiple hidden
                    accept="image/*,.txt,.md,.markdown,.json,.csv,.log,.tex,.pdf"
@@ -2251,7 +2263,6 @@ export default function App() {
       )}
       <WindowDock windows={minimizedWins} onRestore={restoreFloat} onClose={closeFloat} />
       <React.Suspense fallback={null}>
-        {showPalette && <CommandPalette open onClose={() => setShowPalette(false)} commands={paletteCommands} />}
         {showSettings && <SettingsDrawer open onClose={() => setShowSettings(false)}
                         onSaved={(s) => { setSettings((prev) => ({ ...prev, ...s })); loadHealth(); }} toast={toast} />}
       </React.Suspense>
