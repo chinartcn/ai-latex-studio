@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { parseMessage, renderSource } from '../api.js';
 import { renderKatex, renderMarkdown, streamingHtml } from '../markdown.js';
 import { OreButton, OreSpinner, OreTag } from './Ore.jsx';
+import { AlertTriangle, ChevronDown, ChevronRight, FileText, RefreshCw, Settings } from 'lucide-react';
 
 /* 同一段源码只请求一次；「重新编译」时按 force 清掉对应 key */
 const cache = new Map();
@@ -401,13 +402,13 @@ function ToolCallCard({ tool }) {
   return (
     <div className={`tool-card${running ? ' is-running' : ''}${streaming ? ' is-streaming' : ''}${error ? ' is-error' : ''}`}>
       <button type="button" className="tool-head" onClick={() => setOpen((v) => !v)}>
-        <span className="tool-icon">{running ? <OreSpinner /> : error ? '⚠' : '⚙'}</span>
+        <span className="tool-icon">{running ? <OreSpinner /> : error ? <AlertTriangle size={15} /> : <Settings size={15} />}</span>
         <span className="tool-name">{tool.name}</span>
         <span className="tool-label">{TOOL_LABEL[tool.name] || '工具调用'}</span>
         <span className="tool-status">
           {streaming ? '生成参数…' : running ? '执行中…' : error ? '失败' : (tool.ms != null ? `${tool.ms} ms` : '完成')}
         </span>
-        <span className="tool-chevron">{open ? '▾' : '▸'}</span>
+        <span className="tool-chevron">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
       </button>
       {open && (
         <div className="tool-body">
@@ -514,7 +515,7 @@ function AttachmentList({ attachments }) {
         <a key={a.id || a.file || a.url} className="msg-attachment" href={a.url} target="_blank" rel="noopener noreferrer">
           {a.type?.startsWith('image/')
             ? <img src={a.url} alt={a.name} loading="lazy" />
-            : <span className="attach-icon">📄</span>}
+            : <span className="attach-icon"><FileText size={14} /></span>}
           <span>{a.name}</span>
         </a>
       ))}
@@ -605,7 +606,7 @@ export function WidgetCard({ widget, theme, onCallback }) {
           <OreButton variant="default" color="secondary" onClick={() => setCollapsed((v) => !v)}>
             {collapsed ? '展开' : '收起'}
           </OreButton>
-          <OreButton variant="default" color="secondary" onClick={() => setReloadKey((v) => v + 1)}>↻ 刷新</OreButton>
+          <OreButton variant="default" color="secondary" onClick={() => setReloadKey((v) => v + 1)}><RefreshCw size={14} /> 刷新</OreButton>
         </div>
       </div>
       <div className={`widget-body${collapsed ? ' is-collapsed' : ''}`}>

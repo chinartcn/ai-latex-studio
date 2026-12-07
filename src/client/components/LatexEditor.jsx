@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { renderSource } from '../api.js';
 import { SvgFullscreen, SvgImage, svgDataUrl } from './Message.jsx';
 import { OreButton, OreSpinner, OreTag } from './Ore.jsx';
+import { Play } from 'lucide-react';
 
 const STORAGE_KEY = 'ailatex-editor-source';
 const HISTORY_KEY = 'ailatex-editor-history';
@@ -174,7 +175,7 @@ export function LatexEditor({ open, onClose, toast, split = false, initialSource
               </OreButton>
             )}
             <OreButton variant="hero" onClick={compile} loading={busy} disabled={busy}>
-              {busy ? '编译中…' : '编译 ▶'}
+              {busy ? '编译中…' : <><Play size={13} fill="currentColor" /> 编译</>}
             </OreButton>
             <OreButton color="secondary" onClick={onClose}>关闭</OreButton>
           </div>

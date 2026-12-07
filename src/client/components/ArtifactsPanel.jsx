@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { listArtifacts } from '../api.js';
 import { SvgFullscreen, svgDataUrl } from './Message.jsx';
 import { OreButton, OreSpinner, OreTag } from './Ore.jsx';
+import { Cpu, LayoutPanelTop, Maximize2, Minimize2, RefreshCw, X } from 'lucide-react';
 
 const KIND_LABEL = {
   formula: '公式',
@@ -79,8 +80,8 @@ function ArtifactThumb({ item }) {
       </div>
     );
   }
-  if (item.kind === 'job') return <div className="artifact-thumb-ph">⚙ 任务</div>;
-  if (item.kind === 'ui') return <div className="artifact-thumb-ph">▣ 界面</div>;
+  if (item.kind === 'job') return <div className="artifact-thumb-ph"><Cpu size={18} /> 任务</div>;
+  if (item.kind === 'ui') return <div className="artifact-thumb-ph"><LayoutPanelTop size={18} /> 界面</div>;
   return <div className="artifact-thumb-ph">LaTeX</div>;
 }
 
@@ -251,14 +252,14 @@ export function ArtifactsPanel({ conversationId, onInsert, onSendToEditor, onOpe
           ))}
         </div>
         <div className="artifacts-tools">
-          <button className="artifact-icon-btn" title="刷新" onClick={() => void load()}>⟳</button>
+          <button className="artifact-icon-btn" title="刷新" onClick={() => void load()}><RefreshCw size={15} /></button>
           <button className="artifact-icon-btn" title="导出 JSON" onClick={exportJson}>JSON</button>
           <button className="artifact-icon-btn" title={fullscreen ? '退出全屏 (Esc)' : '全屏查看'}
                   onClick={() => onToggleFullscreen?.()}>
-            {fullscreen ? '⤡' : '⛶'}
+            {fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
           {fullscreen && (
-            <button className="artifact-icon-btn" title="关闭全屏" onClick={() => onToggleFullscreen?.()}>×</button>
+            <button className="artifact-icon-btn" title="关闭全屏" onClick={() => onToggleFullscreen?.()}><X size={15} /></button>
           )}
         </div>
       </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { checkUpdate, fetchModels, getAbout, getHealth, getSettings, putSettings, testMcpServer } from '../api.js';
 import { OreButton, OreDivider, OreSwitch } from './Ore.jsx';
+import { Check, Circle, X } from 'lucide-react';
 
 const EMPTY = {
   baseURL: '', model: '', temperature: 0.3, extraSystemPrompt: '',
@@ -348,7 +349,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
             <div className="panel-kicker">ORE UI · SETTINGS</div>
             <h2>设置</h2>
           </div>
-          <OreButton color="secondary" onClick={onClose} ariaLabel="关闭设置">✕</OreButton>
+          <OreButton color="secondary" onClick={onClose} ariaLabel="关闭设置"><X size={16} /></OreButton>
         </div>
         <div className="drawer-body">
           {tab === 'ai' && (
@@ -382,10 +383,10 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
                             onClick={() => setActiveProvider(p.id)}
                             aria-pressed={isActive}
                             title="切换为当前供应商">
-                      <span className="source-check">{isActive ? '✓' : '○'}</span>
+                      <span className="source-check">{isActive ? <Check size={14} /> : <Circle size={14} />}</span>
                       <span>{isActive ? '当前供应商' : '设为当前'}</span>
                     </button>
-                    <button className="custom-remove" onClick={() => removeProvider(idx)} title="移除供应商">✕</button>
+                    <button className="custom-remove" onClick={() => removeProvider(idx)} title="移除供应商"><X size={14} /></button>
                   </div>
                   <input value={p.baseURL || ''} placeholder="Base URL，如 https://api.deepseek.com/v1"
                          onChange={(e) => updateProvider(idx, { baseURL: e.target.value })} />
@@ -518,7 +519,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
                         className={`source-toggle${on ? ' on' : ''}`}
                         onClick={() => toggleSource(src.id)}
                         aria-pressed={on}>
-                  <span className="source-check">{on ? '✓' : '○'}</span>
+                  <span className="source-check">{on ? <Check size={14} /> : <Circle size={14} />}</span>
                   <span>{src.label}</span>
                 </button>
               );
@@ -568,7 +569,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
                          checked={src.enabled !== false}
                          onChange={(e) => updateCustom(idx, { enabled: e.target.checked })}
                          title="启用该来源" />
-                  <button className="custom-remove" onClick={() => removeCustom(idx)} title="移除来源">✕</button>
+                  <button className="custom-remove" onClick={() => removeCustom(idx)} title="移除来源"><X size={14} /></button>
                 </div>
                 <input value={src.url || ''} placeholder={
                   src.type === 'mcp'
@@ -622,7 +623,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
                          checked={srv.enabled !== false}
                          onChange={(e) => updateMcp(idx, { enabled: e.target.checked })}
                          title="启用该服务器" />
-                  <button className="custom-remove" onClick={() => removeMcp(idx)} title="移除服务器">✕</button>
+                  <button className="custom-remove" onClick={() => removeMcp(idx)} title="移除服务器"><X size={14} /></button>
                 </div>
                 <input value={srv.url || ''} placeholder="MCP Streamable HTTP 端点，如 https://example.com/mcp"
                        onChange={(e) => updateMcp(idx, { url: e.target.value })} />
@@ -731,7 +732,7 @@ export function SkillModal({ open, onClose, toast }) {
           </div>
           <div className="row-gap">
             <OreButton color="secondary" onClick={() => navigator.clipboard?.writeText(text).then(() => toast('已复制 skill.md'))}>复制</OreButton>
-            <OreButton color="secondary" onClick={onClose}>✕</OreButton>
+            <OreButton color="secondary" onClick={onClose}><X size={16} /></OreButton>
           </div>
         </div>
         <pre className="skill-content">{text}</pre>

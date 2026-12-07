@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { listWorkspace } from '../api.js';
+import {
+  Book, ChevronRight, FileCode, FileJson, FileText, Image as ImageIcon,
+  Palette, RefreshCw, Sigma, Table, Type,
+} from 'lucide-react';
 
 const RUNNABLE = new Set(['canvas', 'math', 'tex', 'latex']);
 
 const ICONS = {
-  canvas: '▧', math: '∑', tex: 'T', latex: 'T', md: 'M', txt: '≡', json: '{}', js: 'JS',
-  png: '▨', jpg: '▨', jpeg: '▨', gif: '▨', webp: '▨', svg: '◈', pdf: 'P', csv: '▤',
+  canvas: Palette, math: Sigma, tex: Type, latex: Type,
+  md: FileText, txt: FileText, json: FileJson, js: FileCode,
+  png: ImageIcon, jpg: ImageIcon, jpeg: ImageIcon, gif: ImageIcon,
+  webp: ImageIcon, svg: ImageIcon, pdf: FileText, csv: Table,
 };
 
 function extOf(name) {
@@ -76,7 +82,7 @@ export function WorkspaceFiles({ onOpenFile }) {
             </React.Fragment>
           ))}
         </div>
-        <button className="ws-refresh" onClick={() => void load(cwd)} title="刷新" aria-label="刷新">⟳</button>
+        <button className="ws-refresh" onClick={() => void load(cwd)} title="刷新" aria-label="刷新"><RefreshCw size={15} /></button>
       </div>
 
       <input className="ws-search" value={filter} onChange={(e) => setFilter(e.target.value)}
@@ -92,7 +98,11 @@ export function WorkspaceFiles({ onOpenFile }) {
           return (
             <button key={entry.path} className={`ws-entry ${isDir ? 'is-dir' : 'is-file'}`}
                     onClick={() => open(entry)} title={entry.path}>
-              <span className="ws-entry-icon">{isDir ? (cwd === '.' && entry.name === 'skill' ? '⚙' : '▸') : (ICONS[ext] || '·')}</span>
+              <span className="ws-entry-icon">
+                {isDir
+                  ? (cwd === '.' && entry.name === 'skill' ? <Book size={13} /> : <ChevronRight size={13} />)
+                  : (ICONS[ext] ? React.createElement(ICONS[ext], { size: 13 }) : '·')}
+              </span>
               <span className="ws-entry-name">{entry.name}</span>
               {isDir ? (
                 <span className="ws-entry-meta">目录</span>

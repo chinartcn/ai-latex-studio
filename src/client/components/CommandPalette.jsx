@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
+import { X } from 'lucide-react';
+
 /** 命令面板：Ctrl/⌘+K 或输入 / 唤起；内联显示在聊天输入栏上方 */
 export function CommandPalette({ open, onClose, commands = [] }) {
   const [query, setQuery] = useState('');
@@ -67,7 +69,7 @@ export function CommandPalette({ open, onClose, commands = [] }) {
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
         />
-        <button type="button" className="palette-close" aria-label="关闭命令面板" onClick={() => onClose?.()}>✕</button>
+        <button type="button" className="palette-close" aria-label="关闭命令面板" onClick={() => onClose?.()}><X size={16} /></button>
       </div>
       <div className="palette-list" ref={listRef}>
         {!filtered.length ? (

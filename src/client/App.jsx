@@ -8,6 +8,11 @@ import {
   applyUpdate, getUpdateStatus, getStartupUpdateCheck,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
+import {
+  AlertTriangle, AppWindow, Archive, Brain, Check, ChevronDown, ChevronRight,
+  Files, FileText, LayoutGrid, Menu, Moon, Paperclip, Pencil, Puzzle,
+  RefreshCw, Send, Settings as SettingsIcon, Square, Sun, Trash2, X,
+} from 'lucide-react';
 
 /** 同步时以服务端为准，但保留服务端缺失的、本地已经显示过的回答，避免同步后“回答消失” */
 function mergeServerMessages(local, server) {
@@ -200,7 +205,7 @@ function AgentsBar({ agents, open, onToggle, detailId, onSelect, onClose }) {
         <button className="jobs-toggle" onClick={onToggle}>
           <span className="jobs-count">{agents.length} 个子 agent</span>
           {running > 0 && <span className="jobs-running">{running} 个运行中</span>}
-          <span className="jobs-caret">{open ? '▾' : '▸'}</span>
+          <span className="jobs-caret">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
         </button>
         <button className="bar-close" onClick={onClose} title="关闭子 agent 栏">×</button>
       </div>
@@ -663,7 +668,7 @@ function WindowDock({ windows, onRestore, onClose }) {
     <div className="window-dock">
       {windows.map((w) => (
         <div key={w.id} className="dock-chip" title={w.title}>
-          <button className="dock-main" onClick={() => onRestore(w.id)}>▭ {w.title}</button>
+          <button className="dock-main" onClick={() => onRestore(w.id)}><AppWindow size={14} /> {w.title}</button>
           <button className="dock-close" onClick={() => onClose(w)} title="关闭">×</button>
         </div>
       ))}
@@ -743,7 +748,7 @@ function UpdateNotice({ info, onUpdate, onClose }) {
             <div className="panel-kicker">UPDATE AVAILABLE</div>
             <h2>发现新版本</h2>
           </div>
-          <OreButton color="secondary" onClick={onClose} ariaLabel="暂不更新">✕</OreButton>
+          <OreButton color="secondary" onClick={onClose} ariaLabel="暂不更新"><X size={16} /></OreButton>
         </div>
         <div className="update-notice-body">
           <p className="update-notice-summary">
@@ -2339,24 +2344,24 @@ export default function App() {
   }, [shellAsk, toast]);
 
   const texBadge = health?.tex?.ready
-    ? { text: `✓ TeX ${health.tex.tex}`, variant: 'informative' }
-    : { text: '⚠ TeX 未安装', variant: 'warning' };
+    ? { text: <><Check size={13} /> TeX {health.tex.tex}</>, variant: 'informative' }
+    : { text: <><AlertTriangle size={13} /> TeX 未安装</>, variant: 'warning' };
   const texTitle = health?.tex?.hint || '检测中…';
 
   // 顶栏动作：默认固定 同步 / 编辑器 / 命令面板，其余收进「菜单」；扩展可通过 manifest.topbar 调整
   const topActions = [
-    { id: 'sync', label: '⟳ 同步', title: '从服务端重新载入消息、子 agent 与悬浮窗', run: () => { void syncLive(); } },
-    { id: 'editor', label: '✎ 编辑器', title: '手动编辑 LaTeX 并编译预览', run: () => setShowEditor(true) },
+    { id: 'sync', label: <><RefreshCw size={14} /> 同步</>, title: '从服务端重新载入消息、子 agent 与悬浮窗', run: () => { void syncLive(); } },
+    { id: 'editor', label: <><Pencil size={14} /> 编辑器</>, title: '手动编辑 LaTeX 并编译预览', run: () => setShowEditor(true) },
     { id: 'palette', label: '⌘K', title: '命令面板 (Ctrl/⌘ + K)', run: () => setShowPalette(true) },
-    { id: 'windows', label: '▭ 窗口', title: '查看和管理所有悬浮窗', run: () => { setSidebarTab('windows'); setSidebarOpen(true); } },
-    { id: 'artifacts', label: '▦ 产物', title: '查看本会话产物', run: () => { setSidebarTab('artifacts'); setSidebarOpen(true); setArtifactsFullscreen(false); } },
-    { id: 'files', label: '▤ 文件', title: '浏览工作区文件，运行 .canvas / .math / LaTeX', run: () => { setSidebarTab('files'); setSidebarOpen(true); } },
-    { id: 'theme', label: theme === 'dark' ? '☀ 白日' : '☾ 黑夜', title: '切换白日/黑夜', run: toggleTheme },
-    { id: 'memory', label: '🧠 记忆', title: '长期记忆', run: () => setShowMemory(true) },
-    { id: 'compact', label: '🗜 压缩历史', title: '手动压缩工具调用历史，仅保留最近 10 轮明细', run: () => { void compactHistoryNow(); } },
+    { id: 'windows', label: <><AppWindow size={14} /> 窗口</>, title: '查看和管理所有悬浮窗', run: () => { setSidebarTab('windows'); setSidebarOpen(true); } },
+    { id: 'artifacts', label: <><LayoutGrid size={14} /> 产物</>, title: '查看本会话产物', run: () => { setSidebarTab('artifacts'); setSidebarOpen(true); setArtifactsFullscreen(false); } },
+    { id: 'files', label: <><Files size={14} /> 文件</>, title: '浏览工作区文件，运行 .canvas / .math / LaTeX', run: () => { setSidebarTab('files'); setSidebarOpen(true); } },
+    { id: 'theme', label: theme === 'dark' ? <><Sun size={14} /> 白日</> : <><Moon size={14} /> 黑夜</>, title: '切换白日/黑夜', run: toggleTheme },
+    { id: 'memory', label: <><Brain size={14} /> 记忆</>, title: '长期记忆', run: () => setShowMemory(true) },
+    { id: 'compact', label: <><Archive size={14} /> 压缩历史</>, title: '手动压缩工具调用历史，仅保留最近 10 轮明细', run: () => { void compactHistoryNow(); } },
     { id: 'skill', label: 'skill.md', title: '查看 AI 写作规范', run: () => setShowSkill(true) },
-    { id: 'extensions', label: '🧩 扩展', title: '管理扩展与钩子', run: () => setShowExtensions(true) },
-    { id: 'settings', label: '⚙ 设置', title: '打开设置', run: () => setShowSettings(true) },
+    { id: 'extensions', label: <><Puzzle size={14} /> 扩展</>, title: '管理扩展与钩子', run: () => setShowExtensions(true) },
+    { id: 'settings', label: <><SettingsIcon size={14} /> 设置</>, title: '打开设置', run: () => setShowSettings(true) },
   ];
   const pinnedIds = new Set(['sync', 'editor', 'palette', ...(extTopbar.pinned || [])]);
   for (const id of extTopbar.hide || []) pinnedIds.delete(id);
@@ -2412,7 +2417,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <button className="mobile-menu" onClick={() => setSidebarOpen((v) => !v)} aria-label="会话列表">☰</button>
+          <button className="mobile-menu" onClick={() => setSidebarOpen((v) => !v)} aria-label="会话列表"><Menu size={18} /></button>
           <div className="brand-mark">∑</div>
           <div>
             <h1>AI LaTeX Studio <span className="brand-suffix">/ Ore UI</span></h1>
@@ -2477,24 +2482,24 @@ export default function App() {
                   <div key={c.id} className={`conv-item ${c.id === currentId ? 'active' : ''}`}
                        onClick={() => openConversation(c.id)}>
                     <span className="conv-title">{c.title}</span>
-                    <button className="conv-menu" title="重命名" onClick={(e) => { e.stopPropagation(); renameChat(c.id, c.title); }}>✎</button>
-                    <button className="conv-menu" title="删除" onClick={(e) => { e.stopPropagation(); removeChat(c.id, c.title); }}>✕</button>
+                    <button className="conv-menu" title="重命名" onClick={(e) => { e.stopPropagation(); renameChat(c.id, c.title); }}><Pencil size={14} /></button>
+                    <button className="conv-menu" title="删除" onClick={(e) => { e.stopPropagation(); removeChat(c.id, c.title); }}><X size={14} /></button>
                   </div>
                 ))}
               </div>
               <div className="sidebar-label">工具</div>
               <div className="sidebar-tools">
                 <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowMemory(true); }}>
-                  🧠 记忆
+                  <Brain size={14} /> 记忆
                 </OreButton>
                 <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowSkill(true); }} title="查看 AI 写作规范">
                   skill.md
                 </OreButton>
                 <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowExtensions(true); }} title="管理扩展与钩子">
-                  🧩 扩展
+                  <Puzzle size={14} /> 扩展
                 </OreButton>
                 <OreButton color="secondary" onClick={() => { setSidebarOpen(false); setShowSettings(true); }}>
-                  ⚙ 设置
+                  <SettingsIcon size={14} /> 设置
                 </OreButton>
               </div>
               <ExtensionSlot slot="sidebar.tools" items={extUi} />
@@ -2620,7 +2625,7 @@ export default function App() {
                   <div className="attach-chip" key={a.id}>
                     {a.type?.startsWith('image/')
                       ? <img src={a.url} alt={a.name} />
-                      : <span className="attach-icon">📄</span>}
+                      : <span className="attach-icon"><FileText size={14} /></span>}
                     <span className="attach-name" title={a.name}>{a.name}</span>
                     <button className="attach-remove" onClick={() => removeAttachment(a.id)} aria-label="移除附件">×</button>
                   </div>
@@ -2666,7 +2671,7 @@ export default function App() {
                       <button type="button" className="plus-menu-item" role="menuitem"
                               disabled={streaming || uploading}
                               onClick={() => { setShowPlusMenu(false); fileRef.current?.click(); }}>
-                        <span>{uploading ? '上传中…' : '📎 添加附件'}</span>
+                        <span>{uploading ? '上传中…' : <><Paperclip size={15} /> 添加附件</>}</span>
                         <small>图片 / 文档 / LaTeX</small>
                       </button>
                       <div className="plus-menu-item">
@@ -2690,10 +2695,10 @@ export default function App() {
               </select>
               <span className="composer-tip">公式与图形在回复结束后自动排版</span>
               {streaming ? (
-                <OreButton color="secondary" onClick={stopStream}>■ 停止生成</OreButton>
+                <OreButton color="secondary" onClick={stopStream}><Square size={12} fill="currentColor" stroke="none" /> 停止生成</OreButton>
               ) : (
                 <OreButton variant="hero" onClick={() => send()} disabled={uploading} loading={false}>
-                  发送 ↵
+                  <Send size={14} /> 发送
                 </OreButton>
               )}
             </div>

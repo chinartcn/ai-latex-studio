@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { deleteExtension, installExtension, listExtensions, putExtension } from '../api.js';
 import { OreButton, OreDivider, OreTag } from './Ore.jsx';
+import { X } from 'lucide-react';
 
 /** 内联 HTML 无法走服务端注入，这里补上同样的 store 读取与页面 API */
 function withExtBootstrap(extId, html) {
@@ -151,7 +152,7 @@ export function ExtensionsModal({ open, onClose, toast, onChanged }) {
             <OreButton color="secondary" onClick={() => fileRef.current?.click()} disabled={busy === 'import'}>
               {busy === 'import' ? '导入中…' : '导入 zip'}
             </OreButton>
-            <OreButton color="secondary" onClick={onClose}>✕</OreButton>
+            <OreButton color="secondary" onClick={onClose}><X size={16} /></OreButton>
           </div>
         </div>
         <input ref={fileRef} type="file" accept=".zip" hidden onChange={(e) => onImport(e.target.files)} />
