@@ -50,6 +50,10 @@ export const renderSource = (source, force = false) =>
   api('/api/render', { method: 'POST', body: JSON.stringify({ source, force }) });
 export const uploadFile = (payload) =>
   api('/api/upload', { method: 'POST', body: JSON.stringify(payload) });
+export const listWorkspace = (path = '.') =>
+  api(`/api/workspace/list?path=${encodeURIComponent(path)}`);
+export const runWorkspaceFile = (path, force = false) =>
+  api('/api/workspace/run', { method: 'POST', body: JSON.stringify({ path, force }) });
 export const listMemories = () => api('/api/memories');
 export const addMemory = (title, content, tags) =>
   api('/api/memories', { method: 'POST', body: JSON.stringify({ title, content, tags }) });

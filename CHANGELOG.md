@@ -12,6 +12,8 @@
 
 ### 新增
 
+- 编辑器侧边栏新增「文件」页：浏览 `workspace/` 目录、进入子目录、按名称筛选并打开文件；`.canvas`、`.math`、`.tex` 打开后自动运行（`POST /api/workspace/run`），分别展示画布图片、math 输出/公式/变量与 LaTeX 渲染结果，并支持重新运行与查看源码。
+
 - 新增 `canvas` 工具：基于 `@napi-rs/canvas` 创建持久化位图画布，先 `create` 建空画布，再用 `draw` 多次追加矩形、圆形、直线、文字、路径与图片，`render` 输出 PNG 并以同一张卡片更新在对话中；默认使用内置 Minecraft 字体。
 - `canvas` 工具 `create` 后立即在对话中显示画板，后续 `draw` / `script` 与外部 `ore.canvas` 修改都会实时刷新同一块画板；新增 `read` 直接从内存渲染并读取画布，不必先保存到本地，显示过程也不再写入 workspace（仅 `save` 落盘）。
 - `canvas` 工具支持 `script` 直接执行 JS 操作 `ctx` / `canvas`（提供 `ore.rect/circle/line/text/image` 等助手，作为 `script` 操作持久化并重放），并新增 `save` 按 png/jpg/webp 保存到任意 `workspace/` 路径。
@@ -41,6 +43,10 @@
 - 新增 `ore.sharedStore`：与 `ore.store` 同接口，但跨 widget、跨会话共享，便于文件浏览器与编辑器共享状态。
 - `/api/workspace/raw` 允许读取 workspace 内点文件，`ore.fs.url()` 可直接用于 `<img src>`。
 - mathjs 与 nerdamer 已挂载到 widget / 扩展页面的全局（`math` / `mathjs` / `nerdamer`，以及 `ore.mathjs` / `ore.nerdamer`），无需 CDN 或 `importJS`。
+
+### 修复
+
+- 修复 `.math` 模块缓存后再次调用导出函数会立即报「执行超时」的问题：每次模块调用都会重置超时与步数预算，`.canvas` 反复运行不再受首次加载时间影响。
 
 ## [1.1.2] - 2026-12-06
 

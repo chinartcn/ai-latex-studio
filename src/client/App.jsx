@@ -170,6 +170,7 @@ const LatexEditor = React.lazy(() => import('./components/LatexEditor.jsx').then
 const MemoryModal = React.lazy(() => import('./components/MemoryModal.jsx').then((m) => ({ default: m.MemoryModal })));
 const ArtifactsPanel = React.lazy(() => import('./components/ArtifactsPanel.jsx').then((m) => ({ default: m.ArtifactsPanel })));
 const FileViewer = React.lazy(() => import('./components/FileViewer.jsx').then((m) => ({ default: m.FileViewer })));
+const WorkspaceFiles = React.lazy(() => import('./components/WorkspaceFiles.jsx').then((m) => ({ default: m.WorkspaceFiles })));
 const CommandPalette = React.lazy(() => import('./components/CommandPalette.jsx').then((m) => ({ default: m.CommandPalette })));
 
 const EXAMPLES = [
@@ -1536,6 +1537,7 @@ export default function App() {
       { id: 'toggle-theme', title: '切换白日 / 黑夜主题', group: '外观', run: toggleTheme },
       { id: 'open-artifacts', title: '打开产物面板（全屏）', group: '面板', run: () => { setSidebarTab('artifacts'); setSidebarOpen(false); setArtifactsFullscreen(true); } },
       { id: 'open-windows', title: '打开窗口管理', group: '面板', run: () => { setSidebarTab('windows'); setSidebarOpen(true); } },
+      { id: 'open-files', title: '浏览工作区文件并运行（.canvas / .math / LaTeX）', group: '面板', run: () => { setSidebarTab('files'); setSidebarOpen(true); } },
       { id: 'open-editor', title: '打开 LaTeX 编辑器', group: '面板', run: () => { setEditorSplit(false); setShowEditor(true); } },
       { id: 'split-editor', title: '编辑器分屏（聊天 + 实时预览）', group: '面板', run: () => { setEditorSplit(true); setShowEditor(true); } },
       { id: 'open-extensions', title: '管理扩展', group: '面板', run: () => setShowExtensions(true) },
@@ -2287,6 +2289,7 @@ export default function App() {
     { id: 'palette', label: '⌘K', title: '命令面板 (Ctrl/⌘ + K)', run: () => setShowPalette(true) },
     { id: 'windows', label: '▭ 窗口', title: '查看和管理所有悬浮窗', run: () => { setSidebarTab('windows'); setSidebarOpen(true); } },
     { id: 'artifacts', label: '▦ 产物', title: '查看本会话产物', run: () => { setSidebarTab('artifacts'); setSidebarOpen(true); setArtifactsFullscreen(false); } },
+    { id: 'files', label: '▤ 文件', title: '浏览工作区文件，运行 .canvas / .math / LaTeX', run: () => { setSidebarTab('files'); setSidebarOpen(true); } },
     { id: 'theme', label: theme === 'dark' ? '☀ 白日' : '☾ 黑夜', title: '切换白日/黑夜', run: toggleTheme },
     { id: 'memory', label: '🧠 记忆', title: '长期记忆', run: () => setShowMemory(true) },
     { id: 'compact', label: '🗜 压缩历史', title: '手动压缩工具调用历史，仅保留最近 10 轮明细', run: () => { void compactHistoryNow(); } },
@@ -2393,6 +2396,10 @@ export default function App() {
             <button className={sidebarTab === 'windows' ? 'active' : ''} onClick={() => setSidebarTab('windows')}>
               窗口{floatWins.length ? ` ${floatWins.length}` : ''}
             </button>
+            <button className={sidebarTab === 'files' ? 'active' : ''} onClick={() => setSidebarTab('files')}
+                    title="浏览工作区文件，可运行 .canvas / .math / LaTeX">
+              文件
+            </button>
           </div>
           {sidebarTab === 'chats' && (
             <>
@@ -2447,6 +2454,11 @@ export default function App() {
                          onFocus={restoreFloat} onMinimize={minimizeFloat} onClose={closeFloat}
                          onReopen={reopenFloat} onRestoreAll={restoreAllFloats}
                          onTrash={trashFloatWins} onRestore={restoreFloatWins} onPurge={purgeFloatWins} />
+          )}
+          {sidebarTab === 'files' && (
+            <React.Suspense fallback={null}>
+              <WorkspaceFiles onOpenFile={setFileViewer} />
+            </React.Suspense>
           )}
           <OreDivider />
           <div className="sidebar-foot">

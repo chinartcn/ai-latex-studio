@@ -490,6 +490,72 @@ app.post('/api/workspace/rename', (req, res) => {
   }
 });
 
+/* 编辑器文件面板：运行 workspace 内的 .canvas / .math / LaTeX 文件 */
+app.post('/api/workspace/run', asyncRoute(async (req, res) => {
+  let abs;
+  try {
+    abs = workspace.safePath(req.body?.path);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+    return res.status(404).json({ error: '文件不存在' });
+  }
+  const ext = path.extname(abs).slice(1).toLowerCase();
+  const rel = path.relative(workspace.WS, abs).replace(/\\/g, '/');
+  if (fs.statSync(abs).size > 4 * 1024 * 1024) {
+    return res.status(400).json({ error: '文件过大（最大 4MB）' });
+  }
+
+  if (ext === 'canvas') {
+    const compiled = canvas.compileCanvasFile(rel);
+    const doc = canvas.createCanvasDoc({});
+    try {
+      canvas.addCanvasOps(doc.id, [{ op: 'script', code: compiled.code, compiled: true }]);
+      const png = await canvas.renderCanvasPng(doc.id);
+      return res.json({
+        ok: true,
+        kind: 'canvas',
+        file: rel,
+        canvas: { width: doc.width, height: doc.height, background: doc.background, ops: doc.ops.length },
+        image: `data:image/png;base64,${png.toString('base64')}`,
+      });
+    } finally {
+      canvas.deleteCanvasDoc(doc.id);
+    }
+  }
+
+  const source = fs.readFileSync(abs, 'utf8');
+  if (ext === 'math') {
+    const result = mathdsl.runMathScript(source, { filename: abs });
+    let svg = '';
+    if (result.lastTex) {
+      try {
+        const rendered = await renderLatex(`\\[${result.lastTex}\\]`);
+        if (rendered.kind === 'svg') svg = rendered.svg;
+      } catch { /* 公式渲染失败不影响结果返回 */ }
+    }
+    return res.json({
+      ok: true,
+      kind: 'math',
+      file: rel,
+      output: result.output || '',
+      lastTex: result.lastTex || '',
+      lastLabel: result.lastLabel || '',
+      variables: result.variables || {},
+      exports: Object.keys(result.exports || {}),
+      svg,
+    });
+  }
+
+  if (ext === 'tex' || ext === 'latex') {
+    const rendered = await renderLatex(source, { force: Boolean(req.body?.force) });
+    return res.json({ ok: true, kind: 'tex', file: rel, render: rendered });
+  }
+
+  return res.status(400).json({ error: `暂不支持运行 .${ext || '无扩展名'} 文件（支持 .canvas / .math / .tex）` });
+}));
+
 /* 全局日志：任何调用方（模型工具 / widget / 扩展 / 前端）都可写入，所有调用方都可读取 */
 function logsCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
