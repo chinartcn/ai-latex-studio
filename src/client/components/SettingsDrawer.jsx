@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { checkUpdate, fetchModels, getAbout, getHealth, getSettings, putSettings, testMcpServer } from '../api.js';
 import { OreButton, OreDivider, OreSwitch } from './Ore.jsx';
+import { UpdateNotice } from './UpdateNotice.jsx';
 import { Check, Circle, X } from 'lucide-react';
 
 const EMPTY = {
@@ -42,6 +43,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
   const [busy, setBusy] = useState(false);
   const [about, setAbout] = useState(null);
   const [updateInfo, setUpdateInfo] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [checking, setChecking] = useState(false);
   const [mcpTests, setMcpTests] = useState({});
   const [modelTests, setModelTests] = useState({});
@@ -331,8 +333,8 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
         toast(`已是最新版本 v${info.version || '—'}`);
         return;
       }
-      toast(`发现 ${info.behind} 个新提交，开始更新`);
-      onUpdate?.();
+      // 与启动自动检查一致：弹出确认弹窗，由用户决定是否更新
+      setNotice(info);
     } catch (e) {
       toast(e.message || '检查更新失败');
     } finally {
@@ -664,7 +666,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
               {updateInfo.disabled
                 ? (updateInfo.reason || '当前版本不支持在线更新')
                 : updateInfo.available
-                  ? `发现 ${updateInfo.behind} 个新提交，正在更新…`
+                  ? `发现 ${updateInfo.behind} 个新提交，请在确认弹窗中选择更新或暂不更新`
                   : `已是最新版本（${updateInfo.current}）`}
             </small>
           )}
@@ -711,6 +713,13 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
           <OreButton variant="hero" disabled={busy} loading={busy} onClick={save}>保存设置</OreButton>
         </div>
       </aside>
+      {notice && (
+        <UpdateNotice
+          info={notice}
+          onUpdate={() => { setNotice(null); onClose(); onUpdate?.(); }}
+          onClose={() => setNotice(null)}
+        />
+      )}
     </>
   );
 }

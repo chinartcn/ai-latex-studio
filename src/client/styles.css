@@ -516,12 +516,14 @@ svg.lucide { vertical-align: -0.125em; flex-shrink: 0; }
 }
 .health-out { margin-top: 14px; max-height: 220px; }
 
-/* 启动自动检查的「发现新版本」提示弹窗 */
+/* 启动自动检查 / 设置页检查更新的「发现新版本」提示弹窗 */
+.mask.update-notice-mask { z-index: 22; } /* 叠在全屏设置页（z:21）之上 */
 .modal.update-notice {
   inset: 10vh auto auto 50%;
   transform: translateX(-50%);
   width: min(680px, 92vw);
   max-height: 76vh;
+  z-index: 23;
 }
 .update-notice-body { flex: 1; overflow-y: auto; padding: 18px 22px; }
 .update-notice-summary { font-size: 13px; color: var(--ui-muted); line-height: 1.8; margin: 0 0 12px; }
