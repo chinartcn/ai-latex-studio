@@ -1,8 +1,15 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: {
+      // lucide-react 走预打包单文件（scripts/build-vendor-lucide.mjs），避免 Vite 每次解析整个包
+      'lucide-react': fileURLToPath(new URL('./vendor/lucide/lucide-react.esm.js', import.meta.url)),
+    },
+  },
   server: {
     port: 5173,
     proxy: {

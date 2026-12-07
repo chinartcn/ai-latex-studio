@@ -6,8 +6,9 @@
   "description": "AI 驱动的 LaTeX 展示引擎 · React + Showdown + Ore UI · TikZ / neuralnetwork → SVG",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/build-vendor-lucide.mjs && vite build",
     "build:lit": "node scripts/build-lit.mjs",
+    "build:vendor-lucide": "node scripts/build-vendor-lucide.mjs",
     "build:diff": "node scripts/build-vendor-diff.mjs",
     "build:chart": "node scripts/build-vendor-chart.mjs",
     "release:zip": "bash scripts/build-release.sh",
@@ -22,6 +23,7 @@
     "jszip": "^3.10.2",
     "katex": "^0.16.11",
     "lit": "^3.3.3",
+    "lucide": "^1.88.0",
     "lucide-react": "^1.88.0",
     "mathjs": "^15.3.0",
     "nerdamer": "^2.1.0",

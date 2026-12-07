@@ -48,6 +48,7 @@
   "skill.md": { "desc": "AI 写作与渲染契约（注入 system prompt，重启生效）", "ui": false },
   "update.json": { "desc": "更新元数据（disabled=离线包禁止在线更新）", "ui": false },
   "scripts/build-lit.mjs": { "desc": "构建 vendor/lit 预打包产物", "ui": false },
+  "scripts/build-vendor-lucide.mjs": { "desc": "预打包 lucide 图标库到 vendor/lucide（主前端 alias + widget/扩展全局用）", "ui": false },
   "scripts/build-vendor-chart.mjs": { "desc": "构建 vendor/chart 预打包产物", "ui": false },
   "scripts/build-vendor-diff.mjs": { "desc": "构建 vendor/diff 预打包产物", "ui": false },
   "scripts/build-release.sh": { "desc": "打包离线运行 zip", "ui": false },

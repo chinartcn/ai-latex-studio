@@ -349,6 +349,12 @@ app.use('/vendor/chart', express.static(path.join(PATHS.root, 'vendor', 'chart')
   maxAge: '7d',
   setHeaders: (res) => res.setHeader('Access-Control-Allow-Origin', '*'),
 }));
+// lucide 图标库（widget / 扩展页面全局可用；lucide.global.js 为 vanilla IIFE，lucide-react.esm.js 供主前端 alias）
+app.use('/vendor/lucide', express.static(path.join(PATHS.root, 'vendor', 'lucide'), {
+  index: false,
+  maxAge: '7d',
+  setHeaders: (res) => res.setHeader('Access-Control-Allow-Origin', '*'),
+}));
 
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
