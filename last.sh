@@ -5,6 +5,7 @@
 # 用法:
 #   last start              启动服务并尝试打开浏览器（约等于 cd 项目 && npm start）
 #   last update             执行项目更新脚本 update.sh
+#   last build              构建前端（npm run build）
 #   last -v | --version     版本、介绍与链接
 #   last -s | --session     会话管理（list / del <id>）
 #   last mcp                查看 MCP 服务器配置
@@ -95,6 +96,11 @@ cmd_update() {
   exec bash "$ROOT/update.sh"
 }
 
+cmd_build() {
+  info "构建前端（$ROOT · npm run build）…"
+  exec npm run build
+}
+
 cmd_version() {
   local ver
   ver="$(node -p "require('$ROOT/package.json').version" 2>/dev/null || echo unknown)"
@@ -182,6 +188,7 @@ AI LaTeX Studio · last 指令
 
   start              启动服务并尝试打开浏览器（约等于 cd 项目 && npm start）
   update             执行更新（git pull → 按 src/info.json 判断是否构建 → 重启）
+  build              构建前端（约等于 cd 项目 && npm run build）
   -v, --version      版本、介绍与链接
   -s, --session      会话管理：last -s 列出会话；last -s del <id> 删除会话
   mcp                查看 MCP 服务器配置
@@ -195,6 +202,7 @@ EOF
 case "${1:-help}" in
   start)             cmd_start ;;
   update)            cmd_update ;;
+  build)             cmd_build ;;
   -v|--version|version) cmd_version ;;
   -s|--session|session) shift; cmd_session "$@" ;;
   mcp)               cmd_mcp ;;
