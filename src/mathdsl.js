@@ -511,6 +511,7 @@ export function loadMathModule(abs, stack = new Set()) {
     file,
     exports: res.exports || {},
     deps: res.imports || [],
+    touch: typeof res.touch === 'function' ? res.touch : null,
     mtimeMs: st.mtimeMs,
     size: st.size,
   };
@@ -573,6 +574,7 @@ export function callMathModuleFunction(file, name, args) {
   const mod = loadMathModule(abs);
   const fn = mod.exports?.[name];
   if (!fn || typeof fn.call !== 'function') throw new Error(`.math 未导出函数：${name}`);
+  try { mod.touch?.(); } catch { /* ignore */ }
   return fn.call(Array.isArray(args) ? args : []);
 }
 
@@ -727,7 +729,7 @@ export function runMathScript(source, options = {}) {
   let lastTex = '';
   let lastLabel = '';
   let steps = 0;
-  const startedAt = Date.now();
+  let startedAt = Date.now();
 
   const emit = (lineNo, text, explicit = false) => {
     if (silent) return;
@@ -1070,5 +1072,9 @@ export function runMathScript(source, options = {}) {
     exports[name] = { name, call: (args) => callDef(def, Array.isArray(args) ? args : []) };
   }
 
-  return { output: output.join('\n'), lastTex, lastLabel, variables, count: steps, exports, imports: [...importedFiles] };
+  return {
+    output: output.join('\n'), lastTex, lastLabel, variables, count: steps, exports, imports: [...importedFiles],
+    // 模块缓存后再次调用导出函数时，重置本次调用的超时与步数预算
+    touch: () => { startedAt = Date.now(); steps = 0; },
+  };
 }
