@@ -764,6 +764,7 @@ export default function App() {
   const [sidebarTab, setSidebarTab] = useState('chats');
   const [artifactsFullscreen, setArtifactsFullscreen] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
+  const [showPlusMenu, setShowPlusMenu] = useState(false);
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [extCommands, setExtCommands] = useState([]);
   const [extTopbar, setExtTopbar] = useState({ pinned: [], hide: [] });
@@ -2247,21 +2248,13 @@ export default function App() {
     } catch (e) { toast(e.message); }
   };
 
-  // 聊天栏下方的 Shell 开关：关闭时 AI 不可调用 shell 工具
-  const onShellToggle = async (v) => {
-    // 先乐观更新，避免旧服务端返回不完整字段时界面立即回退
-    setSettings((prev) => ({ ...prev, shellEnabled: v }));
+  // 工具条模型下拉：选项来自活动供应商拉取的模型列表，切换即写入 OPENAI_MODEL
+  const onModelChange = async (e) => {
+    const v = e.target.value;
+    if (!v || v === settings.model) return;
+    setSettings((prev) => ({ ...prev, model: v }));
     try {
-      const next = await putSettings({ SHELL_ENABLED: v, SHELL_PERMISSION: settings.shellPermission || 'readonly' });
-      setSettings((prev) => ({ ...prev, ...next }));
-    } catch (e) { toast(e.message); }
-  };
-
-  const onShellPermissionChange = async (e) => {
-    const value = e.target.value;
-    setSettings((prev) => ({ ...prev, shellPermission: value }));
-    try {
-      const next = await putSettings({ SHELL_PERMISSION: value });
+      const next = await putSettings({ OPENAI_MODEL: v });
       setSettings((prev) => ({ ...prev, ...next }));
     } catch (err) { toast(err.message); }
   };
@@ -2587,26 +2580,45 @@ export default function App() {
               }}
             />
             <div className="composer-bar">
-              <OreButton color="secondary" onClick={() => fileRef.current?.click()} disabled={streaming || uploading}>
-                {uploading ? '上传中…' : '📎 附件'}
-              </OreButton>
-              <div className="switch-wrap">
-                <OreSwitch checked={Boolean(settings.stream)} onChange={onStreamToggle} disabled={streaming} />
-                <span>流式输出</span>
+              <div style={{ position: 'relative' }}>
+                <button type="button" className="composer-plus"
+                        onClick={() => setShowPlusMenu((v) => !v)}
+                        disabled={uploading}
+                        title="附件与输出选项" aria-label="附件与输出选项"
+                        aria-expanded={showPlusMenu}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                       strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+                {showPlusMenu && (
+                  <>
+                    <div className="plus-overlay" onClick={() => setShowPlusMenu(false)} />
+                    <div className="plus-menu" role="menu">
+                      <button type="button" className="plus-menu-item" role="menuitem"
+                              disabled={streaming || uploading}
+                              onClick={() => { setShowPlusMenu(false); fileRef.current?.click(); }}>
+                        <span>{uploading ? '上传中…' : '📎 添加附件'}</span>
+                        <small>图片 / 文档 / LaTeX</small>
+                      </button>
+                      <div className="plus-menu-item">
+                        <span>流式输出（SSE）</span>
+                        <OreSwitch checked={Boolean(settings.stream)} onChange={onStreamToggle} disabled={streaming} />
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
-              <button type="button"
-                      className={`perm-toggle${settings.shellEnabled ? ' on' : ''}`}
-                      onClick={() => onShellToggle(!settings.shellEnabled)}
-                      disabled={streaming}
-                      title="开启/关闭 Shell 工具">
-                Shell {settings.shellEnabled ? '已开启' : '已关闭'}
-              </button>
-              <select className="perm-select" value={settings.shellPermission || 'readonly'}
-                      onChange={onShellPermissionChange} disabled={streaming}
-                      title="Shell 权限：仅读取 / 工作区内修改 / 完全控制">
-                <option value="readonly">仅读取</option>
-                <option value="workspace">工作区内修改</option>
-                <option value="full">完全控制</option>
+              <select className="model-select" value={settings.model || ''}
+                      onChange={onModelChange} disabled={streaming}
+                      title="选择模型（列表来自当前供应商「获取模型」）">
+                {!settings.model && <option value="">选择模型…</option>}
+                {(() => {
+                  const list = Array.isArray(settings.models) ? settings.models : [];
+                  const cur = settings.model || '';
+                  const opts = cur && !list.includes(cur) ? [cur, ...list] : list;
+                  return opts.map((m) => <option key={m} value={m}>{m}</option>);
+                })()}
               </select>
               <span className="composer-tip">公式与图形在回复结束后自动排版</span>
               {streaming ? (

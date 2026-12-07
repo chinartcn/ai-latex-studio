@@ -68,7 +68,6 @@ const DEFAULTS = {
   SUBAGENT_MAX_ROUNDS: '80',
   INPUT_COLLAPSE_LINES: '6',
   TOOL_HISTORY_COMPACT: 'true',
-  SHELL_ENABLED: 'false',
   SHELL_PERMISSION: 'readonly',
   SHELL_CONFIRM_READONLY: 'none',
   SHELL_CONFIRM_WORKSPACE: 'dangerous',
@@ -79,6 +78,8 @@ const DEFAULTS = {
   DUCKDUCKGO_API_URL: 'https://duckduckgo-api.vercel.app',
   SEARCH_CUSTOM_SOURCES: '[]',
   MCP_SERVERS: '[]',
+  AI_PROVIDERS: '[]',
+  ACTIVE_PROVIDER: '',
 };
 
 export function env(key, fallback) {
@@ -101,10 +102,11 @@ const SETTING_KEYS = [
   'OPENAI_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENAI_TEMPERATURE',
   'INJECT_SKILL', 'EXTRA_SYSTEM_PROMPT', 'STREAM', 'INPUT_COLLAPSE_LINES',
   'TOOL_HISTORY_COMPACT',
-  'SHELL_ENABLED', 'SHELL_PERMISSION',
+  'SHELL_PERMISSION',
   'SHELL_CONFIRM_READONLY', 'SHELL_CONFIRM_WORKSPACE', 'SHELL_CONFIRM_FULL',
   'SEARCH_SOURCES', 'SEARCH_MODE', 'BOCHA_API_KEY', 'DUCKDUCKGO_API_URL', 'SEARCH_CUSTOM_SOURCES',
   'MCP_SERVERS',
+  'AI_PROVIDERS', 'ACTIVE_PROVIDER',
 ];
 
 export function getSettings() {
@@ -125,7 +127,6 @@ export function getSettings() {
   s.SUBAGENT_MAX_ROUNDS = Math.max(1, Math.min(400, Number(env('SUBAGENT_MAX_ROUNDS')) || 80));
   s.INPUT_COLLAPSE_LINES = Math.max(0, Math.min(50, Number(env('INPUT_COLLAPSE_LINES')) || 0));
   s.TOOL_HISTORY_COMPACT = String(s.TOOL_HISTORY_COMPACT ?? 'true') !== 'false';
-  s.SHELL_ENABLED = String(s.SHELL_ENABLED ?? 'false') === 'true';
   s.SHELL_PERMISSION = ['readonly', 'workspace', 'full'].includes(String(s.SHELL_PERMISSION))
     ? String(s.SHELL_PERMISSION) : 'readonly';
   const confirmMode = (v, fallback) => (['all', 'dangerous', 'none'].includes(String(v)) ? String(v) : fallback);
@@ -166,7 +167,6 @@ export function publicSettings() {
     renderThrottleMs: s.RENDER_THROTTLE_MS,
     collapseLines: s.INPUT_COLLAPSE_LINES,
     toolHistoryCompact: Boolean(s.TOOL_HISTORY_COMPACT),
-    shellEnabled: Boolean(s.SHELL_ENABLED),
     shellPermission: s.SHELL_PERMISSION,
     shellConfirm: {
       readonly: s.SHELL_CONFIRM_READONLY,
@@ -194,10 +194,37 @@ export function publicSettings() {
       enabled: srv?.enabled !== false,
       hasToken: Boolean(srv?.token),
     })).filter((srv) => srv.id),
+    providers: parseProviders(s.AI_PROVIDERS).map((p) => ({
+      id: String(p?.id || ''),
+      name: String(p?.name || ''),
+      baseURL: String(p?.baseURL || ''),
+      models: Array.isArray(p?.models) ? p.models.map(String) : [],
+      defaultModel: String(p?.defaultModel || ''),
+      hasApiKey: Boolean(p?.apiKey),
+    })).filter((p) => p.id),
+    activeProviderId: String(s.ACTIVE_PROVIDER || ''),
+    models: activeModels(s),
   };
 }
 
+/** 解析供应商列表（损坏时返回空数组） */
+export function parseProviders(raw) {
+  return parseCustomSources(raw);
+}
+
+/** 当前活动供应商的模型列表；没有供应商配置时为空 */
+function activeModels(s) {
+  const list = parseProviders(s.AI_PROVIDERS);
+  const active = list.find((p) => String(p?.id || '') === String(s.ACTIVE_PROVIDER || ''));
+  return active && Array.isArray(active.models) ? active.models.map(String) : [];
+}
+
 export function updateSettings(patch) {
+  // 同步前先记录旧活动供应商，用于判断是否发生了切换
+  const prevActiveId = String(
+    Object.prototype.hasOwnProperty.call(overrides, 'ACTIVE_PROVIDER')
+      ? overrides.ACTIVE_PROVIDER : env('ACTIVE_PROVIDER'),
+  );
   for (const [k, v] of Object.entries(patch)) {
     if (!SETTING_KEYS.includes(k)) continue;
     if (k === 'SEARCH_SOURCES' && v === '') {
@@ -246,17 +273,80 @@ export function updateSettings(patch) {
       }).filter((srv) => srv.id));
       continue;
     }
+    if (k === 'AI_PROVIDERS' && v !== undefined && v !== null && v !== '') {
+      // 前端不会回传已保存的 apiKey：按 id 合并，空值沿用旧 Key
+      const incoming = parseProviders(v);
+      const existing = parseProviders(
+        Object.prototype.hasOwnProperty.call(overrides, k) ? overrides[k] : env(k),
+      );
+      const prevById = new Map(existing.map((p) => [String(p?.id || ''), p]));
+      overrides[k] = JSON.stringify(incoming.map((p) => {
+        const prev = prevById.get(String(p?.id || '')) || {};
+        return {
+          id: String(p?.id || ''),
+          name: String(p?.name || ''),
+          baseURL: String(p?.baseURL || ''),
+          models: Array.isArray(p?.models) ? p.models.map(String) : [],
+          defaultModel: String(p?.defaultModel || ''),
+          apiKey: p?.apiKey ? String(p.apiKey) : String(prev?.apiKey || ''),
+        };
+      }).filter((p) => p.id));
+      continue;
+    }
     if (v === undefined || v === null || v === '') {
       delete overrides[k];
     } else {
       overrides[k] = typeof v === 'boolean' ? String(v) : String(v);
     }
   }
+  // 活动供应商 → OPENAI_* 同步：ai.js 的 chat() 仍读取 OPENAI_*，切换供应商即生效；
+  // 反过来单独改 OPENAI_MODEL 时写回活动供应商的 defaultModel
+  syncActiveProvider(patch, prevActiveId);
   fs.mkdirSync(PATHS.data, { recursive: true });
   const tmp = `${PATHS.settings}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(overrides, null, 2), 'utf8');
   fs.renameSync(tmp, PATHS.settings);
   return publicSettings();
+}
+
+/**
+ * 活动供应商与 OPENAI_* 的双向同步：
+ * - 保存了供应商列表或切换了活动供应商 → 把活动供应商的 baseURL/key/defaultModel 写入 OPENAI_*；
+ * - 切换了活动供应商 → 以新供应商的 defaultModel 为准（忽略本次提交的 OPENAI_MODEL，避免旧模型串台）；
+ * - 单独改了 OPENAI_MODEL → 写回活动供应商的 defaultModel。
+ * chat() 仍只读 OPENAI_*，因此切换供应商即刻生效，无需改调用路径。
+ */
+function syncActiveProvider(patch, prevActiveId = '') {
+  const keys = Object.keys(patch || {});
+  const providersTouched = keys.includes('AI_PROVIDERS');
+  const activeTouched = keys.includes('ACTIVE_PROVIDER');
+  const modelTouched = keys.includes('OPENAI_MODEL');
+  if (!providersTouched && !activeTouched && !modelTouched) return;
+
+  const read = (k) => (Object.prototype.hasOwnProperty.call(overrides, k) ? overrides[k] : env(k));
+  const list = parseProviders(read('AI_PROVIDERS'));
+  const activeId = String(read('ACTIVE_PROVIDER') || '');
+  const idx = list.findIndex((p) => String(p?.id || '') === activeId);
+  if (idx < 0) return;
+  const active = list[idx];
+
+  if (providersTouched || activeTouched) {
+    if (active.baseURL) overrides.OPENAI_BASE_URL = String(active.baseURL);
+    if (active.apiKey) overrides.OPENAI_API_KEY = String(active.apiKey);
+  }
+  const switched = activeTouched && activeId && activeId !== String(prevActiveId || '');
+  if (switched) {
+    if (active.defaultModel) overrides.OPENAI_MODEL = String(active.defaultModel);
+    return;
+  }
+  const model = String(patch.OPENAI_MODEL || '').trim();
+  if (model) {
+    overrides.OPENAI_MODEL = model;
+    list[idx] = { ...active, defaultModel: model };
+    overrides.AI_PROVIDERS = JSON.stringify(list);
+  } else if ((providersTouched || activeTouched) && active.defaultModel) {
+    overrides.OPENAI_MODEL = String(active.defaultModel);
+  }
 }
 
 let skillCache = { mtimeMs: -1, size: -1, text: '' };

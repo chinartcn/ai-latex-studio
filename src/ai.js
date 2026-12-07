@@ -23,6 +23,21 @@ export function completionURL(baseURL) {
   return query ? `${p}?${query}` : p;
 }
 
+/** 把 baseURL 归一成 OpenAI 兼容的 GET /models 完整地址（用于「获取模型」） */
+export function modelsURL(baseURL) {
+  const raw = String(baseURL || '').trim().replace(/\/+$/, '');
+  if (!raw) throw new Error('未配置 Base URL');
+  const q = raw.indexOf('?');
+  let p = q >= 0 ? raw.slice(0, q) : raw;
+  const query = q >= 0 ? raw.slice(q + 1) : '';
+  if (!/\/models$/.test(p)) {
+    if (/\/chat\/completions$/.test(p)) p = `${p.replace(/\/chat\/completions$/, '')}/models`;
+    else if (/\/v\d+(\.\d+)?$/.test(p) || p.includes('/deployments/')) p = `${p}/models`;
+    else p = `${p}/v1/models`;
+  }
+  return query ? `${p}?${query}` : p;
+}
+
 function attachmentPart(att) {
   const file = path.join(PATHS.uploads, path.basename(String(att.file || '')));
   let buf;
@@ -77,7 +92,7 @@ export function buildMessages(history, userText, extra, currentAttachments = [],
       '- fs_read / fs_write / fs_edit / fs_list：读取、写入、精确替换或应用 unified diff（文本或 workspace 内 diff_path 文件）、列出 workspace/ 内的文件（路径一律为 workspace/ 内的相对路径）；改已有文件优先用 fs_edit，避免整文件重写；\n' +
       '- web_search：联网搜索最新信息（新闻、版本、价格、事实核查），返回标题、链接、时间和摘要；结果需核对，必要时用 web_fetch 打开原文；\n' +
       '- web_fetch：抓取公网网页并提取正文（HTML/文本/JSON），用于读取搜索结果全文或文档；会自动拒绝内网地址；\n' +
-      '- shell：在用户开启 Shell 开关后执行命令；权限模式分仅读取/工作区内修改/完全控制，确认策略可按模式设为全部确认、仅危险命令确认或不拦截；未开启或模式不允许时会返回提示，不要反复重试；\n' +
+      '- shell：按设置中的 Shell 权限模式执行命令（仅读取/工作区内修改/完全控制）；确认策略可按模式设为全部确认、仅危险命令确认或不拦截；模式不允许时会返回提示，不要反复重试；\n' +
       '- ext_list / ext_write / ext_manage：查看、编写、启停、删除、导入导出扩展（插件）。扩展可订阅观察性钩子（chat/tool/message 等）、声明 UI 注入槽位（topbar.actions / sidebar.tools / chat.belowComposer）；入口为 ESM 模块并导出 activate(ctx)；\n' +
       '- math_eval：基于 mathjs 计算数学表达式（支持变量、函数、隐式乘法、幂、取模、阶乘；可用分号或换行分隔多条语句和赋值，如 `t=1; sigma=1/(1+exp(-t))`），用于普通数值计算与精确核算；\n' +
       '- math_symbolic：基于 nerdamer 做符号运算（化简、展开、因式分解、解方程、求导、积分、定积分、极限、代入），默认自动渲染成 LaTeX 图；传 render:false 可只求解不画图；只有需要符号推导时才用，纯数值计算仍用 math_eval；\n' +

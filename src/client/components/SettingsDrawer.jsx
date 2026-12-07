@@ -1,16 +1,26 @@
 import React, { useEffect, useState } from 'react';
-import { checkUpdate, getAbout, getHealth, getSettings, putSettings, testMcpServer } from '../api.js';
+import { checkUpdate, fetchModels, getAbout, getHealth, getSettings, putSettings, testMcpServer } from '../api.js';
 import { OreButton, OreDivider, OreSwitch } from './Ore.jsx';
 
 const EMPTY = {
   baseURL: '', model: '', temperature: 0.3, extraSystemPrompt: '',
   injectSkill: true, stream: true, hasApiKey: false, collapseLines: 6,
   toolHistoryCompact: true,
-  shellEnabled: false, shellPermission: 'readonly',
+  shellPermission: 'readonly',
   shellConfirm: { readonly: 'none', workspace: 'dangerous', full: 'all' },
   searchSources: ['searchfree', 'uapis'], searchMode: 'order', hasBochaKey: false,
   duckduckgoApiUrl: '', searchCustomSources: [], mcpServers: [],
+  providers: [], activeProviderId: '', models: [],
 };
+
+const TABS = [
+  { id: 'ai', label: 'AI 供应商' },
+  { id: 'chat', label: '对话' },
+  { id: 'shell', label: 'Shell 权限' },
+  { id: 'search', label: '搜索' },
+  { id: 'mcp', label: 'MCP' },
+  { id: 'about', label: '关于' },
+];
 
 const BUILTIN_SOURCES = [
   { id: 'searchfree', label: 'searchfree（免 Key）' },
@@ -24,6 +34,7 @@ const CONFIRM_DEFAULTS = { readonly: 'none', workspace: 'dangerous', full: 'all'
 
 export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
   const [form, setForm] = useState(EMPTY);
+  const [tab, setTab] = useState('ai');
   const [apiKey, setApiKey] = useState('');
   const [bochaApiKey, setBochaApiKey] = useState('');
   const [health, setHealth] = useState('');
@@ -32,6 +43,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
   const [updateInfo, setUpdateInfo] = useState(null);
   const [checking, setChecking] = useState(false);
   const [mcpTests, setMcpTests] = useState({});
+  const [modelTests, setModelTests] = useState({});
 
   useEffect(() => {
     if (!open) return;
@@ -41,10 +53,13 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
       searchSources: Array.isArray(s.searchSources) ? s.searchSources : EMPTY.searchSources,
       searchCustomSources: Array.isArray(s.searchCustomSources) ? s.searchCustomSources : [],
       mcpServers: Array.isArray(s.mcpServers) ? s.mcpServers : [],
+      providers: Array.isArray(s.providers) ? s.providers : [],
+      models: Array.isArray(s.models) ? s.models : [],
     })).catch((e) => toast(e.message));
     setApiKey('');
     setBochaApiKey('');
     setHealth('');
+    setTab('ai');
     getAbout().then(setAbout).catch(() => {});
   }, [open]);
 
@@ -102,6 +117,89 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
     ...f,
     mcpServers: (f.mcpServers || []).filter((_, i) => i !== idx),
   }));
+
+  /* ---------------------------- AI 供应商 ---------------------------- */
+  const addProvider = () => setForm((f) => ({
+    ...f,
+    providers: [...(f.providers || []), {
+      id: `p-${Date.now().toString(36)}`,
+      name: '',
+      baseURL: '',
+      models: [],
+      defaultModel: '',
+      hasApiKey: false,
+      _newKey: '',
+    }],
+  }));
+
+  const updateProvider = (idx, patch) => setForm((f) => ({
+    ...f,
+    providers: (f.providers || []).map((p, i) => (i === idx ? { ...p, ...patch } : p)),
+  }));
+
+  const removeProvider = (idx) => setForm((f) => {
+    const providers = (f.providers || []).filter((_, i) => i !== idx);
+    const removed = (f.providers || [])[idx];
+    const activeRemoved = removed && removed.id === f.activeProviderId;
+    return {
+      ...f,
+      providers,
+      ...(activeRemoved ? { activeProviderId: providers[0]?.id || '' } : {}),
+    };
+  });
+
+  const setActiveProvider = (id) => setForm((f) => {
+    const p = (f.providers || []).find((x) => x.id === id);
+    return {
+      ...f,
+      activeProviderId: id,
+      // 预填当前供应商的模型，保存后与后端 OPENAI_* 同步一致
+      ...(p?.defaultModel ? { model: p.defaultModel } : {}),
+      ...(p?.baseURL ? { baseURL: p.baseURL } : {}),
+    };
+  });
+
+  const providerModels = (p) => {
+    const list = Array.isArray(p?.models) ? p.models : [];
+    const cur = String(p?.defaultModel || '');
+    return cur && !list.includes(cur) ? [cur, ...list] : list;
+  };
+
+  const getProviderModels = async (idx) => {
+    const p = (form.providers || [])[idx];
+    if (!p) return;
+    setModelTests((t) => ({ ...t, [p.id]: '获取中…' }));
+    try {
+      const r = await fetchModels({
+        id: p.id,
+        baseURL: String(p.baseURL || '').trim(),
+        apiKey: String(p._newKey || '').trim(),
+      });
+      updateProvider(idx, {
+        models: r.models,
+        defaultModel: p.defaultModel || r.models[0] || '',
+      });
+      setModelTests((t) => ({ ...t, [p.id]: `已获取 ${r.models.length} 个模型` }));
+    } catch (e) {
+      setModelTests((t) => ({ ...t, [p.id]: `失败：${e.message}` }));
+    }
+  };
+
+  // 「当前生效」的 Base URL / Key 直接编辑时同步进活动供应商，
+  // 保证保存后后端按活动供应商回填 OPENAI_* 时不会用旧值覆盖
+  const onBaseURL = (v) => setForm((f) => ({
+    ...f,
+    baseURL: v,
+    providers: (f.providers || []).map((p) => (p.id === f.activeProviderId ? { ...p, baseURL: v } : p)),
+  }));
+
+  const onApiKey = (v) => {
+    setApiKey(v);
+    setForm((f) => ({
+      ...f,
+      providers: (f.providers || []).map((p) => (p.id === f.activeProviderId ? { ...p, _newKey: v } : p)),
+    }));
+  };
 
   const testMcp = async (idx) => {
     const srv = (form.mcpServers || [])[idx];
@@ -175,6 +273,15 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
           enabled: s.enabled !== false,
           token: s._newToken || '',
         }))),
+        AI_PROVIDERS: JSON.stringify((form.providers || []).map((p) => ({
+          id: p.id,
+          name: p.name || '',
+          baseURL: p.baseURL || '',
+          models: Array.isArray(p.models) ? p.models : [],
+          defaultModel: p.defaultModel || '',
+          apiKey: p._newKey || '',
+        }))),
+        ACTIVE_PROVIDER: form.activeProviderId || '',
       };
       if (apiKey.trim()) patch.OPENAI_API_KEY = apiKey.trim();
       if (bochaApiKey.trim()) patch.BOCHA_API_KEY = bochaApiKey.trim();
@@ -244,27 +351,80 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
           <OreButton color="secondary" onClick={onClose} ariaLabel="关闭设置">✕</OreButton>
         </div>
         <div className="drawer-body">
+          {tab === 'ai' && (
+          <>
           <p className="hint">
             兼容任何 OpenAI 格式网关：OpenAI / DeepSeek / Qwen / Moonshot / Ollama / vLLM / one-api。
-            修改写入 <code>data/settings.json</code>，优先级高于 <code>.env</code>，无需重启。
+            可保存多套供应商配置并一键切换；修改写入 <code>data/settings.json</code>，优先级高于 <code>.env</code>，无需重启。
           </p>
 
+          <div className="panel-kicker">PROVIDERS · AI 供应商（可配置多个）</div>
+          <div className="custom-sources">
+            <div className="custom-sources-head">
+              <span>供应商列表</span>
+              <OreButton color="secondary" onClick={addProvider}>＋ 添加</OreButton>
+            </div>
+            {(form.providers || []).length === 0 && (
+              <div className="custom-empty">
+                尚未配置供应商：下方「当前生效」的 Base URL / API Key 直接可用；添加供应商可保存多套配置、拉取模型并快速切换。
+              </div>
+            )}
+            {(form.providers || []).map((p, idx) => {
+              const isActive = p.id === form.activeProviderId;
+              const models = providerModels(p);
+              return (
+                <div className="custom-source" key={p.id}>
+                  <div className="custom-source-row">
+                    <input value={p.name || ''} placeholder="名称（如 OpenAI / DeepSeek）"
+                           onChange={(e) => updateProvider(idx, { name: e.target.value })} />
+                    <button type="button"
+                            className={`source-toggle${isActive ? ' on' : ''}`}
+                            onClick={() => setActiveProvider(p.id)}
+                            aria-pressed={isActive}
+                            title="切换为当前供应商">
+                      <span className="source-check">{isActive ? '✓' : '○'}</span>
+                      <span>{isActive ? '当前供应商' : '设为当前'}</span>
+                    </button>
+                    <button className="custom-remove" onClick={() => removeProvider(idx)} title="移除供应商">✕</button>
+                  </div>
+                  <input value={p.baseURL || ''} placeholder="Base URL，如 https://api.deepseek.com/v1"
+                         onChange={(e) => updateProvider(idx, { baseURL: e.target.value })} />
+                  <input type="password" value={p._newKey || ''}
+                         placeholder={p.hasApiKey ? '已配置 API Key，留空保持' : 'API Key'}
+                         onChange={(e) => updateProvider(idx, { _newKey: e.target.value })} autoComplete="off" />
+                  <div className="provider-model-row">
+                    <select value={p.defaultModel || ''}
+                            onChange={(e) => updateProvider(idx, { defaultModel: e.target.value })}>
+                      <option value="">{models.length ? '选择模型…' : '点「获取模型」后可选'}</option>
+                      {models.map((m) => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                    <OreButton color="secondary" onClick={() => getProviderModels(idx)}>获取模型</OreButton>
+                    {modelTests[p.id] && <small>{modelTests[p.id]}</small>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <OreDivider />
+          <div className="panel-kicker">ACTIVE · 当前生效</div>
           <label className="field">
             <span>Base URL</span>
-            <input value={form.baseURL || ''} onChange={set('baseURL')} placeholder="https://api.openai.com/v1" />
+            <input value={form.baseURL || ''} onChange={(e) => onBaseURL(e.target.value)} placeholder="https://api.openai.com/v1" />
             <small>填到 /v1 即可；也可直接填完整的 /chat/completions 地址</small>
           </label>
           <label className="field">
             <span>API Key</span>
-            <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
+            <input type="password" value={apiKey} onChange={(e) => onApiKey(e.target.value)}
                    placeholder="留空表示不修改" autoComplete="off" />
             <small className={form.hasApiKey ? 'key-ok' : ''}>
               {form.hasApiKey ? '已配置（留空保持现有 Key）' : '尚未配置'}
             </small>
           </label>
           <label className="field">
-            <span>模型</span>
+            <span>当前模型</span>
             <input value={form.model || ''} onChange={set('model')} placeholder="gpt-4o-mini" />
+            <small>可手输，或在上方供应商卡片里点「获取模型」后切换；聊天输入框下方的模型下拉与此同步</small>
           </label>
           <label className="field">
             <span>Temperature</span>
@@ -276,7 +436,11 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
             <textarea rows="3" value={form.extraSystemPrompt || ''} onChange={set('extraSystemPrompt')}
                       placeholder="例如：始终使用中文回答，图内标签用英文" />
           </label>
+          </>
+          )}
 
+          {tab === 'chat' && (
+          <>
           <label className="field">
             <span>长消息折叠行数</span>
             <input type="number" min="0" max="50" step="1" value={form.collapseLines ?? 6}
@@ -298,8 +462,12 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
                        onChange={(v) => setForm((f) => ({ ...f, toolHistoryCompact: v }))} />
             <span>自动压缩工具调用历史（每 15 轮清理一次，仅保留最近 10 轮明细，扩展可通过 <code>history:compact</code> 钩子定制）</span>
           </div>
+          </>
+          )}
 
-          <OreDivider />
+          {tab === 'shell' && (
+          <>
+          <p className="hint">Shell 工具始终可用，能执行什么由下方权限模式决定；命令确认弹窗按各权限模式的确认策略触发。</p>
           <label className="field">
             <span>Shell 权限</span>
             <select value={form.shellPermission || 'readonly'}
@@ -308,7 +476,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
               <option value="workspace">工作区内修改（允许在工作区执行 shell）</option>
               <option value="full">完全控制（无限制，执行前弹窗确认）</option>
             </select>
-            <small>需在聊天栏下方打开 Shell 开关后 AI 才能调用；确认策略可在下方按权限分别设置。</small>
+            <small>权限模式直接决定 shell 工具的行为边界；确认策略可在下方按权限分别设置。</small>
           </label>
 
           <div className="panel-kicker">SHELL · 确认策略（按权限分别设置）</div>
@@ -326,7 +494,11 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
           <small className="confirm-hint">
             「仅读取」会禁止 fs_write / node_run / save_svg 修改 workspace；选择「不拦截」时会弹出危险提醒。
           </small>
+          </>
+          )}
 
+          {tab === 'search' && (
+          <>
           <OreDivider />
           <div className="panel-kicker">SEARCH · 搜索来源</div>
           <label className="field">
@@ -424,7 +596,11 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
               </div>
             ))}
           </div>
+          </>
+          )}
 
+          {tab === 'mcp' && (
+          <>
           <OreDivider />
           <div className="panel-kicker">MCP · 工具服务器</div>
           <div className="custom-sources">
@@ -460,7 +636,11 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
               </div>
             ))}
           </div>
+          </>
+          )}
 
+          {tab === 'about' && (
+          <>
           <OreDivider />
           <div className="panel-kicker">UPDATE · 检查更新</div>
           <div className="update-row">
@@ -512,10 +692,22 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
           </div>
 
           <div className="drawer-actions">
-            <OreButton variant="hero" disabled={busy} loading={busy} onClick={save}>保存设置</OreButton>
             <OreButton color="secondary" onClick={checkHealth}>重新检测 TeX 引擎</OreButton>
           </div>
           {health && <pre className="health-out">{health}</pre>}
+          </>
+          )}
+        </div>
+        <div className="settings-tabs" role="tablist">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" role="tab"
+                    aria-selected={tab === t.id}
+                    className={`settings-tab${tab === t.id ? ' on' : ''}`}
+                    onClick={() => setTab(t.id)}>
+              {t.label}
+            </button>
+          ))}
+          <OreButton variant="hero" disabled={busy} loading={busy} onClick={save}>保存设置</OreButton>
         </div>
       </aside>
     </>

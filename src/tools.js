@@ -2615,9 +2615,6 @@ export async function executeTool(name, args, ctx = {}) {
     }
     if (name === 'shell') {
       const s = getSettings();
-      if (!s.SHELL_ENABLED) {
-        return 'Shell 未开启：请在聊天框下方打开 Shell 开关，并在设置中选择权限模式后再试。';
-      }
       const mode = s.SHELL_PERMISSION;
       const confirmPolicy = {
         readonly: s.SHELL_CONFIRM_READONLY,

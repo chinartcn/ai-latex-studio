@@ -2,10 +2,10 @@ import express from 'express';
 import compression from 'compression';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PATHS, getSettings, publicSettings, updateSettings, loadSkill, UPLOAD_TTL_MS } from './config.js';
+import { PATHS, getSettings, publicSettings, updateSettings, loadSkill, parseProviders, UPLOAD_TTL_MS } from './config.js';
 import * as store from './store.js';
 import * as memory from './memory.js';
-import { chat, buildMessages } from './ai.js';
+import { chat, buildMessages, modelsURL } from './ai.js';
 import { TOOL_DEFS, executeTool, listArtifactsForUI } from './tools.js';
 import * as workspace from './workspace.js';
 import * as widgets from './widgets.js';
@@ -721,6 +721,39 @@ app.post('/api/mcp/test', asyncRoute(async (req, res) => {
 
 app.get('/api/settings', (req, res) => res.json(publicSettings()));
 app.put('/api/settings', (req, res) => res.json(updateSettings(req.body || {})));
+
+/* 向供应商获取模型列表（OpenAI 兼容 GET /models） */
+app.post('/api/ai/models', asyncRoute(async (req, res) => {
+  try {
+    const body = req.body || {};
+    let baseURL = String(body.baseURL || '').trim();
+    let apiKey = String(body.apiKey || '').trim();
+    if (!apiKey && body.id) {
+      const saved = parseProviders(getSettings().AI_PROVIDERS)
+        .find((p) => String(p?.id || '') === String(body.id));
+      if (saved) {
+        baseURL = baseURL || String(saved.baseURL || '');
+        apiKey = String(saved.apiKey || '');
+      }
+    }
+    const url = modelsURL(baseURL);
+    const headers = { Accept: 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const resp = await fetch(url, { headers, signal: AbortSignal.timeout(20000) });
+    if (!resp.ok) {
+      let detail = `HTTP ${resp.status}`;
+      try { detail = (await resp.json())?.error?.message || detail; } catch { /* ignore */ }
+      throw new Error(`上游返回 ${resp.status}：${detail}`);
+    }
+    const data = await resp.json();
+    const list = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
+    const models = list.map((m) => String(m?.id || m?.name || '')).filter(Boolean);
+    if (!models.length) throw new Error('供应商未返回任何模型（或该接口不是 OpenAI 兼容 /models）');
+    res.json({ models });
+  } catch (e) {
+    res.status(400).json({ error: e.message || '获取模型失败' });
+  }
+}));
 app.get('/api/skill', (req, res) => res.type('text/markdown; charset=utf-8').send(loadSkill()));
 
 /* ----------------------------- 上传 ----------------------------- */
@@ -1371,7 +1404,7 @@ app.post('/api/conversations/:id/chat', asyncRoute(async (req, res) => {
   try {
     let tools;
     if (s.ENABLE_TOOLS) {
-      const base = TOOL_DEFS.filter((t) => t?.function?.name !== 'shell' || s.SHELL_ENABLED);
+      const base = TOOL_DEFS;
       let mcpDefs = [];
       try { mcpDefs = await mcp.toolDefsForChat(); } catch { mcpDefs = []; }
       tools = [...base, ...mcpDefs];
