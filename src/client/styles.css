@@ -531,7 +531,7 @@ ore-spinner { width: 14px; height: 14px; display: inline-block; vertical-align: 
 .update-commits { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .update-commits li {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px; color: var(--ui-ink); background: var(--ui-code-bg);
+  font-size: 12px; color: var(--ui-code-ink); background: var(--ui-code-bg);
   padding: 8px 10px; border-radius: 6px; line-height: 1.5;
   word-break: break-all; white-space: pre-wrap;
 }

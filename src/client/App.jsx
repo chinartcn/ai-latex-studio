@@ -735,7 +735,8 @@ function UpdateNotice({ info, onUpdate, onClose }) {
   const behind = Number(info.behind) || 0;
   return (
     <>
-      <div className="mask" onClick={onClose} />
+      {/* 遮罩仅用于压暗背景：空白处点击不关闭，避免操作中误关弹窗 */}
+      <div className="mask" />
       <section className="modal update-notice" role="dialog" aria-label="发现新版本">
         <div className="drawer-head">
           <div>
