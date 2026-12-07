@@ -193,6 +193,48 @@ function runNpm(args, { doneMsg, failLabel }) {
 const runBuild = () => runNpm(['run', 'build'], { doneMsg: '构建完成', failLabel: '构建' });
 const runInstall = () => runNpm(['install', '--no-audit', '--no-fund'], { doneMsg: '依赖安装完成', failLabel: '依赖安装' });
 
+/**
+ * npm install 会清掉 setup.sh 用 --no-save 补装的原生平台包（Tectonic android 二进制、画布后备等），
+ * 这里在更新后探测并补回；失败仅记日志，不阻断更新。
+ */
+async function healNativeDeps() {
+  // 1) node-tectonic 平台二进制（Termux 走系统 pkg 安装的 tectonic，npm 清不掉，存在则直接跳过）
+  const sysTectonic = await exec('tectonic', ['--version'], { timeout: 10000 })
+    .then(() => true).catch(() => false);
+  if (!sysTectonic) {
+    const tectonicOk = await exec(process.execPath, ['-e',
+      "try{const t=require('node-tectonic');process.exit(require('fs').existsSync(t.binaryPath())?0:1)}catch(e){process.exit(0)}"],
+    { cwd: PATHS.root }).then(() => true).catch(() => false);
+    if (!tectonicOk) {
+      try {
+        const pkg = (await exec(process.execPath, ['-e',
+          "try{process.stdout.write(require('node-tectonic').platformPackageName()||'')}catch(e){}"],
+        { cwd: PATHS.root })).stdout.trim();
+        if (pkg) {
+          pushLog(`Tectonic 平台二进制缺失，补装 ${pkg}…`);
+          await runNpm(['install', '--no-save', '--include=optional', pkg],
+            { doneMsg: 'Tectonic 平台包已补齐', failLabel: 'Tectonic 平台包补装' });
+        }
+      } catch (e) {
+        pushLog(`Tectonic 平台包补装失败（TikZ 图形可能不可用）：${String(e?.message || e).slice(0, 300)}`);
+      }
+    }
+  }
+  // 2) 画布后端（@napi-rs/canvas 缺平台绑定时回退 canvas-termux / canvas）
+  const canvasOk = await exec(process.execPath, ['-e',
+    "import('./src/canvas.js').then(m=>m.canvasBackendInfo()).then(i=>i&&i.name?process.exit(0):process.exit(1)).catch(()=>process.exit(1))"],
+  { cwd: PATHS.root }).then(() => true).catch(() => false);
+  if (!canvasOk) {
+    pushLog('画布后端缺失，补装 @irithell-js/canvas-termux…');
+    try {
+      await runNpm(['install', '--no-save', '@irithell-js/canvas-termux'],
+        { doneMsg: '画布后备已补齐', failLabel: '画布后备补装' });
+    } catch (e) {
+      pushLog(`画布后备补装失败（画布工具不可用）：${String(e?.message || e).slice(0, 300)}`);
+    }
+  }
+}
+
 export function startUpdate() {
   if (running) return { ok: false, error: '正在更新中' };
   const lock = getUpdateDisabled();
@@ -228,6 +270,8 @@ export function startUpdate() {
         pushLog('检测到 package.json / package-lock.json 变化，执行 npm install');
         await runInstall();
       }
+      // npm install 可能清掉 --no-save 的原生补齐包（画布后备等），探测补回
+      await healNativeDeps();
       const { need: needBuild, uiFiles } = uiChanged(files);
       if (needBuild) {
         pushLog(`依据 src/info.json，以下变更涉及 UI，需要构建：${uiFiles.slice(0, 20).join('、')}${uiFiles.length > 20 ? ` …共 ${uiFiles.length} 个` : ''}`);

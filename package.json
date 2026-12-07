@@ -36,7 +36,8 @@
     "tailwindcss": "^3.4.19"
   },
   "optionalDependencies": {
-    "@napi-rs/canvas": "^1.2.1"
+    "@napi-rs/canvas": "^1.2.1",
+    "@irithell-js/canvas-termux": "^1.0.8"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
