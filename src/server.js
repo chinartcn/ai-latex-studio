@@ -390,6 +390,10 @@ app.get('/api/about', (req, res) => {
   });
 });
 
+/* 启动时自动检查更新的结果（null = 尚在检查中） */
+let startupCheck = null;
+let startupCheckStarted = false;
+
 app.get('/api/update/check', asyncRoute(async (req, res) => {
   res.json(await updater.checkUpdate());
 }));
@@ -397,6 +401,12 @@ app.get('/api/update/check', asyncRoute(async (req, res) => {
 app.get('/api/update/status', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json(updater.getUpdateState());
+});
+
+/* 启动时自动检查的结果（前端据此提示「发现新版本」）；检查完成前返回 pending */
+app.get('/api/update/startup-check', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(startupCheck || { ok: true, pending: true });
 });
 
 app.post('/api/update/apply', (req, res) => {
@@ -1748,6 +1758,24 @@ const server = app.listen(s.PORT, s.HOST, () => {
     : '未检测到，图形以源码展示；Termux 可运行 pkg install tectonic poppler';
   console.log(`  ➜  TeX 引擎:  ${texLabel}`);
   console.log(`  ➜  前端    :  ${distReady ? 'React + Showdown + Ore UI（dist/ 已构建）' : '尚未构建，请先运行 ./setup.sh'}\n`);
+
+  // npm start 启动后自动检查更新（不阻塞启动）；前端轮询本结果提示用户选择更新
+  setTimeout(() => {
+    if (startupCheckStarted) return;
+    startupCheckStarted = true;
+    console.log('  正在检查更新…');
+    updater.checkUpdate()
+      .then((r) => {
+        startupCheck = { ...r, checkedAt: Date.now() };
+        if (r?.available) console.log(`  发现 ${r.behind} 个新提交，可在前端选择更新`);
+        else if (r?.disabled) console.log(`  跳过更新检查：${r.reason}`);
+        else console.log('  已是最新版本');
+      })
+      .catch((e) => {
+        startupCheck = { ok: false, error: e?.message || String(e), checkedAt: Date.now() };
+        console.log(`  更新检查失败：${e?.message || e}`);
+      });
+  }, 6000);
 });
 
 process.on('SIGINT', () => server.close(() => process.exit(0)));

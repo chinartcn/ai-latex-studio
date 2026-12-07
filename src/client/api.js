@@ -82,6 +82,7 @@ export const regenerate = (id) => api(`/api/conversations/${id}/regenerate`, { m
 export const getAbout = () => api('/api/about');
 export const checkUpdate = () => api('/api/update/check');
 export const getUpdateStatus = () => api('/api/update/status', { cache: 'no-store' });
+export const getStartupUpdateCheck = () => api('/api/update/startup-check', { cache: 'no-store' });
 export const applyUpdate = () => api('/api/update/apply', { method: 'POST', body: '{}' });
 
 async function readSSE(resp, onEvent) {

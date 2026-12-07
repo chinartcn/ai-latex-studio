@@ -1,4 +1,4 @@
-/* Git 更新：检查远端提交、拉取最新代码、按 update.json 决定是否构建、重启服务 */
+/* Git 更新：检查远端提交、拉取最新代码、依据 src/info.json 判断变更文件是否涉及 UI 决定构建与重启 */
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
@@ -7,6 +7,8 @@ import { PATHS } from './config.js';
 
 const exec = promisify(execFile);
 const UPDATE_FILE = path.join(PATHS.root, 'update.json');
+const INFO_FILE = path.join(PATHS.root, 'src', 'info.json');
+// info.json 未列出的文件按目录约定推断（兜底，保证新增前端文件不会漏构建）
 const UI_FILE_RE = /^(src\/client\/|index\.html$|vite\.config\.js$|src\/tailwind\.js$|src\/widget-runtime\.js$|src\/widgets\.js$)/;
 
 let state = { phase: 'idle', message: '', error: '', startedAt: 0, finishedAt: 0, logs: [] };
@@ -65,11 +67,30 @@ function pickVersion() {
   }
 }
 
-/** 读取 update.json 的 ui 字段；缺省时按本次变更文件推断 */
-function uiChanged(meta, files) {
-  if (meta && typeof meta.ui === 'boolean') return meta.ui;
-  if (meta && Array.isArray(meta.uiFiles) && meta.uiFiles.length) return true;
-  return files.some((f) => UI_FILE_RE.test(f));
+/** 读取 src/info.json：每个文件的用途与是否 UI */
+function readFileInfo() {
+  try {
+    const j = JSON.parse(fs.readFileSync(INFO_FILE, 'utf8'));
+    return j && typeof j === 'object' ? j : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * 依据 src/info.json 判断本次变更是否需要构建前端。
+ * info.json 中 ui=true 的文件进入构建产物；未列出的文件按目录约定兜底。
+ * 不再读取 update.json 的 ui 字段。
+ */
+export function uiChanged(files) {
+  const info = readFileInfo();
+  const list = Array.isArray(files) ? files : [];
+  const uiFiles = list.filter((f) => {
+    const entry = info[f];
+    if (entry && typeof entry.ui === 'boolean') return entry.ui;
+    return UI_FILE_RE.test(f);
+  });
+  return { need: uiFiles.length > 0, uiFiles };
 }
 
 async function branchInfo() {
@@ -190,14 +211,14 @@ export function startUpdate() {
       pushLog(`变更文件 ${files.length} 个`);
       files.slice(0, 80).forEach((f) => pushLog(`  ${f}`));
       if (files.length > 80) pushLog(`  …另有 ${files.length - 80} 个文件`);
-      const meta = readUpdateMeta();
-      const needBuild = uiChanged(meta, files);
+      const { need: needBuild, uiFiles } = uiChanged(files);
       if (needBuild) {
+        pushLog(`依据 src/info.json，以下变更涉及 UI，需要构建：${uiFiles.slice(0, 20).join('、')}${uiFiles.length > 20 ? ` …共 ${uiFiles.length} 个` : ''}`);
         setState({ phase: 'building', message: '检测到界面改动，正在构建前端…', uiChanged: true });
         pushLog('检测到界面改动，开始构建前端');
         await runBuild();
       } else {
-        pushLog('未检测到界面改动，跳过构建');
+        pushLog('依据 src/info.json，本次变更均不涉及 UI，跳过构建');
       }
       setState({ phase: 'restarting', message: needBuild ? '构建完成，正在重启服务…' : '正在重启服务…', uiChanged: needBuild });
       pushLog('正在重启服务…');

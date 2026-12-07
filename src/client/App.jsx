@@ -5,7 +5,7 @@ import {
   getSettings, killJob, listAgents, listAllWindows, listConversations, listJobs, listPublicExtensions, listTrash,
   openWidgetWindow, patchConversation, postUiCallback, putSettings, purgeWidgets,
   resumeChat, restoreWidgets, saveFloat, stopChat, streamChat, trashWidgets, uploadFile, updateWidget,
-  applyUpdate, getUpdateStatus,
+  applyUpdate, getUpdateStatus, getStartupUpdateCheck,
 } from './api.js';
 import { MessageRow } from './components/Message.jsx';
 
@@ -725,6 +725,39 @@ function UpdateOverlay({ job }) {
   );
 }
 
+/** 启动时自动检查发现新版本：展示详情，由用户选择立即更新或暂不更新 */
+function UpdateNotice({ info, onUpdate, onClose }) {
+  const commits = Array.isArray(info.commits) ? info.commits : [];
+  return (
+    <>
+      <div className="mask" onClick={onClose} />
+      <section className="modal update-notice" role="dialog" aria-label="发现新版本">
+        <div className="drawer-head">
+          <div>
+            <div className="panel-kicker">UPDATE AVAILABLE</div>
+            <h2>发现新版本</h2>
+          </div>
+          <OreButton color="secondary" onClick={onClose} ariaLabel="暂不更新">✕</OreButton>
+        </div>
+        <div className="update-notice-body">
+          <p className="update-notice-summary">
+            当前提交 <code>{info.current}</code>，远程 <code>{info.upstream}</code> 领先 <b>{info.behind}</b> 个提交
+            {info.version ? `（v${info.version}）` : ''}。
+          </p>
+          <div className="panel-kicker">COMMITS · 更新详情</div>
+          <ul className="update-commits">
+            {commits.map((c, i) => <li key={i}>{c}</li>)}
+          </ul>
+        </div>
+        <div className="update-notice-actions">
+          <OreButton variant="hero" onClick={onUpdate}>立即更新</OreButton>
+          <OreButton color="secondary" onClick={onClose}>暂不更新</OreButton>
+        </div>
+      </section>
+    </>
+  );
+}
+
 export default function App() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark');
   const [health, setHealth] = useState(null);
@@ -743,6 +776,7 @@ export default function App() {
   const [toastText, setToastText] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [updateJob, setUpdateJob] = useState(null);
+  const [updateNotice, setUpdateNotice] = useState(null);
   const [showSkill, setShowSkill] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [showMemory, setShowMemory] = useState(false);
@@ -1217,6 +1251,28 @@ export default function App() {
     const timer = setInterval(() => { void loadExtUi(); }, 5000);
     return () => clearInterval(timer);
   }, [loadExtUi]);
+
+  // 启动时读取服务端自动检查的更新结果；检查未完成（pending）则继续轮询
+  useEffect(() => {
+    let timer = null;
+    let cancelled = false;
+    let tries = 0;
+    const poll = async () => {
+      if (cancelled) return;
+      try {
+        const r = await getStartupUpdateCheck();
+        if (cancelled) return;
+        if (r?.available) { setUpdateNotice(r); return; }
+        if (r && !r.pending) return; // 已是最新 / 已禁用 / 检查失败：不再轮询
+      } catch { /* 服务未就绪，继续重试 */ }
+      if (tries < 20) {
+        tries += 1;
+        timer = setTimeout(poll, 2000);
+      }
+    };
+    timer = setTimeout(poll, 1500);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, []);
 
   // 关闭后若子 agent 清空，则允许下次重新显示
   useEffect(() => { if (!agentsList.length) setAgentsBarHidden(false); }, [agentsList.length]);
@@ -2716,6 +2772,13 @@ export default function App() {
       </React.Suspense>
       <div className={`toast ${toastText ? '' : 'hidden'}`}>{toastText}</div>
       {updateJob && <UpdateOverlay job={updateJob} />}
+      {updateNotice && (
+        <UpdateNotice
+          info={updateNotice}
+          onUpdate={() => { setUpdateNotice(null); void startUpdate(); }}
+          onClose={() => setUpdateNotice(null)}
+        />
+      )}
       {!health && <div className="boot"><OreSpinner /> 正在连接服务…</div>}
     </div>
   );
