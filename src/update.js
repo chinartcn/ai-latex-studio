@@ -161,10 +161,10 @@ function restartSoon() {
   setTimeout(() => process.exit(0), 400);
 }
 
-function runBuild() {
+function runNpm(args, { doneMsg, failLabel }) {
   return new Promise((resolve, reject) => {
-    pushLog('$ npm run build');
-    const child = spawn('npm', ['run', 'build'], { cwd: PATHS.root, env: process.env });
+    pushLog(`$ npm ${args.join(' ')}`);
+    const child = spawn('npm', args, { cwd: PATHS.root, env: process.env });
     let settled = false;
     const finish = (err) => {
       if (settled) return;
@@ -174,21 +174,24 @@ function runBuild() {
     };
     const timer = setTimeout(() => {
       try { child.kill('SIGKILL'); } catch { /* ignore */ }
-      finish(new Error('构建超时（600 秒）'));
+      finish(new Error(`${failLabel}超时（600 秒）`));
     }, 600000);
     child.stdout.on('data', (buf) => pushLog(buf.toString()));
     child.stderr.on('data', (buf) => pushLog(buf.toString()));
     child.on('error', (e) => finish(e));
     child.on('close', (code) => {
       if (code === 0) {
-        pushLog('构建完成');
+        pushLog(doneMsg);
         finish();
       } else {
-        finish(new Error(`构建失败（退出码 ${code}）`));
+        finish(new Error(`${failLabel}失败（退出码 ${code}）`));
       }
     });
   });
 }
+
+const runBuild = () => runNpm(['run', 'build'], { doneMsg: '构建完成', failLabel: '构建' });
+const runInstall = () => runNpm(['install', '--no-audit', '--no-fund'], { doneMsg: '依赖安装完成', failLabel: '依赖安装' });
 
 export function startUpdate() {
   if (running) return { ok: false, error: '正在更新中' };
@@ -218,6 +221,13 @@ export function startUpdate() {
       pushLog(`变更文件 ${files.length} 个`);
       files.slice(0, 80).forEach((f) => pushLog(`  ${f}`));
       if (files.length > 80) pushLog(`  …另有 ${files.length - 80} 个文件`);
+      // 依赖清单有变化：先 npm install，再构建（新依赖可能被构建引用）
+      const needInstall = files.some((f) => f === 'package.json' || f === 'package-lock.json');
+      if (needInstall) {
+        setState({ phase: 'installing', message: '依赖清单有变化，正在安装 npm 依赖…' });
+        pushLog('检测到 package.json / package-lock.json 变化，执行 npm install');
+        await runInstall();
+      }
       const { need: needBuild, uiFiles } = uiChanged(files);
       if (needBuild) {
         pushLog(`依据 src/info.json，以下变更涉及 UI，需要构建：${uiFiles.slice(0, 20).join('、')}${uiFiles.length > 20 ? ` …共 ${uiFiles.length} 个` : ''}`);
@@ -227,7 +237,11 @@ export function startUpdate() {
       } else {
         pushLog('依据 src/info.json，本次变更均不涉及 UI，跳过构建');
       }
-      setState({ phase: 'restarting', message: needBuild ? '构建完成，正在重启服务…' : '正在重启服务…', uiChanged: needBuild });
+      setState({
+        phase: 'restarting',
+        message: needBuild ? '构建完成，正在重启服务…' : needInstall ? '依赖安装完成，正在重启服务…' : '正在重启服务…',
+        uiChanged: needBuild,
+      });
       pushLog('正在重启服务…');
       restartSoon();
     } catch (e) {

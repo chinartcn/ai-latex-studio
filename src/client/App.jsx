@@ -908,8 +908,9 @@ export default function App() {
           return;
         }
         const progress = st.phase === 'building' ? 60
-          : st.phase === 'restarting' ? 88
-            : st.phase === 'done' ? 100 : 30;
+          : st.phase === 'installing' ? 40
+            : st.phase === 'restarting' ? 88
+              : st.phase === 'done' ? 100 : 30;
         setUpdateJob((prev) => ({
           ...(prev || {}), active: true, phase: st.phase,
           message: st.message || prev?.message || '正在更新…', progress,
