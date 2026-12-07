@@ -75,8 +75,19 @@ open_browser() {
 cmd_start() {
   cd "$ROOT"
   info "启动 AI LaTeX Studio（$ROOT）…"
-  # 服务就绪前延迟几秒再尝试打开浏览器；打开失败静默
-  ( sleep 3; open_browser ) &
+  # 等服务真正就绪（轮询 /api/health，最多 90 秒）再尝试打开浏览器；打开失败静默
+  (
+    for ((i = 0; i < 90; i++)); do
+      if has curl; then
+        curl -fsS --max-time 2 "$URL/api/health" >/dev/null 2>&1 && break
+      else
+        # 无 curl 时用 bash 内建 /dev/tcp 探测端口
+        if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then exec 3>&- 3<&-; break; fi
+      fi
+      sleep 1
+    done
+    open_browser
+  ) &
   exec bash "$ROOT/start.sh"
 }
 
