@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # AI LaTeX Studio · 一键配置
-# 用法: ./setup.sh [--start] [--force]
+# 用法: ./setup.sh [--start] [--force] [--last]
 #
 # 可选环境变量:
 #   SKIP_TEX_INSTALL=1   跳过系统 TeX 探测/安装
@@ -16,16 +16,19 @@ SENTINEL="$ROOT/.setup.ok"
 
 AUTO_START=0
 FORCE=0
+LAST_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --start) AUTO_START=1 ;;
     --force) FORCE=1 ;;
+    --last) LAST_ONLY=1 ;;
     -h|--help)
-      echo "用法: ./setup.sh [--start] [--force]"
+      echo "用法: ./setup.sh [--start] [--force] [--last]"
       echo "  --start  配置完成后直接启动"
       echo "  --force  忽略 .setup.ok，强制重新配置"
+      echo "  --last   只注册全局 last 指令（已安装但缺指令时用）"
       exit 0 ;;
-    *) echo "未知参数: $arg（可用 --start / --force / --help）"; exit 1 ;;
+    *) echo "未知参数: $arg（可用 --start / --force / --last / --help）"; exit 1 ;;
   esac
 done
 
@@ -34,6 +37,59 @@ ok()   { printf '\033[1;32m[ ok ]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[warn]\033[0m %s\n' "$*"; }
 err()  { printf '\033[1;31m[fail]\033[0m %s\n' "$*"; }
 has()  { command -v "$1" >/dev/null 2>&1; }
+
+# ---------- 注册全局 last 指令（last.sh → PATH wrapper） ----------
+# 目录探测顺序：Termux $PREFIX/bin → /usr/local/bin（root）→ 已存在的 last 所在目录 → ~/.local/bin
+register_last() {
+  local src="$ROOT/last.sh"
+  if [ ! -f "$src" ]; then
+    warn "未找到 $src，跳过 last 指令注册"
+    return 0
+  fi
+  chmod +x "$src" 2>/dev/null || true
+
+  local candidates=()
+  case "${PREFIX:-}" in *com.termux*) candidates+=("${PREFIX}/bin") ;; esac
+  if [ "$(id -u)" = 0 ]; then candidates+=(/usr/local/bin); fi
+  local existing
+  existing="$(command -v last 2>/dev/null || true)"
+  if [ -n "$existing" ]; then candidates+=("$(dirname "$existing")"); fi
+  candidates+=("$HOME/.local/bin")
+
+  local d wrapper
+  for d in "${candidates[@]}"; do
+    mkdir -p "$d" 2>/dev/null || true
+    [ -d "$d" ] && [ -w "$d" ] || continue
+    wrapper="$d/last"
+    if printf '#!/usr/bin/env bash\nexec bash "%s" "$@"\n' "$src" > "$wrapper" 2>/dev/null; then
+      chmod +x "$wrapper" 2>/dev/null || true
+      ok "已注册全局指令：last → $wrapper"
+      case ":$PATH:" in
+        *":$d:"*) ;;
+        *)
+          warn "$d 不在 PATH；把下面一行加入 ~/.bashrc 或 ~/.profile 后重开终端："
+          echo "export PATH=\"$d:\$PATH\"" ;;
+      esac
+      return 0
+    fi
+  done
+
+  warn "自动注册失败，可手动执行："
+  echo "  printf '#!/usr/bin/env bash\\nexec bash \"$src\" \"\\$@\"\\n' > /usr/local/bin/last && chmod +x /usr/local/bin/last"
+  return 0
+}
+
+# ---------- 已安装但缺指令：只注册 last 后退出 ----------
+if [ "$LAST_ONLY" = 1 ]; then
+  echo
+  echo "  AI LaTeX Studio · 注册全局 last 指令"
+  echo "  ----------------------------------------"
+  register_last
+  if command -v last >/dev/null 2>&1; then
+    ok "可用: last start / update / -v / -s / mcp"
+  fi
+  exit 0
+fi
 
 # ---------- 0. 已配置保护 ----------
 if [ -f "$SENTINEL" ] && [ "$FORCE" != "1" ]; then
@@ -488,14 +544,18 @@ cat > "$SENTINEL" <<EOF
 EOF
 ok "已写入配置标记 .setup.ok"
 
-# ---------- 8. 完成 ----------
+# ---------- 8. 注册全局 last 指令 ----------
+register_last
+
+# ---------- 9. 完成 ----------
 echo
 ok "配置完成"
 echo "  1) 编辑 .env 填入 OPENAI_API_KEY，或启动后在网页右上角「设置」里填写"
-echo "  2) 运行 ./start.sh（等价于 npm start；会自动检查 dist/）"
+echo "  2) 运行 last start（或 ./start.sh，等价于 npm start；会自动检查 dist/ 并尝试打开浏览器）"
 echo "  3) 浏览器打开 http://localhost:3000"
 echo "  开发时可用 npm run dev（Vite 5173，/api 已代理到 3000）"
-echo "  更新代码用 ./update.sh（与网页「检查更新」按钮同流程）"
+echo "  更新代码用 last update（或 ./update.sh，与网页「检查更新」按钮同流程）"
+echo "  其他指令：last -v（版本） / last -s（会话管理） / last mcp（MCP 配置）"
 echo
 
 if [ "$AUTO_START" = "1" ]; then

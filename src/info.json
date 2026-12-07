@@ -54,7 +54,8 @@
   "tex/preamble.tex": { "desc": "LaTeX 全局导言（追加宏包/样式）", "ui": false },
   "tex/neuralnetwork.sty": { "desc": "内置神经网络绘图宏包", "ui": false },
   "install.sh": { "desc": "一键安装脚本", "ui": false },
-  "setup.sh": { "desc": "环境配置与首次构建脚本", "ui": false },
+  "setup.sh": { "desc": "环境配置与首次构建脚本（含全局 last 指令注册）", "ui": false },
+  "last.sh": { "desc": "全局 last 指令实现（start/update/version/session/mcp）", "ui": false },
   "start.sh": { "desc": "启动服务脚本", "ui": false },
   "update.sh": { "desc": "命令行更新脚本", "ui": false }
 }

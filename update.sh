@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # AI LaTeX Studio · 命令行更新
 # 与网页「设置 → 检查更新 → 立即更新」执行同一套流程：
-#   git pull --ff-only → 按 update.json / 变更文件决定是否 npm run build → 重启服务
+#   git pull --ff-only → 依据 src/info.json 判断变更文件是否涉及 UI 决定是否 npm run build → 重启服务
 #
 # 用法: ./update.sh
 # 可选环境变量: PORT=3000（与 .env / 启动时的端口一致）
@@ -188,30 +188,30 @@ if printf '%s\n' "$FILES" | grep -Eq '^(package\.json|package-lock\.json)$'; the
   fi
 fi
 
-# 与 src/update.js 保持一致：优先 update.json 的 ui，缺省按变更文件推断
-META_UI="$(node -e '
-try {
-  const m = JSON.parse(require("fs").readFileSync("update.json","utf8"));
-  process.stdout.write(typeof m.ui === "boolean" ? (m.ui ? "1" : "0") : "");
-} catch {}' 2>/dev/null || true)"
-NEED_BUILD=0
-if [ "$META_UI" = "1" ]; then
-  NEED_BUILD=1
-elif [ "$META_UI" = "0" ]; then
-  NEED_BUILD=0
-elif printf '%s\n' "$FILES" | grep -Eq '^(src/client/|index\.html$|vite\.config\.js$|src/tailwind\.js$|src/widget-runtime\.js$|src/widgets\.js$)'; then
-  NEED_BUILD=1
-fi
+# 与 src/update.js 保持一致：依据 src/info.json 判断变更文件是否涉及 UI（未列出的按目录约定兜底）
+# node 的 stderr（UI 变更文件列表）直接显示到终端，stdout 作为 NEED_BUILD 结果
+NEED_BUILD="$(printf '%s\n' "$FILES" | node -e '
+let s = "";
+process.stdin.on("data", (d) => (s += d));
+process.stdin.on("end", () => {
+  let info = {};
+  try { info = JSON.parse(require("fs").readFileSync("src/info.json", "utf8")); } catch {}
+  const UI_RE = /^(src\/client\/|index\.html$|vite\.config\.js$|src\/tailwind\.js$|src\/widget-runtime\.js$|src\/widgets\.js$)/;
+  const files = s.split("\n").filter(Boolean);
+  const ui = files.filter((f) => (info[f] && typeof info[f].ui === "boolean") ? info[f].ui : UI_RE.test(f));
+  if (ui.length) console.error("UI 变更文件: " + ui.slice(0, 20).join("、") + (ui.length > 20 ? " …" : ""));
+  process.stdout.write(ui.length ? "1" : "0");
+});')"
 
 if [ "$NEED_BUILD" = "1" ]; then
-  info "检测到界面改动，构建前端（npm run build）…"
+  info "依据 src/info.json：本次变更涉及 UI，构建前端（npm run build）…"
   if ! npm run build; then
     err "前端构建失败，请检查上方报错。"
     exit 1
   fi
   ok "前端构建完成：dist/"
 else
-  info "未检测到界面改动，跳过构建。"
+  info "依据 src/info.json：本次变更均不涉及 UI，跳过构建。"
 fi
 
 ok "更新完成。运行 ./start.sh 启动服务。"
