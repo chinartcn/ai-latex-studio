@@ -37,7 +37,6 @@ const CONFIRM_DEFAULTS = { readonly: 'none', workspace: 'dangerous', full: 'all'
 export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
   const [form, setForm] = useState(EMPTY);
   const [tab, setTab] = useState('ai');
-  const [apiKey, setApiKey] = useState('');
   const [bochaApiKey, setBochaApiKey] = useState('');
   const [health, setHealth] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,16 +49,34 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
 
   useEffect(() => {
     if (!open) return;
-    getSettings().then((s) => setForm({
-      ...EMPTY,
-      ...s,
-      searchSources: Array.isArray(s.searchSources) ? s.searchSources : EMPTY.searchSources,
-      searchCustomSources: Array.isArray(s.searchCustomSources) ? s.searchCustomSources : [],
-      mcpServers: Array.isArray(s.mcpServers) ? s.mcpServers : [],
-      providers: Array.isArray(s.providers) ? s.providers : [],
-      models: Array.isArray(s.models) ? s.models : [],
-    })).catch((e) => toast(e.message));
-    setApiKey('');
+    getSettings().then((s) => {
+      let providers = Array.isArray(s.providers) ? s.providers : [];
+      let activeProviderId = String(s.activeProviderId || '');
+      // 兼容旧的单供应商配置：还没有供应商卡片但已有生效的 Base URL → 自动生成一张
+      if (!providers.length && s.baseURL) {
+        providers = [{
+          id: 'p-default',
+          name: '默认供应商',
+          baseURL: s.baseURL,
+          models: Array.isArray(s.models) ? s.models : [],
+          defaultModel: s.model || '',
+          hasApiKey: Boolean(s.hasApiKey),
+          _newKey: '',
+        }];
+        activeProviderId = 'p-default';
+      }
+      if (!activeProviderId && providers.length) activeProviderId = providers[0].id;
+      setForm({
+        ...EMPTY,
+        ...s,
+        searchSources: Array.isArray(s.searchSources) ? s.searchSources : EMPTY.searchSources,
+        searchCustomSources: Array.isArray(s.searchCustomSources) ? s.searchCustomSources : [],
+        mcpServers: Array.isArray(s.mcpServers) ? s.mcpServers : [],
+        providers,
+        activeProviderId,
+        models: Array.isArray(s.models) ? s.models : [],
+      });
+    }).catch((e) => toast(e.message));
     setBochaApiKey('');
     setHealth('');
     setTab('ai');
@@ -121,10 +138,36 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
     mcpServers: (f.mcpServers || []).filter((_, i) => i !== idx),
   }));
 
-  /* ---------------------------- AI 供应商 ---------------------------- */
-  const addProvider = () => setForm((f) => ({
-    ...f,
-    providers: [...(f.providers || []), {
+  /* ---------------------------- AI 供应商（操作即点即存，无需点「保存设置」） ---------------------------- */
+  const serializeProviders = (list) => JSON.stringify((list || []).map((p) => ({
+    id: p.id,
+    name: p.name || '',
+    baseURL: p.baseURL || '',
+    models: Array.isArray(p.models) ? p.models : [],
+    defaultModel: p.defaultModel || '',
+    apiKey: p._newKey || '',
+  })));
+
+  const persistProviders = async (next) => {
+    try {
+      const r = await putSettings({
+        AI_PROVIDERS: serializeProviders(next.providers),
+        ACTIVE_PROVIDER: next.activeProviderId || '',
+      });
+      setForm((f) => ({
+        ...f,
+        ...r,
+        providers: Array.isArray(r.providers) ? r.providers : next.providers,
+        activeProviderId: r.activeProviderId || next.activeProviderId || '',
+      }));
+      onSaved?.(r);
+    } catch (e) {
+      toast(e.message || '供应商配置保存失败');
+    }
+  };
+
+  const addProvider = () => {
+    const p = {
       id: `p-${Date.now().toString(36)}`,
       name: '',
       baseURL: '',
@@ -132,35 +175,37 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
       defaultModel: '',
       hasApiKey: false,
       _newKey: '',
-    }],
-  }));
+    };
+    const next = { ...form, providers: [...(form.providers || []), p] };
+    setForm(next);
+    void persistProviders(next);
+  };
 
+  // 文本字段（名称 / Base URL / Key）输入时只更新本地，失焦即保存
   const updateProvider = (idx, patch) => setForm((f) => ({
     ...f,
     providers: (f.providers || []).map((p, i) => (i === idx ? { ...p, ...patch } : p)),
   }));
+  const commitProviders = () => { void persistProviders(form); };
 
-  const removeProvider = (idx) => setForm((f) => {
-    const providers = (f.providers || []).filter((_, i) => i !== idx);
-    const removed = (f.providers || [])[idx];
-    const activeRemoved = removed && removed.id === f.activeProviderId;
-    return {
-      ...f,
+  const removeProvider = (idx) => {
+    const providers = (form.providers || []).filter((_, i) => i !== idx);
+    const removed = (form.providers || [])[idx];
+    const activeRemoved = removed && removed.id === form.activeProviderId;
+    const next = {
+      ...form,
       providers,
       ...(activeRemoved ? { activeProviderId: providers[0]?.id || '' } : {}),
     };
-  });
+    setForm(next);
+    void persistProviders(next);
+  };
 
-  const setActiveProvider = (id) => setForm((f) => {
-    const p = (f.providers || []).find((x) => x.id === id);
-    return {
-      ...f,
-      activeProviderId: id,
-      // 预填当前供应商的模型，保存后与后端 OPENAI_* 同步一致
-      ...(p?.defaultModel ? { model: p.defaultModel } : {}),
-      ...(p?.baseURL ? { baseURL: p.baseURL } : {}),
-    };
-  });
+  const setActiveProvider = (id) => {
+    const next = { ...form, activeProviderId: id };
+    setForm(next);
+    void persistProviders(next); // 点击即生效
+  };
 
   const providerModels = (p) => {
     const list = Array.isArray(p?.models) ? p.models : [];
@@ -178,30 +223,16 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
         baseURL: String(p.baseURL || '').trim(),
         apiKey: String(p._newKey || '').trim(),
       });
-      updateProvider(idx, {
-        models: r.models,
-        defaultModel: p.defaultModel || r.models[0] || '',
-      });
+      const providers = (form.providers || []).map((x, i) => (
+        i === idx ? { ...x, models: r.models, defaultModel: x.defaultModel || r.models[0] || '' } : x
+      ));
+      const next = { ...form, providers };
+      setForm(next);
+      void persistProviders(next);
       setModelTests((t) => ({ ...t, [p.id]: `已获取 ${r.models.length} 个模型` }));
     } catch (e) {
       setModelTests((t) => ({ ...t, [p.id]: `失败：${e.message}` }));
     }
-  };
-
-  // 「当前生效」的 Base URL / Key 直接编辑时同步进活动供应商，
-  // 保证保存后后端按活动供应商回填 OPENAI_* 时不会用旧值覆盖
-  const onBaseURL = (v) => setForm((f) => ({
-    ...f,
-    baseURL: v,
-    providers: (f.providers || []).map((p) => (p.id === f.activeProviderId ? { ...p, baseURL: v } : p)),
-  }));
-
-  const onApiKey = (v) => {
-    setApiKey(v);
-    setForm((f) => ({
-      ...f,
-      providers: (f.providers || []).map((p) => (p.id === f.activeProviderId ? { ...p, _newKey: v } : p)),
-    }));
   };
 
   const testMcp = async (idx) => {
@@ -245,7 +276,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
     try {
       const patch = {
         OPENAI_BASE_URL: form.baseURL.trim(),
-        OPENAI_MODEL: form.model.trim(),
+        // 模型由供应商卡片维护并即时保存，这里不再提交 OPENAI_MODEL，避免用旧快照覆盖
         OPENAI_TEMPERATURE: form.temperature,
         EXTRA_SYSTEM_PROMPT: form.extraSystemPrompt,
         INJECT_SKILL: form.injectSkill,
@@ -276,21 +307,12 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
           enabled: s.enabled !== false,
           token: s._newToken || '',
         }))),
-        AI_PROVIDERS: JSON.stringify((form.providers || []).map((p) => ({
-          id: p.id,
-          name: p.name || '',
-          baseURL: p.baseURL || '',
-          models: Array.isArray(p.models) ? p.models : [],
-          defaultModel: p.defaultModel || '',
-          apiKey: p._newKey || '',
-        }))),
+        AI_PROVIDERS: serializeProviders(form.providers),
         ACTIVE_PROVIDER: form.activeProviderId || '',
       };
-      if (apiKey.trim()) patch.OPENAI_API_KEY = apiKey.trim();
       if (bochaApiKey.trim()) patch.BOCHA_API_KEY = bochaApiKey.trim();
       const next = await putSettings(patch);
       setForm((prev) => ({ ...prev, ...next }));
-      setApiKey('');
       setBochaApiKey('');
       onSaved?.(next);
       toast('设置已保存，立即生效');
@@ -369,7 +391,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
             </div>
             {(form.providers || []).length === 0 && (
               <div className="custom-empty">
-                尚未配置供应商：下方「当前生效」的 Base URL / API Key 直接可用；添加供应商可保存多套配置、拉取模型并快速切换。
+                点「＋ 添加」创建供应商，填写 Base URL / API Key 后点「设为当前」立即生效，无需保存。
               </div>
             )}
             {(form.providers || []).map((p, idx) => {
@@ -379,25 +401,35 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
                 <div className="custom-source" key={p.id}>
                   <div className="custom-source-row">
                     <input value={p.name || ''} placeholder="名称（如 OpenAI / DeepSeek）"
-                           onChange={(e) => updateProvider(idx, { name: e.target.value })} />
+                           onChange={(e) => updateProvider(idx, { name: e.target.value })}
+                           onBlur={commitProviders} />
                     <button type="button"
                             className={`source-toggle${isActive ? ' on' : ''}`}
                             onClick={() => setActiveProvider(p.id)}
                             aria-pressed={isActive}
-                            title="切换为当前供应商">
+                            title="切换为当前供应商，点击立即生效">
                       <span className="source-check">{isActive ? <Check size={14} /> : <Circle size={14} />}</span>
                       <span>{isActive ? '当前供应商' : '设为当前'}</span>
                     </button>
                     <button className="custom-remove" onClick={() => removeProvider(idx)} title="移除供应商"><X size={14} /></button>
                   </div>
                   <input value={p.baseURL || ''} placeholder="Base URL，如 https://api.deepseek.com/v1"
-                         onChange={(e) => updateProvider(idx, { baseURL: e.target.value })} />
+                         onChange={(e) => updateProvider(idx, { baseURL: e.target.value })}
+                         onBlur={commitProviders} />
                   <input type="password" value={p._newKey || ''}
-                         placeholder={p.hasApiKey ? '已配置 API Key，留空保持' : 'API Key'}
-                         onChange={(e) => updateProvider(idx, { _newKey: e.target.value })} autoComplete="off" />
+                         placeholder={p.hasApiKey ? '已配置 API Key，留空保持' : 'API Key（留空保持现有 Key）'}
+                         onChange={(e) => updateProvider(idx, { _newKey: e.target.value })}
+                         onBlur={commitProviders} autoComplete="off" />
                   <div className="provider-model-row">
                     <select value={p.defaultModel || ''}
-                            onChange={(e) => updateProvider(idx, { defaultModel: e.target.value })}>
+                            onChange={(e) => {
+                              const next = {
+                                ...form,
+                                providers: (form.providers || []).map((x, i) => (i === idx ? { ...x, defaultModel: e.target.value } : x)),
+                              };
+                              setForm(next);
+                              void persistProviders(next); // 选模型立即生效
+                            }}>
                       <option value="">{models.length ? '选择模型…' : '点「获取模型」后可选'}</option>
                       {models.map((m) => <option key={m} value={m}>{m}</option>)}
                     </select>
@@ -410,25 +442,7 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
           </div>
 
           <OreDivider />
-          <div className="panel-kicker">ACTIVE · 当前生效</div>
-          <label className="field">
-            <span>Base URL</span>
-            <input value={form.baseURL || ''} onChange={(e) => onBaseURL(e.target.value)} placeholder="https://api.openai.com/v1" />
-            <small>填到 /v1 即可；也可直接填完整的 /chat/completions 地址</small>
-          </label>
-          <label className="field">
-            <span>API Key</span>
-            <input type="password" value={apiKey} onChange={(e) => onApiKey(e.target.value)}
-                   placeholder="留空表示不修改" autoComplete="off" />
-            <small className={form.hasApiKey ? 'key-ok' : ''}>
-              {form.hasApiKey ? '已配置（留空保持现有 Key）' : '尚未配置'}
-            </small>
-          </label>
-          <label className="field">
-            <span>当前模型</span>
-            <input value={form.model || ''} onChange={set('model')} placeholder="gpt-4o-mini" />
-            <small>可手输，或在上方供应商卡片里点「获取模型」后切换；聊天输入框下方的模型下拉与此同步</small>
-          </label>
+          <div className="panel-kicker">GLOBAL · 共用设置（所有供应商通用）</div>
           <label className="field">
             <span>Temperature</span>
             <input type="number" step="0.1" min="0" max="2" value={form.temperature ?? 0.3}
@@ -439,6 +453,9 @@ export function SettingsDrawer({ open, onClose, onSaved, toast, onUpdate }) {
             <textarea rows="3" value={form.extraSystemPrompt || ''} onChange={set('extraSystemPrompt')}
                       placeholder="例如：始终使用中文回答，图内标签用英文" />
           </label>
+          <small className="confirm-hint">
+            供应商的增删改与切换均即时保存生效；Temperature / System Prompt 等共用设置修改后点底部「保存设置」。
+          </small>
           </>
           )}
 
