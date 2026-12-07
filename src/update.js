@@ -126,8 +126,15 @@ export async function checkUpdate() {
   const behind = Number((await git(['rev-list', '--count', `HEAD..${upstream}`])).stdout.trim()) || 0;
   let commits = [];
   if (behind > 0) {
-    const out = (await git(['log', '--oneline', '--no-decorate', `-n`, '20', `HEAD..${upstream}`])).stdout.trim();
-    commits = out ? out.split('\n') : [];
+    const out = (await git([
+      'log', '--oneline', '--no-decorate', '--no-color', '-n', '20', `HEAD..${upstream}`,
+    ])).stdout;
+    // 归一化：去掉可能的 ANSI 色码（个别 git 全局配置会强制着色）、\r（Windows/Termux CRLF）与空行
+    commits = out
+      .replace(/\x1b\[[0-9;]*m/g, '')
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
   }
   return {
     ok: true,

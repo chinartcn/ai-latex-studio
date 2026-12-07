@@ -727,7 +727,12 @@ function UpdateOverlay({ job }) {
 
 /** 启动时自动检查发现新版本：展示详情，由用户选择立即更新或暂不更新 */
 function UpdateNotice({ info, onUpdate, onClose }) {
-  const commits = Array.isArray(info.commits) ? info.commits : [];
+  // 归一化提交列表：清 ANSI 色码 / \r、去空行，避免不同机器 git 配置差异导致详情空白
+  const commits = (Array.isArray(info.commits) ? info.commits : [])
+    .map((c) => String(c ?? '').replace(/\x1b\[[0-9;]*m/g, '').replace(/\r/g, '').trim())
+    .filter(Boolean);
+  const current = info.current || '未知';
+  const behind = Number(info.behind) || 0;
   return (
     <>
       <div className="mask" onClick={onClose} />
@@ -741,13 +746,19 @@ function UpdateNotice({ info, onUpdate, onClose }) {
         </div>
         <div className="update-notice-body">
           <p className="update-notice-summary">
-            当前提交 <code>{info.current}</code>，远程 <code>{info.upstream}</code> 领先 <b>{info.behind}</b> 个提交
+            当前提交 <code>{current}</code>，远程 <code>{info.upstream || 'origin'}</code> 领先 <b>{behind}</b> 个提交
             {info.version ? `（v${info.version}）` : ''}。
           </p>
-          <div className="panel-kicker">COMMITS · 更新详情</div>
-          <ul className="update-commits">
-            {commits.map((c, i) => <li key={i}>{c}</li>)}
-          </ul>
+          <div className="panel-kicker">COMMITS · 更新详情（{commits.length}）</div>
+          {commits.length ? (
+            <ul className="update-commits">
+              {commits.map((c, i) => <li key={i}>{c}</li>)}
+            </ul>
+          ) : (
+            <p className="update-commits-empty">
+              未能读取提交明细（behind={behind}）。可稍后在「设置 → 检查更新」重试，或运行 last update 更新。
+            </p>
+          )}
         </div>
         <div className="update-notice-actions">
           <OreButton variant="hero" onClick={onUpdate}>立即更新</OreButton>

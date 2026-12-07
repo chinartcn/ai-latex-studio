@@ -409,6 +409,16 @@ app.get('/api/update/startup-check', (req, res) => {
   res.json(startupCheck || { ok: true, pending: true });
 });
 
+/* 优雅关闭：仅允许本机调用（last kill / 脚本停止服务） */
+app.post('/api/shutdown', (req, res) => {
+  const ip = req.socket.remoteAddress || '';
+  if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)) {
+    return res.status(403).json({ error: '仅允许本机调用' });
+  }
+  res.json({ ok: true });
+  setTimeout(() => process.exit(0), 300);
+});
+
 app.post('/api/update/apply', (req, res) => {
   res.json(updater.startUpdate());
 });

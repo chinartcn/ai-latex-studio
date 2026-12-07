@@ -101,6 +101,34 @@ cmd_build() {
   exec npm run build
 }
 
+server_up() {
+  has curl && curl -fsS --max-time 2 "$URL/api/health" >/dev/null 2>&1
+}
+
+cmd_kill() {
+  info "停止 AI LaTeX Studio（端口 $PORT）…"
+  # 1) 优雅关闭：服务端 /api/shutdown（仅本机），等待其自行退出
+  if has curl; then
+    curl -fsS --max-time 3 -X POST "$URL/api/shutdown" >/dev/null 2>&1 || true
+  fi
+  local i
+  for ((i = 0; i < 8; i++)); do
+    if ! server_up; then ok "服务已停止"; return 0; fi
+    sleep 1
+  done
+  # 2) 未退出：按端口强杀（fuser / lsof，覆盖 Termux/Linux/macOS/Git Bash）
+  if has fuser; then fuser -k "$PORT/tcp" >/dev/null 2>&1 || true; fi
+  if has lsof; then
+    local pids
+    pids="$(lsof -ti "tcp:$PORT" -sTCP:LISTEN 2>/dev/null || true)"
+    if [ -n "$pids" ]; then kill $pids 2>/dev/null || true; fi
+  fi
+  sleep 1
+  if ! server_up; then ok "服务已停止"; return 0; fi
+  warn "未能停止服务（端口 $PORT 仍在监听），请手动处理"
+  return 0
+}
+
 cmd_version() {
   local ver
   ver="$(node -p "require('$ROOT/package.json').version" 2>/dev/null || echo unknown)"
@@ -189,6 +217,7 @@ AI LaTeX Studio · last 指令
   start              启动服务并尝试打开浏览器（约等于 cd 项目 && npm start）
   update             执行更新（git pull → 按 src/info.json 判断是否构建 → 重启）
   build              构建前端（约等于 cd 项目 && npm run build）
+  kill               停止 last start 启动的服务（优雅关闭，失败按端口强杀）
   -v, --version      版本、介绍与链接
   -s, --session      会话管理：last -s 列出会话；last -s del <id> 删除会话
   mcp                查看 MCP 服务器配置
@@ -203,6 +232,7 @@ case "${1:-help}" in
   start)             cmd_start ;;
   update)            cmd_update ;;
   build)             cmd_build ;;
+  kill)              cmd_kill ;;
   -v|--version|version) cmd_version ;;
   -s|--session|session) shift; cmd_session "$@" ;;
   mcp)               cmd_mcp ;;
